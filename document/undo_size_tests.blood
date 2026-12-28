@@ -1,0 +1,29 @@
+// In the namespace of the undo steps, to look into them.
+namespace barkdown.document
+
+/// How many bytes of text undo and redo hold on to.
+priv fn held(d: Document) -> u64 {
+    let n: u64 = 0
+    for steps in [d.history.undo.clone(), d.history.redo.clone()] {
+        for step in steps { for change in step.changes { for p in change { n += p.old.len() + p.new.len() } } }
+    }
+    n
+}
+
+test "a step of undo holds what changed, not the document" {
+    let filler = std.text.join(["line ${i}\n\n" for i in 0..2000], "")
+    let text = "${filler}a dog\n\n${filler}- [ ] a dog\n"
+    let d = Document.new(text)
+    let at = text.find("a dog") ?? 0
+    d.select(at, at)
+    for ch in ["x", "y", " ", "z"] { let _ = d.type_text(ch) }
+    d.replace([(0, 4), (text.len() + 3, text.len() + 4)], "new")
+    d.toggle_task(d.blocks.len() - 1, 0)
+    let now = d.text.clone()
+    assert held(d) > 0 && held(d) < 100
+    let cmd = ui.Mods { cmd: true }
+    for _ in 0..10 { let _ = d.key(.Char { ch: 'z' }, cmd) }
+    assert d.text == text && held(d) > 0 && held(d) < 100
+    for _ in 0..10 { let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }) }
+    assert d.text == now && now != text
+}

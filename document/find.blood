@@ -112,21 +112,14 @@ pub fn Find.undo(mut f: Find, mut d: Document) {
 
 /// Puts `with` in place of `ranges`, which go from top to bottom.
 pub fn Document.replace(mut d: Document, ranges: Vec<(u64, u64)>, with: str) {
-    let before = snapshot(d)
-    let out = ""
-    let at: u64 = 0
-    for (from, to) in ranges {
-        out.push(d.text[at..from])
-        out.push(with)
-        at = to
-    }
-    out.push(d.text[at..])
-    if out == d.text { return }
-    d.text = move out
+    let patches: Vec<Patch> = []
+    for (from, to) in ranges { if d.text[from..to] != with { patches.push(Patch { at: from, old: d.text[from..to].clone(), new: with.clone() }) } }
+    if patches.is_empty() { return }
+    begin(mut d)
     d.file.dirty = true
-    reparse(mut d)
+    change(mut d, move patches)
     place(mut d, ranges[0].0 + with.len())
-    record(mut d, move before, .None)
+    record(mut d, .None)
 }
 
 priv fn show(mut f: Find, mut d: Document) {

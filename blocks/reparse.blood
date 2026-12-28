@@ -1,0 +1,178 @@
+/// Bringing the blocks up to date after an edit without parsing all of the text.
+///
+/// After a blank line, a line that starts a top-level block starts the same one
+/// whatever comes before it: no paragraph can go on there, and what was open has
+/// ended. So parsing can begin at such a line above the edit, and can stop below
+/// it as soon as a block starts where one started before. All text from there on is
+/// as it was, and so are its blocks, only further on or back.
+///
+/// Link definitions are what this does not hold for: they reach the whole document.
+namespace barkdown.blocks
+
+/// How many blocks at the start and at the end an edit left as they were.
+@derive(Copy, Eq, Show)
+pub struct Kept { pub head: u64, pub tail: u64 }
+
+/// When the blocks go on being others for this many bytes, they most likely do to
+/// the end: a code fence was opened, say.
+priv const FAR_ON: u64 = 1_000_000
+
+/// Turns the blocks of `old` into those of `new`, which has other text up to
+/// `new_to` in place of `from..old_to`. The outcome is that of `parse_blocks`.
+pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, from: u64, old_to: u64, new_to: u64) -> Kept {
+    let first = first_changed(blocks, old, from)
+    let start = if first == 0 { 0 } else { barkdown.source.line_start(old, blocks[first].start) }
+    let lead: Option<str> = .None
+    // Parse up to the first block that starts at `goal` or below.
+    let goal = old_to
+    loop {
+        let last = first
+        while last < blocks.len() && !(blocks[last].start >= goal && is_below(blocks, old, last, old_to)) { last += 1 }
+        let end = if last < blocks.len() { barkdown.source.line_end(old, blocks[last].end) } else { old.len() }
+        let part = new[start..end - old_to + new_to].clone()
+        // Links are all that definitions elsewhere matter for.
+        if lead is .None && part.contains("[") { lead = .Some(definitions(blocks, old)) }
+        let fresh = parse_from(part, if start == 0 { front_matter_end(part) } else { 0 }, lead ?? "")
+        for b in mut fresh {
+            b.start += start
+            b.end += start
+        }
+        if meeting(blocks, fresh, old, first, last, old_to, new_to) is .Some((below, n)) {
+            fresh.truncate(n)
+            if !same_definitions(blocks, old, first, below, fresh, new) { break }
+            let kept = Kept { head: first, tail: blocks.len() - below }
+            put_in(mut blocks, first, below, move fresh, old_to, new_to)
+            return kept
+        }
+        goal = start + 4 * (end - start) + 1
+        if goal > start + FAR_ON { goal = old.len() + 1 }
+    }
+    blocks = parse_blocks(new)
+    Kept { head: 0, tail: 0 }
+}
+
+/// The last block starting at or before `at`, the first one if none does.
+pub fn block_at(blocks: Vec<Block>, at: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = blocks.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if blocks[mid].start <= at { lo = mid + 1 } else { hi = mid }
+    }
+    std.num.max(lo, 1) - 1
+}
+
+/// The block to parse from again after an edit at `from`: 0, or one whose first
+/// line is above the edit.
+priv fn first_changed(blocks: Vec<Block>, text: str, from: u64) -> u64 {
+    if blocks.is_empty() { return 0 }
+    let i = block_at(blocks, from)
+    // Hidden source is one block up to the next that shows, so that one may join it.
+    while i > 0 && (barkdown.source.line_end(text, blocks[i].start) >= from || blocks[i - 1].hidden || blank_line_above(text, blocks[i]) is .None) { i -= 1 }
+    i
+}
+
+/// Whether block `i` starts after an edit up to `to` and the blank line below that.
+priv fn is_below(blocks: Vec<Block>, text: str, i: u64, to: u64) -> bool {
+    if blocks[i].start <= to { return false }
+    if blank_line_above(text, blocks[i]) is .Some(blank) { blank > to } else { false }
+}
+
+/// Where the blank line right above `b` starts. None without one, or when it
+/// cannot be told what `b` would be on its own.
+priv fn blank_line_above(text: str, b: Block) -> Option<u64> {
+    let line = barkdown.source.line_start(text, b.start)
+    if line == 0 || !is_blank_in(text, line, b.start) { return .None }
+    // Only blanks before it, and it may still be a part of the list above.
+    if b.hidden && is_blank_in(text, line, line + 1) { return .None }
+    // The parser drops this mark, but only at the very start.
+    if text[line..].starts_with(BYTE_ORDER_MARK) { return .None }
+    let end = line - 1
+    if end > 0 && text.byte(end - 1) == '\r' { end -= 1 }
+    let above = barkdown.source.line_start(text, end)
+    if is_blank_in(text, above, end) { .Some(above) } else { .None }
+}
+
+/// Whether the parser sees nothing in `from..to`, a part of one line.
+priv fn is_blank_in(text: str, from: u64, to: u64) -> bool {
+    for i in from..to { if text.byte(i) != ' ' && text.byte(i) != '\t' { return false } }
+    true
+}
+
+/// The first of `blocks` below the edit that starts where one of `fresh` does, and
+/// which of those. Without a block `last` to stop at, all to the end is fresh.
+priv fn meeting(blocks: Vec<Block>, fresh: Vec<Block>, old: str, first: u64, last: u64, old_to: u64, new_to: u64) -> Option<(u64, u64)> {
+    let n: u64 = 0
+    let to = std.num.min(last + 1, blocks.len())
+    for i in first..to {
+        if !is_below(blocks, old, i, old_to) { continue }
+        let at = blocks[i].start - old_to + new_to
+        while n < fresh.len() && fresh[n].start < at { n += 1 }
+        // What is hidden now but was not is a part of a list that goes on to here.
+        if n < fresh.len() && fresh[n].start == at && fresh[n].hidden == blocks[i].hidden { return .Some((i, n)) }
+    }
+    if last == blocks.len() { .Some((last, fresh.len())) } else { .None }
+}
+
+/// The source of all blocks that may define links, to be read before other text.
+priv fn definitions(blocks: Vec<Block>, text: str) -> str {
+    let out = ""
+    for i in 0..blocks.len() {
+        if !blocks[i].defines { continue }
+        // Hidden source that is indented may belong to the list above it.
+        let from = i
+        while from > 0 && blocks[from].hidden && is_blank_in(text, blocks[from].start, blocks[from].start + 1) { from -= 1 }
+        // How far it is indented matters for the lines after it.
+        let start = blocks[from].start
+        while start > 0 && is_blank_in(text, start - 1, start) { start -= 1 }
+        // Only here the parser drops this mark by itself.
+        if start == 0 && text.starts_with(BYTE_ORDER_MARK) { start = BYTE_ORDER_MARK.len() }
+        // Ends any list, so that this is no part of it.
+        out.push("<!-- -->\n\n")
+        out.push(text[start..blocks[i].end])
+        out.push("\n\n")
+    }
+    if !out.is_empty() { out.push("<!-- -->\n\n") }
+    out
+}
+
+/// Whether `fresh` defines links with the same source as blocks `from..to` did.
+priv fn same_definitions(blocks: Vec<Block>, old: str, from: u64, to: u64, fresh: Vec<Block>, new: str) -> bool {
+    let k: u64 = 0
+    for i in from..to {
+        if !blocks[i].defines { continue }
+        while k < fresh.len() && !fresh[k].defines { k += 1 }
+        if k == fresh.len() || old[blocks[i].start..blocks[i].end] != new[fresh[k].start..fresh[k].end] { return false }
+        k += 1
+    }
+    while k < fresh.len() && !fresh[k].defines { k += 1 }
+    k == fresh.len()
+}
+
+/// Puts `fresh` in place of blocks `from..to` and moves those after them along.
+priv fn put_in(mut blocks: Vec<Block>, from: u64, to: u64, move fresh: Vec<Block>, old_to: u64, new_to: u64) {
+    let below = from + fresh.len()
+    if below == to {
+        let i = from
+        for b in move fresh {
+            blocks[i] = move b
+            i += 1
+        }
+    } else {
+        let all = Vec.with_capacity<Block>(blocks.len() - to + below)
+        let i: u64 = 0
+        let rest = move fresh
+        for b in move std.mem.take(mut blocks) {
+            if i == from { all.append_move(std.mem.take(mut rest)) }
+            if i < from || i >= to { all.push(move b) }
+            i += 1
+        }
+        if i == from { all.append_move(std.mem.take(mut rest)) }
+        blocks = move all
+    }
+    if old_to == new_to { return }
+    for i in below..blocks.len() {
+        blocks[i].start = blocks[i].start - old_to + new_to
+        blocks[i].end = blocks[i].end - old_to + new_to
+    }
+}
