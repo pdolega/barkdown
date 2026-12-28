@@ -164,3 +164,30 @@ test "a reload holds the lines that changed, wherever they went" {
         }
     }
 }
+test "many changed lines hold only their other letters" {
+    let gap = "\n\n${"word word\n\n".repeat(5)}"
+    let cmd = ui.Mods { cmd: true }
+    for n in [149u64, 150, 400] {
+        let old = std.text.join(["## Endpoint ${i} v1" for i in 0..n], gap)
+        let new = old.replace("v1", "v2")
+        let d = Document.new(old)
+        d.select(0, old.len())
+        let _ = d.paste(new)
+        assert d.text == new && held(d) == 2 * n
+        let _ = d.key(.Char { ch: 'z' }, cmd)
+        assert d.text == old
+    }
+}
+test "a new line among changed ones leaves the others in pairs" {
+    let long = std.text.join(["## API ${i}\n${"word ".repeat(650)}v1\n\n" for i in 0..1000], "")
+    let short = std.text.join(["## Example ${i} v1\n${"text ".repeat(20)}v1\n" for i in 0..100], "")
+    let signs = std.text.join(["## 索引 ${i} v1\n" for i in 0..100], "")
+    for (old, new, most) in [
+        ("A\n\n${long}${short}B", "X\n\n${long}# Examples\n${short}Y", 2415u64),
+        ("A\n\n## 索引\n${signs}B", "X\n\n## 素材\n## 索引表\n${signs}Y", 217)
+    ] {
+        let sum: u64 = 0
+        for p in by_lines(Patch { at: 0, old: old.clone(), new: new.replace("v1", "v2") }) { sum += p.old.len() + p.new.len() }
+        assert sum <= most
+    }
+}

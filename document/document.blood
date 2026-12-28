@@ -125,47 +125,35 @@ priv fn editor_again(d: Document, e: Editor) -> Editor {
 
 // --- The text and its blocks -------------------------------------------------
 
-/// Places further apart than this are not worth to parse the text between them.
+/// Places closer than this are one: that takes less than to parse around each.
 priv const APART: u64 = 4000
-/// In the time that making the text anew takes, this share of it can be parsed.
-priv const SHARE: u64 = 150
 
-/// Makes `change`. Every change of the text comes through here; `change` also
-/// notes it for undo.
+/// Makes `change` and brings the blocks and the word count up to date. Every
+/// change of the text comes through here; `change` also notes it for undo.
 priv fn apply(mut d: Document, change: Vec<Patch>) {
-    // Where in `change` each group of places starts.
-    let groups: Vec<u64> = [0]
-    for i in 1..change.len() { if change[i].at - (change[i - 1].at + change[i - 1].old.len()) > APART { groups.push(i) } }
-    let last = change.len() - 1
-    if groups.len() * (d.text.len() / SHARE) > change[last].at - change[0].at { groups = [0] }
-    // From the end, so that the places of the others still hold.
-    let to = change.len()
-    while groups.len() > 0 {
-        let from = groups.pop() ?? 0
-        apply_near(mut d, change[from..to])
-        to = from
-    }
-}
-
-/// Makes a change and brings the blocks and the word count up to date, for all
-/// from its first place to its last.
-priv fn apply_near(mut d: Document, change: [Patch]) {
-    let out = ""
     let more: u64 = 0
     for p in change { more += p.new.len() }
+    let out = ""
     out.reserve(d.text.len() + more)
+    let places: Vec<barkdown.blocks.Place> = []
     let at: u64 = 0
     for p in change {
         out.push(d.text[at..p.at])
+        let place = barkdown.blocks.Place { from: p.at, old_to: p.at + p.old.len(), new_from: out.len(), new_to: out.len() + p.new.len() }
+        if !places.is_empty() && p.at - at < APART {
+            let last = places.len() - 1
+            place.from = places[last].from
+            place.new_from = places[last].new_from
+            places[last] = place
+        } else { places.push(place) }
         out.push(p.new)
         at = p.at + p.old.len()
     }
     out.push(d.text[at..])
-    let (from, old_to, new_to) = (change[0].at, at, out.len() - (d.text.len() - at))
-    if d.kept.len() >= RECENT { d.kept.drop_front(1) }
-    d.kept.push(barkdown.blocks.update_blocks(mut d.blocks, d.text, out, from, old_to, new_to))
     // The word after it may have been one with what went, or be with what came.
-    d.word_count = d.word_count - words_from(d.text, from, old_to + 1) + words_from(out, from, new_to + 1)
+    for p in places { d.word_count = d.word_count - words_from(d.text, p.from, p.old_to + 1) + words_from(out, p.new_from, p.new_to + 1) }
+    if d.kept.len() >= RECENT { d.kept.drop_front(1) }
+    d.kept.push(barkdown.blocks.update_places(mut d.blocks, d.text, out, places))
     d.text = move out
     d.version += 1
 }

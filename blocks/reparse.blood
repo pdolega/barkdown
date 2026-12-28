@@ -17,43 +17,94 @@ pub struct Kept { pub head: u64, pub tail: u64 }
 /// the end: a code fence was opened, say.
 priv const FAR_ON: u64 = 1_000_000
 
-/// Turns the blocks of `old` into those of `new`, which has other text up to
-/// `new_to` in place of `from..old_to`. The outcome is that of `parse_blocks`.
-pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, from: u64, old_to: u64, new_to: u64) -> Kept {
-    // Front matter only shows at its end, so an edit may turn all above it into some.
+/// Other text in one place: up to `new_to` in the new text instead of `from..old_to`
+/// in the old one.
+@derive(Copy)
+pub struct Place { pub from: u64, pub old_to: u64, pub new_to: u64, pub new_from: u64 }
+
+/// The blocks `first..below` of before give way to `fresh`.
+priv struct Piece { place: Place, first: u64, below: u64, fresh: Vec<Block> }
+
+/// What parsing around a place came to.
+priv enum Reread {
+    Done { piece: Piece }
+    /// It has to begin above `limit.0`, or to go on to here.
+    Above
+    Below { to: u64 }
+}
+
+/// Turns the blocks of `old` into those of `new`, which has other text in `places`,
+/// from top to bottom. The outcome is that of `parse_blocks`.
+pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Kept {
     let head = front_matter_end(new)
-    let first = if from <= head { 0 } else { first_changed(blocks, old, from) }
-    if first > 0 { head = 0 }
+    let defs = [i for i in 0..blocks.len() if blocks[i].defines]
+    let pieces: Vec<Piece> = []
+    let place = places[0]
+    let next: u64 = 1
+    loop {
+        // What is around one place may not reach another; else both are one. A block
+        // that stays is between them, as what is next to a block matters for it.
+        let limit = (if pieces.is_empty() { 0 } else { pieces[pieces.len() - 1].below + 1 }, if next < places.len() { places[next].from } else { old.len() + 1 })
+        match reread(blocks, defs, old, new, head, place, limit) {
+            .Done { piece } => {
+                pieces.push(piece)
+                if next == places.len() { break }
+                place = places[next]
+                next += 1
+            }
+            .Above => {
+                let above = pieces.pop() ?? Piece { place, first: 0, below: 0, fresh: [] }
+                place = Place { from: above.place.from, new_from: above.place.new_from, ..place }
+            }
+            .Below { to } => {
+                while next < places.len() && places[next].from <= to {
+                    place = Place { from: place.from, new_from: place.new_from, ..places[next] }
+                    next += 1
+                }
+            }
+        }
+    }
+    let changed = ""
+    for p in pieces { if !same_definitions(blocks, old, p.first, p.below, p.fresh, new) { changed.push(other_lines(sources(blocks, old, p.first, p.below), sources(p.fresh, new, 0, p.fresh.len()))) } }
+    let kept = Kept { head: pieces[0].first, tail: blocks.len() - pieces[pieces.len() - 1].below }
+    put_in(mut blocks, move pieces)
+    if changed.is_empty() || redefine(mut blocks, new, labels(changed, "]:")) { return kept }
+    blocks = parse_blocks(new)
+    Kept { head: 0, tail: 0 }
+}
+
+/// Parses `new` around `place`. That may begin at block `limit.0`, and not go on to
+/// `limit.1` in the old text. `defs` are the blocks that may define links.
+priv fn reread(blocks: Vec<Block>, defs: Vec<u64>, old: str, new: str, head: u64, place: Place, limit: (u64, u64)) -> Reread {
+    let Place { from, old_to, new_to, new_from } = place
+    // Front matter only shows at its end, so an edit may turn all above it into some.
+    let first = if new_from <= head { 0 } else { first_changed(blocks, old, from) }
+    if first < limit.0 { return .Above }
     let start = if first == 0 { 0 } else { row_start(old, blocks[first].start) }
     // Where hidden source starts depends on the blank lines above it.
     while first > 0 && start > blocks[first - 1].end && std.text.is_ascii_space(old.byte(start - 1)) { start -= 1 }
+    let new_start = start + new_from - from
     // Parse up to the first block that starts at `goal` or below.
-    let goal = old_to
-    if head > new_to { goal = head - new_to + old_to }
+    let goal = if first == 0 && head > new_to { head - new_to + old_to } else { old_to }
     loop {
         let last = first
         while last < blocks.len() && !(blocks[last].start >= goal && is_below(blocks, old, last, old_to)) { last += 1 }
         let end = if last < blocks.len() { row_end(old, blocks[last].end) } else { old.len() }
-        let part = new[start..end - old_to + new_to].clone()
+        if end >= limit.1 { return .Below { to: end } }
+        let part = new[new_start..end - old_to + new_to].clone()
         // Links are all that definitions elsewhere matter for.
-        let fresh = parse_from(part, head, definitions(blocks, old, part))
+        let fresh = parse_from(part, if first == 0 { head } else { 0 }, definitions(blocks, defs, old, part))
         for b in mut fresh {
-            b.start += start
-            b.end += start
+            b.start += new_start
+            b.end += new_start
         }
         if meeting(blocks, fresh, old, first, last, old_to, new_to) is .Some((below, n)) {
             fresh.truncate(n)
-            let changed = if same_definitions(blocks, old, first, below, fresh, new) { "" } else { other_lines(sources(blocks, old, first, below), sources(fresh, new, 0, fresh.len())) }
-            let kept = Kept { head: first, tail: blocks.len() - below }
-            put_in(mut blocks, first, below, move fresh, old_to, new_to)
-            if changed.is_empty() || redefine(mut blocks, new, labels(changed, "]:")) { return kept }
-            break
+            return .Done { piece: Piece { place, first, below, fresh } }
         }
         goal = start + 4 * (end - start) + 1
         if goal > start + FAR_ON { goal = old.len() + 1 }
     }
-    blocks = parse_blocks(new)
-    Kept { head: 0, tail: 0 }
 }
 
 /// The last block starting at or before `at`, the first one if none does.
@@ -183,14 +234,14 @@ priv fn meeting(blocks: Vec<Block>, fresh: Vec<Block>, old: str, first: u64, las
 priv const APART: str = "<!-- -->\n\n"
 
 /// The source of the blocks that may define a link in `part`, to be read before it.
-priv fn definitions(blocks: Vec<Block>, text: str, part: str) -> str {
+priv fn definitions(blocks: Vec<Block>, defs: Vec<u64>, text: str, part: str) -> str {
     let out = ""
     if !part.contains("[") { return out }
     let wanted = labels(part, "]")
     // Of two that are alike only the first counts.
     let seen = Set.new<str>()
-    for i in 0..blocks.len() {
-        if !blocks[i].defines || !wanted.any_in(text[blocks[i].start..blocks[i].end], "]:") { continue }
+    for i in defs {
+        if !wanted.any_in(text[blocks[i].start..blocks[i].end], "]:") { continue }
         let source = definition(blocks, text, i)
         if !seen.insert(source.clone()) { continue }
         out.push(APART)
@@ -359,7 +410,7 @@ priv fn redefine(mut blocks: Vec<Block>, text: str, names: Labels) -> bool {
         if part.len() > text.len() / 4 + 1000 { return false }
     }
     if found.is_empty() { return true }
-    let fresh = parse_from(part, 0, definitions(blocks, text, part))
+    let fresh = parse_from(part, 0, definitions(blocks, [i for i in 0..blocks.len() if blocks[i].defines], text, part))
     // Each has to be the block it was, and followed by the comment.
     if fresh.len() != 2 * found.len() { return false }
     for k in 0..found.len() {
@@ -409,30 +460,56 @@ priv fn same_definitions(blocks: Vec<Block>, old: str, from: u64, to: u64, fresh
     k == fresh.len()
 }
 
-/// Puts `fresh` in place of blocks `from..to` and moves those after them along.
-priv fn put_in(mut blocks: Vec<Block>, from: u64, to: u64, move fresh: Vec<Block>, old_to: u64, new_to: u64) {
-    let below = from + fresh.len()
-    if below == to {
-        let i = from
-        for b in move fresh {
-            blocks[i] = move b
-            i += 1
+/// Puts what is fresh in place and moves the blocks after each piece along.
+priv fn put_in(mut blocks: Vec<Block>, move pieces: Vec<Piece>) {
+    // Which of the blocks there will be have to move, and as far as which place.
+    let moves: Vec<(u64, u64, Place)> = []
+    let at = pieces[0].first
+    let is_same = true
+    for k in 0..pieces.len() {
+        at += pieces[k].fresh.len()
+        let next = if k + 1 < pieces.len() { pieces[k + 1].first } else { blocks.len() }
+        moves.push((at, at + next - pieces[k].below, pieces[k].place))
+        at += next - pieces[k].below
+        is_same = is_same && pieces[k].fresh.len() == pieces[k].below - pieces[k].first
+    }
+    if is_same {
+        for p in move pieces {
+            let i = p.first
+            for b in move p.fresh {
+                blocks[i] = move b
+                i += 1
+            }
         }
     } else {
-        let all = Vec.with_capacity<Block>(blocks.len() - to + below)
+        let all = Vec.with_capacity<Block>(blocks.len() + pieces.len())
         let i: u64 = 0
-        let rest = move fresh
+        let k: u64 = 0
         for b in move std.mem.take(mut blocks) {
-            if i == from { all.append_move(std.mem.take(mut rest)) }
-            if i < from || i >= to { all.push(move b) }
+            while k < pieces.len() && pieces[k].first == i && pieces[k].below == i {
+                all.append_move(std.mem.take(mut pieces[k].fresh))
+                k += 1
+            }
+            if k < pieces.len() && i >= pieces[k].first {
+                if i == pieces[k].first { all.append_move(std.mem.take(mut pieces[k].fresh)) }
+                i += 1
+                if i == pieces[k].below { k += 1 }
+                continue
+            }
+            all.push(move b)
             i += 1
         }
-        if i == from { all.append_move(std.mem.take(mut rest)) }
+        while k < pieces.len() {
+            all.append_move(std.mem.take(mut pieces[k].fresh))
+            k += 1
+        }
         blocks = move all
     }
-    if old_to == new_to { return }
-    for i in below..blocks.len() {
-        blocks[i].start = blocks[i].start - old_to + new_to
-        blocks[i].end = blocks[i].end - old_to + new_to
+    for (from, to, p) in moves {
+        if p.old_to == p.new_to { continue }
+        for i in from..to {
+            blocks[i].start = blocks[i].start - p.old_to + p.new_to
+            blocks[i].end = blocks[i].end - p.old_to + p.new_to
+        }
     }
 }

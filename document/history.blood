@@ -167,7 +167,11 @@ priv fn by_lines(move whole: Patch, most: u64 = MOST_LINES) -> Vec<Patch> {
         }
         return out
     }
-    if most < MOST_LINES { return [Patch { at, old: l.old.clone(), new: l.new.clone() }] }
+    if most < MOST_LINES {
+        let out: Vec<Patch> = []
+        l.pair_up(mut out, at, (0, 0), (l.a.len() - 1, l.b.len() - 1))
+        return out
+    }
     // A line that moved far is no good anchor.
     let stay = l.anchors()
     let none = stay.is_empty()
@@ -190,7 +194,7 @@ priv fn Lines.pair_up(mut l: Lines, mut out: Vec<Patch>, at: u64, from: (u64, u6
         if gone + come > 0 { pairs.push(l.patch(at, (i, k), (i + gone, k + come))) }
         i += gone
         k += come
-        pairs.push(l.patch(at, (i, k), (i + 1, k + 1)))
+        if !l.same(i, k) { pairs.push(l.patch(at, (i, k), (i + 1, k + 1))) }
         i += 1
         k += 1
     }
@@ -210,16 +214,20 @@ priv fn Lines.next_alike(mut l: Lines, i: u64, k: u64, to: (u64, u64)) -> (u64, 
 }
 
 /// Whether half of line `i` of the old text and line `k` of the new one is the same.
+/// That both end in a line feed says nothing.
 priv fn Lines.alike(mut l: Lines, i: u64, k: u64) -> bool {
-    let (la, lb) = (l.a[i + 1] - l.a[i], l.b[k + 1] - l.b[k])
-    let n = half_alike(l.old[l.a[i]..l.a[i + 1]], l.new[l.b[k]..l.b[k + 1]])
+    if l.same(i, k) { return true }
+    let (a, b) = (l.old[l.a[i]..l.a[i + 1]].trim_end(), l.new[l.b[k]..l.b[k + 1]].trim_end())
+    let n = half_alike(a, b)
+    if n > (a.len() + b.len()) / 4 { return true }
+    // The others are what may take too long.
     l.looks += n + 1
-    n > (la + lb) / 4
+    false
 }
 
 /// How much `a` and `b` begin and end alike with, not much more than half of them.
 priv fn half_alike(a: str, b: str) -> u64 {
-    let n = std.bytes.common_prefix_len(a, b)
+    let n = a.floor_char_boundary(std.bytes.common_prefix_len(a, b))
     let most = std.num.min((a.len() + b.len()) / 4 + 1, std.num.min(a.len(), b.len()))
     let tail: u64 = 0
     while n + tail < most && a.byte(a.len() - 1 - tail) == b.byte(b.len() - 1 - tail) { tail += 1 }
