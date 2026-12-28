@@ -25,10 +25,14 @@ pub struct Place { pub from: u64, pub old_to: u64, pub new_to: u64, pub new_from
 /// The blocks `first..below` of before give way to `fresh`.
 priv struct Piece { place: Place, first: u64, below: u64, fresh: Vec<Block> }
 
+/// The first block that another place may be read from. What becomes hidden there
+/// would be one with hidden source right above it.
+priv fn Piece.kept_from(p: Piece) -> u64 { if !p.fresh.is_empty() && p.fresh[p.fresh.len() - 1].hidden { p.below + 1 } else { p.below } }
+
 /// What parsing around a place came to.
 priv enum Reread {
     Done { piece: Piece }
-    /// It has to begin above `limit.0`, or to go on to here.
+    /// It has to begin in what is above, or to go on to here.
     Above
     Below { to: u64 }
 }
@@ -37,15 +41,19 @@ priv enum Reread {
 /// from top to bottom. The outcome is that of `parse_blocks`.
 pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Kept {
     let head = front_matter_end(new)
-    let defs = [i for i in 0..blocks.len() if blocks[i].defines]
+    let defs = Defs { blocks: [i for i in 0..blocks.len() if blocks[i].defines] }
     let pieces: Vec<Piece> = []
     let place = places[0]
     let next: u64 = 1
     loop {
-        // What is around one place may not reach another; else both are one. A block
-        // that stays is between them, as what is next to a block matters for it.
-        let limit = (if pieces.is_empty() { 0 } else { pieces[pieces.len() - 1].below + 1 }, if next < places.len() { places[next].from } else { old.len() + 1 })
-        match reread(blocks, defs, old, new, head, place, limit) {
+        // Read piece by piece, most of the text would take longer than all at once.
+        if places.len() > 1 && defs.spent > new.len() / 2 + 4000 {
+            blocks = parse_blocks(new)
+            return Kept { head: 0, tail: 0 }
+        }
+        // What is around one place may not reach another; else both are one.
+        let above: (u64, u64) = if pieces.is_empty() { (0, 0) } else { (pieces[pieces.len() - 1].kept_from(), pieces[pieces.len() - 1].place.old_to) }
+        match reread(blocks, mut defs, old, new, head, place, above, if next < places.len() { places[next].from } else { old.len() + 1 }) {
             .Done { piece } => {
                 pieces.push(piece)
                 if next == places.len() { break }
@@ -73,16 +81,20 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     Kept { head: 0, tail: 0 }
 }
 
-/// Parses `new` around `place`. That may begin at block `limit.0`, and not go on to
-/// `limit.1` in the old text. `defs` are the blocks that may define links.
-priv fn reread(blocks: Vec<Block>, defs: Vec<u64>, old: str, new: str, head: u64, place: Place, limit: (u64, u64)) -> Reread {
+/// Parses `new` around `place`. `above` is the first block that this may begin at, as
+/// the place above left it as it was, and where that place ends; `below` is where the
+/// next one starts.
+priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64, place: Place, above: (u64, u64), below: u64) -> Reread {
     let Place { from, old_to, new_to, new_from } = place
     // Front matter only shows at its end, so an edit may turn all above it into some.
     let first = if new_from <= head { 0 } else { first_changed(blocks, old, from) }
-    if first < limit.0 { return .Above }
+    // A block that stays is between them, as what is next to a block matters for it:
+    // the place above was read up to the end of `above.0`, and that is above this one.
+    if first < above.0 { return .Above }
     let start = if first == 0 { 0 } else { row_start(old, blocks[first].start) }
     // Where hidden source starts depends on the blank lines above it.
     while first > 0 && start > blocks[first - 1].end && std.text.is_ascii_space(old.byte(start - 1)) { start -= 1 }
+    if start < above.1 { return .Above }
     let new_start = start + new_from - from
     // Parse up to the first block that starts at `goal` or below.
     let goal = if first == 0 && head > new_to { head - new_to + old_to } else { old_to }
@@ -90,17 +102,19 @@ priv fn reread(blocks: Vec<Block>, defs: Vec<u64>, old: str, new: str, head: u64
         let last = first
         while last < blocks.len() && !(blocks[last].start >= goal && is_below(blocks, old, last, old_to)) { last += 1 }
         let end = if last < blocks.len() { row_end(old, blocks[last].end) } else { old.len() }
-        if end >= limit.1 { return .Below { to: end } }
+        if end >= below { return .Below { to: end } }
         let part = new[new_start..end - old_to + new_to].clone()
         // Links are all that definitions elsewhere matter for.
-        let fresh = parse_from(part, if first == 0 { head } else { 0 }, definitions(blocks, defs, old, part))
+        let lead = definitions(blocks, mut defs, old, part)
+        defs.spent += part.len() + lead.len()
+        let fresh = parse_from(part, if first == 0 { head } else { 0 }, lead)
         for b in mut fresh {
             b.start += new_start
             b.end += new_start
         }
-        if meeting(blocks, fresh, old, first, last, old_to, new_to) is .Some((below, n)) {
+        if meeting(blocks, fresh, old, first, last, old_to, new_to) is .Some((met, n)) {
             fresh.truncate(n)
-            return .Done { piece: Piece { place, first, below, fresh } }
+            return .Done { piece: Piece { place, first, below: met, fresh } }
         }
         goal = start + 4 * (end - start) + 1
         if goal > start + FAR_ON { goal = old.len() + 1 }
@@ -233,23 +247,76 @@ priv fn meeting(blocks: Vec<Block>, fresh: Vec<Block>, old: str, first: u64, las
 /// Ends any list, so that what follows is no part of it.
 priv const APART: str = "<!-- -->\n\n"
 
-/// The source of the blocks that may define a link in `part`, to be read before it.
-priv fn definitions(blocks: Vec<Block>, defs: Vec<u64>, text: str, part: str) -> str {
+/// What may define links.
+priv struct Defs {
+    /// The blocks with definitions.
+    blocks: Vec<u64>
+    /// Where they are by the hash of a name, in that order. Only once it pays off.
+    named: Vec<(u64, u64, u64)> = []
+    asked: u64 = 0
+    /// How much was read, with the definitions for it.
+    spent: u64 = 0
+}
+
+/// The source that may define a link in `part`, to be read before it.
+priv fn definitions(blocks: Vec<Block>, mut defs: Defs, text: str, part: str) -> str {
     let out = ""
     if !part.contains("[") { return out }
     let wanted = labels(part, "]")
+    defs.asked += 1
+    let found: Vec<(u64, u64)> = []
+    if defs.asked == 1 {
+        for i in defs.blocks { if wanted.any_in(text[blocks[i].start..blocks[i].end], "]:") { found.push((definition_start(blocks, text, i), blocks[i].end)) } }
+    } else {
+        if defs.asked == 2 { defs.named = names(blocks, defs.blocks, text) }
+        for h in wanted.hashes.items_view() {
+            let at = first_named(defs.named, h)
+            while at < defs.named.len() && defs.named[at].0 == h {
+                found.push((defs.named[at].1, defs.named[at].2))
+                at += 1
+            }
+        }
+        found.sort()
+        found.dedup()
+    }
     // Of two that are alike only the first counts.
     let seen = Set.new<str>()
-    for i in defs {
-        if !wanted.any_in(text[blocks[i].start..blocks[i].end], "]:") { continue }
-        let source = definition(blocks, text, i)
-        if !seen.insert(source.clone()) { continue }
+    for (from, to) in found {
+        if !seen.insert(text[from..to].clone()) { continue }
         out.push(APART)
-        out.push(source)
+        out.push(text[from..to])
         out.push("\n\n")
     }
     if !out.is_empty() { out.push(APART) }
     out
+}
+
+/// Each name that may be defined, as its hash and the source to read for it: a line
+/// where each is one of its own, else the block.
+priv fn names(blocks: Vec<Block>, defs: Vec<u64>, text: str) -> Vec<(u64, u64, u64)> {
+    let out: Vec<(u64, u64, u64)> = []
+    for i in defs {
+        let (start, end) = (definition_start(blocks, text, i), blocks[i].end)
+        let by_line = is_plain_list(text[start..end])
+        let found = find_or_end(text[..end], "]:", start)
+        while found < end {
+            let line = if by_line { (std.num.max(barkdown.source.line_start(text, found), start), std.num.min(barkdown.source.line_end(text, found), end)) } else { (start, end) }
+            out.push((label_hash(text, found), line.0, line.1))
+            found = find_or_end(text[..end], "]:", if by_line { line.1 } else { found + 1 })
+        }
+    }
+    out.sort()
+    out
+}
+
+/// The first in `named` with the hash `h`, or where it would be.
+priv fn first_named(named: Vec<(u64, u64, u64)>, h: u64) -> u64 {
+    let (lo, hi) = (0u64, named.len())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if named[mid].0 < h { lo = mid + 1 } else { hi = mid }
+    }
+    lo
 }
 
 /// Names of links, by a hash of the letters and digits after their last bracket.
@@ -410,7 +477,7 @@ priv fn redefine(mut blocks: Vec<Block>, text: str, names: Labels) -> bool {
         if part.len() > text.len() / 4 + 1000 { return false }
     }
     if found.is_empty() { return true }
-    let fresh = parse_from(part, 0, definitions(blocks, [i for i in 0..blocks.len() if blocks[i].defines], text, part))
+    let fresh = parse_from(part, 0, definitions(blocks, mut Defs { blocks: [i for i in 0..blocks.len() if blocks[i].defines] }, text, part))
     // Each has to be the block it was, and followed by the comment.
     if fresh.len() != 2 * found.len() { return false }
     for k in 0..found.len() {
@@ -436,7 +503,9 @@ priv fn same_kind(a: Node, b: Node) -> bool {
 }
 
 /// The source of block `i` with what tells the parser how to read it.
-priv fn definition(blocks: Vec<Block>, text: str, i: u64) -> str {
+priv fn definition(blocks: Vec<Block>, text: str, i: u64) -> str { text[definition_start(blocks, text, i)..blocks[i].end].clone() }
+
+priv fn definition_start(blocks: Vec<Block>, text: str, i: u64) -> u64 {
     let start = blocks[i].start
     // Hidden source that is indented may belong to the list above it.
     if i > 0 && blocks[i].hidden && is_indented(text, blocks[i]) && blocks[i - 1].node is .List { .. } { start = blocks[i - 1].start }
@@ -444,7 +513,7 @@ priv fn definition(blocks: Vec<Block>, text: str, i: u64) -> str {
     while start > 0 && is_blank_in(text, start - 1, start) { start -= 1 }
     // Only here the parser drops this mark by itself.
     if start == 0 && text.starts_with(BYTE_ORDER_MARK) { start = BYTE_ORDER_MARK.len() }
-    text[start..blocks[i].end].clone()
+    start
 }
 
 /// Whether `fresh` defines links with the same source as blocks `from..to` did.

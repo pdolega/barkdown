@@ -167,19 +167,33 @@ priv fn by_lines(move whole: Patch, most: u64 = MOST_LINES) -> Vec<Patch> {
         }
         return out
     }
-    if most < MOST_LINES {
-        let out: Vec<Patch> = []
-        l.pair_up(mut out, at, (0, 0), (l.a.len() - 1, l.b.len() - 1))
-        return out
-    }
-    // A line that moved far is no good anchor.
     let stay = l.anchors()
     let none = stay.is_empty()
+    if most < MOST_LINES {
+        // A line that moved far is no good anchor.
+        let out = l.paired(at, stay)
+        if none || 4 * size(out) < l.old.len() + l.new.len() { return out }
+        let other = l.paired(at, [])
+        return if size(out) <= size(other) { out } else { other }
+    }
     let one = l.looked_up(at, move stay)
     if none { return one }
     l.looks = 0
     let other = l.looked_up(at, [])
     if size(one) <= size(other) { one } else { other }
+}
+
+/// The same with the lines of `stay` kept and those between them in pairs.
+priv fn Lines.paired(mut l: Lines, at: u64, stay: Vec<(u64, u64)>) -> Vec<Patch> {
+    let out: Vec<Patch> = []
+    let (i, k) = (0u64, 0u64)
+    for s in stay {
+        l.pair_up(mut out, at, (i, k), s)
+        i = s.0 + 1
+        k = s.1 + 1
+    }
+    l.pair_up(mut out, at, (i, k), (l.a.len() - 1, l.b.len() - 1))
+    out
 }
 
 /// Adds what makes the lines from `from` on, up to `to`, those of the new text. None
@@ -219,18 +233,19 @@ priv fn Lines.alike(mut l: Lines, i: u64, k: u64) -> bool {
     if l.same(i, k) { return true }
     let (a, b) = (l.old[l.a[i]..l.a[i + 1]].trim_end(), l.new[l.b[k]..l.b[k + 1]].trim_end())
     let n = half_alike(a, b)
-    if n > (a.len() + b.len()) / 4 { return true }
+    if n > 0 && 4 * n >= a.len() + b.len() { return true }
     // The others are what may take too long.
     l.looks += n + 1
     false
 }
 
-/// How much `a` and `b` begin and end alike with, not much more than half of them.
+/// How much `a` and `b` begin and end alike with. Not all if it is half of them.
 priv fn half_alike(a: str, b: str) -> u64 {
     let n = a.floor_char_boundary(std.bytes.common_prefix_len(a, b))
     let most = std.num.min((a.len() + b.len()) / 4 + 1, std.num.min(a.len(), b.len()))
     let tail: u64 = 0
     while n + tail < most && a.byte(a.len() - 1 - tail) == b.byte(b.len() - 1 - tail) { tail += 1 }
+    while !a.is_char_boundary(a.len() - tail) { tail -= 1 }
     n + tail
 }
 

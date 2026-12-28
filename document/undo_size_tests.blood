@@ -184,10 +184,28 @@ test "a new line among changed ones leaves the others in pairs" {
     let signs = std.text.join(["## 索引 ${i} v1\n" for i in 0..100], "")
     for (old, new, most) in [
         ("A\n\n${long}${short}B", "X\n\n${long}# Examples\n${short}Y", 2415u64),
-        ("A\n\n## 索引\n${signs}B", "X\n\n## 素材\n## 索引表\n${signs}Y", 217)
+        ("A\n\n## 索引\n${signs}B", "X\n\n## 素材\n## 索引表\n${signs}Y", 217),
+        ("A\n\n# 木\n${signs.replace("## 索引", "# 木材")}B", "X\n\n# 雨\n# 木材\n${signs.replace("## 索引", "# 木材")}Y", 213),
+        ("A\n\n## Red\n${signs.replace("索引", "Red")}B", "X\n\n## Sun\n${signs.replace("索引", "Red")}Y", 210)
     ] {
         let sum: u64 = 0
         for p in by_lines(Patch { at: 0, old: old.clone(), new: new.replace("v1", "v2") }) { sum += p.old.len() + p.new.len() }
         assert sum <= most
+    }
+}
+test "a section in a paste with many other lines leaves those below as they are" {
+    let heads = std.text.join(["## Endpoint ${i} v1\n" for i in 0..200], "")
+    let part = "Use command ${"word ".repeat(20)} for it. ${"text ".repeat(40)}end.\n\n"
+    let parts = std.text.join(["## Resource ${i}\n${i} ${part}" for i in 0..300], "")
+    let more = "## Resource 1000\n1000 ${part}"
+    let old = "${heads}\n${parts}B"
+    let new = "${heads.replace("v1", "v2")}\n${more}${parts}Y"
+    for (a, b) in [(old.clone(), new.clone()), (new.clone(), old.clone())] {
+        let d = Document.new(a)
+        d.select(0, a.len())
+        let _ = d.paste(b)
+        assert d.text == b && held(d) <= 402 + more.len()
+        let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+        assert d.text == a
     }
 }

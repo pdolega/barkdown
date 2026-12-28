@@ -277,3 +277,32 @@ test "places far apart are updated on their own" {
 fn update_blocks(mut blocks: Vec<barkdown.blocks.Block>, old: str, new: str, from: u64, old_to: u64, new_to: u64) -> barkdown.blocks.Kept {
     barkdown.blocks.update_places(mut blocks, old, new, [barkdown.blocks.Place { from, old_to, new_to, new_from: from }])
 }
+test "places next to links far from their definitions" {
+    let r: u64 = 11
+    let defs = ["[a]: /1\n", "[b]: /2 \"t\"\n", "[a]: /3\n", "[c d]: /4\n", "[e]:\n/5\n", "> [f]: /6\n\n", "- [g]: /7\n\n", "[B]: /8\n", "\n", "x\n\n"]
+    for _ in 0..400 {
+        let text = ""
+        let now = ""
+        let places: Vec<barkdown.blocks.Place> = []
+        for i in 0..6 {
+            let name = ["a", "b", "C D", "e", "f", "g", "no"][roll(mut r) % 7]
+            let head = "${["", "# ", "- ", "> "][roll(mut r) % 4]}see [it][${name}] "
+            text.push(head)
+            now.push(head)
+            places.push(barkdown.blocks.Place { from: text.len(), old_to: text.len() + 4, new_from: now.len(), new_to: now.len() + 5 })
+            let tail = std.text.join([defs[roll(mut r) % 10].clone() for _ in 0..roll(mut r) % 5], "")
+            text.push("mark\n\n```\ncode\n```\n\n${lines(3)}${tail}\n\n")
+            now.push("entry\n\n```\ncode\n```\n\n${lines(3)}${tail}\n\n")
+        }
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let _ = barkdown.blocks.update_places(mut blocks, text, now, places)
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+    }
+}
+test "a definition behind a byte order mark is looked up more than once" {
+    for (text, new) in [("\u{feff}[r]: o\n[y]: w\n[r]: z\n[r]", "\n"), ("\u{feff}[r]: o\n#\n\n[r]", "--"), ("\u{feff}[r]: s\n***\n[r]\n\ne", "x\n")] {
+        let blocks = barkdown.blocks.parse_blocks(text)
+        for i in 3..text.len() + 1 { assert update_fault(mut blocks.clone(), text, i, i, new) == "" }
+    }
+}
+test "hidden source next to hidden source of another place is one block" { assert places_run(1000940683, 1000940684) == "" }
