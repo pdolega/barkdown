@@ -172,7 +172,7 @@ priv fn by_lines(move whole: Patch, most: u64 = MOST_LINES) -> Vec<Patch> {
     if most < MOST_LINES {
         // A line that moved far is no good anchor.
         let out = l.paired(at, stay)
-        if none || 4 * size(out) < l.old.len() + l.new.len() { return out }
+        if none || size(out) < LONG { return out }
         let other = l.paired(at, [])
         return if size(out) <= size(other) { out } else { other }
     }
@@ -201,6 +201,7 @@ priv fn Lines.paired(mut l: Lines, at: u64, stay: Vec<(u64, u64)>) -> Vec<Patch>
 priv fn Lines.pair_up(mut l: Lines, mut out: Vec<Patch>, at: u64, from: (u64, u64), to: (u64, u64)) {
     if from == to { return }
     let one: Vec<Patch> = [l.patch(at, from, to)]
+    if size(one) == 0 { return }
     let pairs: Vec<Patch> = []
     let (i, k) = from
     while i < to.0 && k < to.1 {
@@ -242,7 +243,7 @@ priv fn Lines.alike(mut l: Lines, i: u64, k: u64) -> bool {
 /// How much `a` and `b` begin and end alike with. Not all if it is half of them.
 priv fn half_alike(a: str, b: str) -> u64 {
     let n = a.floor_char_boundary(std.bytes.common_prefix_len(a, b))
-    let most = std.num.min((a.len() + b.len()) / 4 + 1, std.num.min(a.len(), b.len()))
+    let most = std.num.min((a.len() + b.len()) / 4 + 4, std.num.min(a.len(), b.len()))
     let tail: u64 = 0
     while n + tail < most && a.byte(a.len() - 1 - tail) == b.byte(b.len() - 1 - tail) { tail += 1 }
     while !a.is_char_boundary(a.len() - tail) { tail -= 1 }

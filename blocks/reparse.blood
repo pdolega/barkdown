@@ -23,11 +23,7 @@ priv const FAR_ON: u64 = 1_000_000
 pub struct Place { pub from: u64, pub old_to: u64, pub new_to: u64, pub new_from: u64 }
 
 /// The blocks `first..below` of before give way to `fresh`.
-priv struct Piece { place: Place, first: u64, below: u64, fresh: Vec<Block> }
-
-/// The first block that another place may be read from. What becomes hidden there
-/// would be one with hidden source right above it.
-priv fn Piece.kept_from(p: Piece) -> u64 { if !p.fresh.is_empty() && p.fresh[p.fresh.len() - 1].hidden { p.below + 1 } else { p.below } }
+priv struct Piece { place: Place, first: u64, below: u64, fresh: Vec<Block>, read: u64 }
 
 /// What parsing around a place came to.
 priv enum Reread {
@@ -46,13 +42,13 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     let place = places[0]
     let next: u64 = 1
     loop {
-        // Read piece by piece, most of the text would take longer than all at once.
-        if places.len() > 1 && defs.spent > new.len() / 2 + 4000 {
+        // Reading that much more than once takes longer than all of the text.
+        if places.len() > 1 && defs.again > new.len() / 4 + 4000 {
             blocks = parse_blocks(new)
             return Kept { head: 0, tail: 0 }
         }
         // What is around one place may not reach another; else both are one.
-        let above: (u64, u64) = if pieces.is_empty() { (0, 0) } else { (pieces[pieces.len() - 1].kept_from(), pieces[pieces.len() - 1].place.old_to) }
+        let above: (u64, u64) = if pieces.is_empty() { (0, 0) } else { (pieces[pieces.len() - 1].below, pieces[pieces.len() - 1].place.old_to) }
         match reread(blocks, mut defs, old, new, head, place, above, if next < places.len() { places[next].from } else { old.len() + 1 }) {
             .Done { piece } => {
                 pieces.push(piece)
@@ -61,7 +57,8 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
                 next += 1
             }
             .Above => {
-                let above = pieces.pop() ?? Piece { place, first: 0, below: 0, fresh: [] }
+                let above = pieces.pop() ?? Piece { place, first: 0, below: 0, fresh: [], read: 0 }
+                defs.again += above.read
                 place = Place { from: above.place.from, new_from: above.place.new_from, ..place }
             }
             .Below { to } => {
@@ -81,9 +78,8 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     Kept { head: 0, tail: 0 }
 }
 
-/// Parses `new` around `place`. `above` is the first block that this may begin at, as
-/// the place above left it as it was, and where that place ends; `below` is where the
-/// next one starts.
+/// Parses `new` around `place`. `above` is the first block that the place above left
+/// as it was, and where that place ends; `below` is where the next one starts.
 priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64, place: Place, above: (u64, u64), below: u64) -> Reread {
     let Place { from, old_to, new_to, new_from } = place
     // Front matter only shows at its end, so an edit may turn all above it into some.
@@ -106,16 +102,23 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         let part = new[new_start..end - old_to + new_to].clone()
         // Links are all that definitions elsewhere matter for.
         let lead = definitions(blocks, mut defs, old, part)
-        defs.spent += part.len() + lead.len()
+        let read = part.len() + lead.len()
+        defs.again += lead.len()
         let fresh = parse_from(part, if first == 0 { head } else { 0 }, lead)
         for b in mut fresh {
             b.start += new_start
             b.end += new_start
         }
+        // Hidden source may begin in, or be one with, what the place above left.
+        if above.1 > 0 && first == above.0 && !fresh.is_empty() && fresh[0].hidden {
+            defs.again += part.len()
+            return .Above
+        }
         if meeting(blocks, fresh, old, first, last, old_to, new_to) is .Some((met, n)) {
             fresh.truncate(n)
-            return .Done { piece: Piece { place, first, below: met, fresh } }
+            return .Done { piece: Piece { place, first, below: met, fresh, read } }
         }
+        defs.again += part.len()
         goal = start + 4 * (end - start) + 1
         if goal > start + FAR_ON { goal = old.len() + 1 }
     }
@@ -254,8 +257,8 @@ priv struct Defs {
     /// Where they are by the hash of a name, in that order. Only once it pays off.
     named: Vec<(u64, u64, u64)> = []
     asked: u64 = 0
-    /// How much was read, with the definitions for it.
-    spent: u64 = 0
+    /// How much was read that had been before.
+    again: u64 = 0
 }
 
 /// The source that may define a link in `part`, to be read before it.
@@ -306,6 +309,9 @@ priv fn names(blocks: Vec<Block>, defs: Vec<u64>, text: str) -> Vec<(u64, u64, u
         }
     }
     out.sort()
+    // Of copies only the first counts. Many names may share a long source.
+    let seen = Set.new<(u64, str)>()
+    out.retain { n => n.2 - n.1 > 1000 || seen.insert((n.0, text[n.1..n.2].clone())) }
     out
 }
 

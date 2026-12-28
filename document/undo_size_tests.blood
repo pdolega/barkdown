@@ -209,3 +209,23 @@ test "a section in a paste with many other lines leaves those below as they are"
         assert d.text == a
     }
 }
+test "a paste holds no patches for what stayed" {
+    let old = std.text.join(["${if i % 10 == 0 { "## Endpoint ${i} v1\n\n" } else { "" }}Use command ${i} ${"word ".repeat(9)}\n\n" for i in 0..2000], "").trim().clone()
+    let d = Document.new(old)
+    d.select(0, old.len())
+    let _ = d.paste(old.replace("v1\n", "v2\n"))
+    let step = d.history.undo[0].clone()
+    assert held(d) == 400 && step.changes.len() == 1 && step.changes[0].len() == 200
+}
+test "a line that moved in a paste takes nothing else along" {
+    let heads = std.text.join(["## Endpoint ${i} v1\n" for i in 0..150], "")
+    let part = std.text.join(["# heading ${i}\n" for i in 0..100], "").repeat(2)
+    let old = "${heads}Summary\n${part}${part.repeat(4)}B"
+    let new = "${heads.replace("v1", "v2")}${part}Summary\n${part.repeat(4)}Y"
+    for (a, b) in [(old.clone(), new.clone()), (new.clone(), old.clone())] {
+        let d = Document.new(a)
+        d.select(0, a.len())
+        let _ = d.paste(b)
+        assert d.text == b && held(d) == 318
+    }
+}

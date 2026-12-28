@@ -306,3 +306,36 @@ test "a definition behind a byte order mark is looked up more than once" {
     }
 }
 test "hidden source next to hidden source of another place is one block" { assert places_run(1000940683, 1000940684) == "" }
+
+/// Random edits right above and right below a block.
+fn shared_run(from: u64, to: u64) -> str {
+    for seed in from..to {
+        let r = (seed * 104729 + 7) % 2147483648
+        let text = "${some_parts(mut r, 6)}\n\n${some_parts(mut r, 6)}"
+        let blocks = barkdown.blocks.parse_blocks(text)
+        if blocks.len() < 3 { continue }
+        let i = 1 + roll(mut r) % (blocks.len() - 2)
+        let a = text.floor_char_boundary(blocks[i - 1].start + roll(mut r) % (blocks[i].start - blocks[i - 1].start + 1))
+        let a_to = text.floor_char_boundary(std.num.min(a + roll(mut r) % 5, blocks[i].start))
+        let b = text.floor_char_boundary(std.num.min(blocks[i].end + roll(mut r) % 4, text.len()))
+        let b_to = text.floor_char_boundary(std.num.min(b + roll(mut r) % 5, text.len()))
+        if a_to < a || b < a_to || b_to < b { continue }
+        let one = if roll(mut r) % 3 == 0 { [" ", "   ", "\n", "\r", ""][roll(mut r) % 5].clone() } else { some_parts(mut r, 2) }
+        let two = if roll(mut r) % 3 == 0 { [" ", "-", "\n", "\r", ""][roll(mut r) % 5].clone() } else { some_parts(mut r, 2) }
+        let now = "${text[..a]}${one}${text[a_to..b]}${two}${text[b_to..]}"
+        let end = a + one.len()
+        let at = end + b - a_to
+        let _ = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: a, old_to: a_to, new_from: a, new_to: end }, barkdown.blocks.Place { from: b, old_to: b_to, new_from: at, new_to: at + two.len() }])
+        let whole = barkdown.blocks.parse_blocks(now)
+        if told(blocks) != told(whole) { return "seed ${seed}: ${told(blocks)} not ${told(whole)} for ${std.text.show(now)} of ${std.text.show(text)}" }
+    }
+    ""
+}
+test "random edits next to one block leave the blocks of a whole parse" { assert shared_run(0, 4000) == "" }
+test "a hidden block reaches up into what the edit above left blank" {
+    let text = "a\n\n> \r[x]:\n<!--a\n\n"
+    let now = "a\n\n   \r[x]:\n-a\n\n"
+    let blocks = barkdown.blocks.parse_blocks(text)
+    let _ = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: 3, old_to: 5, new_from: 3, new_to: 6 }, barkdown.blocks.Place { from: 11, old_to: 15, new_from: 12, new_to: 13 }])
+    assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+}
