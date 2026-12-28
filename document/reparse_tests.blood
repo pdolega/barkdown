@@ -363,3 +363,16 @@ test "a source with more than one name does not bring another one in front" {
     let text = "\n- [r]\n\n[r]:>\n>[s]:u\n[r]:o\n#\n[s]:\""
     assert update_fault(mut barkdown.blocks.parse_blocks(text), text, 0, 0, "-") == ""
 }
+test "names that come along with one defined in and below what is read" {
+    let filler = "x\n\n```\ncode\n```\n\n${lines(3)}"
+    let sources = ["[a]: /1\n[b]: /2\n\n", "[a]: </1>\n[b]: </2>\n\n", "> [b]: /3\n> [c]: /4\n\n", "[c]: </5>\n[a]: </6>\n\n", "[c]: /7\n\n"]
+    for x in sources { for y in sources { for z in sources {
+        let text = "mark [a] [b] [c]\n\n${x}mid\n\n${y}${filler}mark [a] [b] [c]\n\n${filler}${z}"
+        let b = text.find_from("mark", 4) ?? 0
+        let now = text.replace("mark", "entry")
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let _ = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: 0, old_to: 4, new_from: 0, new_to: 5 }, barkdown.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+    } } }
+}
+test "a list with definitions and an indented one below it are two sources" { assert places_run(3400458714, 3400458715) == "" && places_run(3400841433, 3400841434) == "" }

@@ -42,11 +42,6 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     let place = places[0]
     let next: u64 = 1
     loop {
-        // When the places left take as much as those before, all of the text may be less.
-        if defs.spent / next * (places.len() - next) > new.len() {
-            blocks = parse_blocks(new)
-            return Kept { head: 0, tail: 0 }
-        }
         // Places with one block between them would both read that, so they are one.
         while next < places.len() && share_a_block(blocks, old, place.old_to, places[next].from) {
             place = Place { from: place.from, new_from: place.new_from, ..places[next] }
@@ -103,7 +98,9 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         let part = new[new_start..end - old_to + new_to].clone()
         // Links are all that definitions elsewhere matter for.
         let lead = definitions(blocks, mut defs, old, part, start, end)
-        defs.spent += part.len() + lead.len()
+        // Rather once for all the places left than that often.
+        defs.read += lead.len()
+        if below <= old.len() && (lead.len() > new.len() / 16 || defs.read > new.len() / 4) { return .Below { to: old.len() } }
         let fresh = parse_from(part, if first == 0 { head } else { 0 }, lead)
         for b in mut fresh {
             b.start += new_start
@@ -265,8 +262,8 @@ priv struct Defs {
     /// once.
     named: Vec<(u64, u64, u64)> = []
     asked: u64 = 0
-    /// How much was read.
-    spent: u64 = 0
+    /// How much of them was read so far.
+    read: u64 = 0
 }
 
 /// The source that may define a link in `part`, to be read before it. `part` was at
@@ -277,23 +274,34 @@ priv fn definitions(blocks: Vec<Block>, mut defs: Defs, text: str, part: str, st
     let wanted = labels(part, "]")
     defs.asked += 1
     let found: Vec<(u64, u64)> = []
-    // Whether there may be a name with a definition both in `part` and further down.
-    let in_both = false
     if defs.asked == 1 {
         for i in defs.blocks { if wanted.any_in(text[blocks[i].start..blocks[i].end], "]:") { found.push((definition_start(blocks, text, i), blocks[i].end)) } }
-        in_both = found.any { f => f.1 > end }
+        // One further down may not come before one in `part`.
+        if !(found.any { f => f.1 > end }) { found.retain { f => f.0 < start } }
     } else {
         if defs.named.is_empty() { defs.named = names(blocks, defs.blocks, text) }
+        // Names with a definition both in `part` and further down.
+        let both: Vec<u64> = []
         for h in wanted.hashes.items_view() {
-            let of_name = defs.named[first_named(defs.named, h)..first_named(defs.named, h + 1)]
-            for n in of_name { found.push((n.1, n.2)) }
-            in_both = in_both || (of_name.any { n => n.2 > end }) && (of_name.any { n => n.1 >= start && n.2 <= end })
+            let of_name = defs.of_name(h)
+            for n in of_name { if n.1 < start || n.2 > end { found.push((n.1, n.2)) } }
+            if (of_name.any { n => n.2 > end }) { both.push(h) }
+        }
+        // Their sources in `part` go first, and so do those of all names that come along.
+        let done = Set.new<u64>()
+        let sources = Set.new<(u64, u64)>()
+        while !both.is_empty() {
+            let h = both.pop() ?? 0
+            if !done.insert(h) { continue }
+            for n in defs.of_name(h) {
+                if n.1 < start || n.2 > end || !sources.insert((n.1, n.2)) { continue }
+                found.push((n.1, n.2))
+                for k in labels(text[n.1..n.2], "]:").hashes.items_view() { if wanted.hashes.contains(k) { both.push(k) } }
+            }
         }
         found.sort()
         found.dedup()
     }
-    // One further down may not come before one in `part`, nor bring other names along.
-    if !in_both { found.retain { f => f.0 < start || f.1 > end } }
     // Of two that are alike only the first counts.
     let seen = Set.new<str>()
     for (from, to) in found {
@@ -325,6 +333,9 @@ priv fn names(blocks: Vec<Block>, defs: Vec<u64>, text: str) -> Vec<(u64, u64, u
     out.sort()
     out
 }
+
+/// All in `named` with the hash `h`.
+priv fn Defs.of_name(d: Defs, h: u64) -> Vec<(u64, u64, u64)> { d.named.slice(first_named(d.named, h), first_named(d.named, h + 1)) }
 
 /// The first in `named` with the hash `h`, or where it would be.
 priv fn first_named(named: Vec<(u64, u64, u64)>, h: u64) -> u64 {
