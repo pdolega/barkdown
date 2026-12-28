@@ -378,7 +378,7 @@ priv fn next_name(text: str, end: str, from: u64) -> u64 {
 }
 
 /// Whether the name that ends at `end` may be defined there: only marks of lists,
-/// tasks and quotes come before it in its line.
+/// tasks and quotes come before it in its line, and only a title after its target.
 priv fn may_define(text: str, end: u64) -> bool {
     let i = end
     loop {
@@ -395,8 +395,21 @@ priv fn may_define(text: str, end: u64) -> bool {
         i -= 1
         if !is_mark(text.byte(i)) { return false }
     }
-    true
+    may_be_target(text, end + 2)
 }
+
+/// Whether what is at `at` and in the rest of the line may be a target and a title.
+priv fn may_be_target(text: str, at: u64) -> bool {
+    let i = std.text.skip_bytes(text, at) { c => c == ' ' || c == '\t' }
+    // One in brackets may have blanks.
+    if i < text.len() && text.byte(i) == '<' { return true }
+    // Nothing here: it may be in the next line.
+    i = std.text.skip_bytes(text, i) { c => c != ' ' && c != '\t' && c != '\n' && c != '\r' }
+    i = std.text.skip_bytes(text, i) { c => c == ' ' || c == '\t' }
+    i == text.len() || ends_line(text.byte(i)) || text.byte(i) == '"' || text.byte(i) == '\'' || text.byte(i) == '('
+}
+
+priv fn ends_line(c: u8) -> bool { c == '\n' || c == '\r' }
 
 /// Whether `c` may be in what comes before a definition in its line.
 priv fn is_mark(c: u8) -> bool {

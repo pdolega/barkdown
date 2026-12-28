@@ -395,7 +395,7 @@ test "all of the text is parsed when a part and the definitions for it are longe
 
 test "a definition is found after any marks in its line" {
     let filler = "x\n\n```\ncode\n```\n\n${lines(3)}"
-    for d in ["[a]: /1", "   [a]: /1", "- [a]: /1", "> - 12) [a]: /1", "- [ ] [a]: /1", "- [x] [a]: /1", "\u{feff}[a]: /1", "> [a\n> ]: /1", "[z]: /z\n[a]: /1", "- text\n\n  [a]: /1", "+ * [a]: /1", "text [a]: /1", "- text\n  [a]: /1", "[\\[a]: /1", "[z\\]: a]: /1", "\\[a]: /1"] {
+    for d in ["[a]: /1", "   [a]: /1", "- [a]: /1", "> - 12) [a]: /1", "- [ ] [a]: /1", "- [x] [a]: /1", "\u{feff}[a]: /1", "> [a\n> ]: /1", "[z]: /z\n[a]: /1", "- text\n\n  [a]: /1", "+ * [a]: /1", "text [a]: /1", "- text\n  [a]: /1", "[\\[a]: /1", "[z\\]: a]: /1", "\\[a]: /1", "[a]:/1", "[a]:\t/1 \t", "[a]:\n/1 (t)", "[a]:\n/1 x", "[a]: </1 2>", "[a]: /1 \"t u\"", "[a]: /1 't\nu'", "[a]: /1 (t)", "[a]: /1\n\"t\" u", "[a]: /1 x", "- [a]: One two", "[a]: /1\\ x"] {
         let text = "mark [a] [z\\]: a] [\\[a]\n\n${filler}mark [a]\n\n${filler}${d}\n"
         for t in [text.clone(), "${d}\n\n${text}", text.replace("\n", "\r\n"), text.replace("\n", "\r")] {
             let a = t.find_from("mark", 0) ?? 0
