@@ -128,7 +128,7 @@ priv fn editor_again(d: Document, e: Editor) -> Editor {
 /// Places further apart than this are not worth to parse the text between them.
 priv const APART: u64 = 4000
 /// In the time that making the text anew takes, this share of it can be parsed.
-priv const SHARE: u64 = 600
+priv const SHARE: u64 = 150
 
 /// Makes `change`. Every change of the text comes through here; `change` also
 /// notes it for undo.

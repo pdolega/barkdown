@@ -156,8 +156,105 @@ priv fn Lines.same(mut l: Lines, i: u64, k: u64) -> bool {
 priv fn by_lines(move whole: Patch) -> Vec<Patch> {
     let at = whole.at
     let l = Lines { a: line_starts(whole.old), b: line_starts(whole.new), old: whole.old, new: whole.new }
-    let (n, m) = (l.a.len() - 1, l.b.len() - 1)
+    if l.shortest() is .Some(stay) {
+        let out: Vec<Patch> = []
+        let (i, k) = (0u64, 0u64)
+        for s in stay {
+            if s.0 > i || s.1 > k { out.push(difference(l.old[l.a[i]..l.a[s.0]], l.new[l.b[k]..l.b[s.1]], at + l.a[i])) }
+            i = s.0 + 1
+            k = s.1 + 1
+        }
+        return out
+    }
+    // A line that moved far is no good anchor.
     let stay = l.anchors()
+    let none = stay.is_empty()
+    let one = l.looked_up(at, move stay)
+    if none { return one }
+    l.looks = 0
+    let other = l.looked_up(at, [])
+    if size(one) <= size(other) { one } else { other }
+}
+
+/// How much text the patches hold.
+priv fn size(change: Vec<Patch>) -> u64 {
+    let n: u64 = 0
+    for p in change { n += p.old.len() + p.new.len() }
+    n
+}
+
+/// With more lines than this that went or came the shortest way takes too long.
+priv const MOST_LINES: u64 = 2500
+
+/// The lines that stay when as few as can be go and come, each as its place in the
+/// old and the new text, and the end of both. (Myers, "An O(ND) Difference Algorithm")
+priv fn Lines.shortest(l: Lines) -> Option<Vec<(u64, u64)>> {
+    let ids = Map.new<str, u64>()
+    let (a, b) = (numbered(l.old, l.a, mut ids), numbered(l.new, l.b, mut ids))
+    let (n, m) = (a.len(), b.len())
+    // `far[mid + x - y]` is how far down the old text one gets on that diagonal.
+    let mid = MOST_LINES + 1
+    let far: Vec<u32> = [0u32 for _ in 0..2 * mid + 1]
+    // What it was before each round: diagonals `mid - round - 1` to `mid + round + 1`.
+    let trace: Vec<Vec<u32>> = []
+    for round in 0..MOST_LINES {
+        trace.push(far.slice(mid - round - 1, mid + round + 2))
+        let g = mid - round
+        while g <= mid + round {
+            let x = if g == mid - round || g != mid + round && far[g - 1] < far[g + 1] { far[g + 1].to_u64() } else { far[g - 1].to_u64() + 1 }
+            let y = x + mid - g
+            while x < n && y < m && a[x] == b[y] {
+                x += 1
+                y += 1
+            }
+            far[g] = x.to_u32()
+            if x >= n && y >= m { return .Some(way_back(trace, n, m)) }
+            g += 2
+        }
+    }
+    .None
+}
+
+/// The lines that stay on the way that `trace` found.
+priv fn way_back(trace: Vec<Vec<u32>>, n: u64, m: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = [(n, m)]
+    let (x, y) = (n, m)
+    let round = trace.len() - 1
+    while x > 0 || y > 0 {
+        // The diagonal, with 1 for the lowest of this round.
+        let g = x + round + 1 - y
+        let was = trace[round]
+        let above = round > 0 && (g == 1 || g != 2 * round + 1 && was[g - 1] < was[g + 1])
+        let (px, py) = if round == 0 { (0u64, 0u64) } else if above { (was[g + 1].to_u64(), was[g + 1].to_u64() + round - g) } else { (was[g - 1].to_u64(), was[g - 1].to_u64() + round + 2 - g) }
+        while x > px && y > py {
+            x -= 1
+            y -= 1
+            out.push((x, y))
+        }
+        x = px
+        y = py
+        if round == 0 { break }
+        round -= 1
+    }
+    out.reverse()
+    out
+}
+
+/// A number for each line of `text`, the same for the same line.
+priv fn numbered(text: str, starts: Vec<u64>, mut ids: Map<str, u64>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..starts.len() - 1 {
+        let line = text[starts[i]..starts[i + 1]].clone()
+        let id = ids.lookup(line) ?? ids.len()
+        if id == ids.len() { ids.insert(move line, id) }
+        out.push(id)
+    }
+    out
+}
+
+/// The same with a search from the top on. `stay` are lines that are kept.
+priv fn Lines.looked_up(mut l: Lines, at: u64, move stay: Vec<(u64, u64)>) -> Vec<Patch> {
+    let (n, m) = (l.a.len() - 1, l.b.len() - 1)
     stay.push((n, m))
     let out: Vec<Patch> = []
     let (i, k, next) = (0u64, 0u64, 0u64)

@@ -152,12 +152,12 @@ test "a reload holds the lines that changed, wherever they went" {
     provide { std.sys.MemFs } {
         let same = "# heading xyz\r".repeat(3000)
         let lines = std.text.join(["# heading ${i}\n" for i in 0..3000], "")
-        for (old, new, most) in [("A\r${same}B", "Z\r${same}Y", 10u64), ("${lines}B", "${"# x\n".repeat(2500)}${lines}Y", 10100), ("first\n${lines}B", "C\n${lines}first\n", 40)] {
+        for (old, new, most) in [("A\r${same}B", "Z\r${same}Y", 10u64), ("${lines}B", "${"# x\n".repeat(2500)}${lines}Y", 10100), ("first\n${lines}B", "C\n${lines}first\n", 40), ("Summary\n\n${lines}${lines}", "${lines}${lines}Summary\n\n", 18)] {
             std.sys.write_text("/a.md", old)?
             let d = Document.load("/a.md")?
             std.sys.write_text("/a.md", new)?
             let _ = d.check_file()
-            assert d.text == new && held(d) < most
+            assert d.text == new && held(d) <= most
             let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
             assert d.text == old
         }

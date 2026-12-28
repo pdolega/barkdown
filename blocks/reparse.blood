@@ -44,12 +44,9 @@ pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, from: u64, old_
         if meeting(blocks, fresh, old, first, last, old_to, new_to) is .Some((below, n)) {
             fresh.truncate(n)
             let changed = if same_definitions(blocks, old, first, below, fresh, new) { "" } else { other_lines(sources(blocks, old, first, below), sources(fresh, new, 0, fresh.len())) }
-            // The parser reads any bracket another way once there is a definition.
-            let others = has_definitions(blocks, 0, first) || has_definitions(blocks, below, blocks.len())
-            let both = others || has_definitions(blocks, first, below) && has_definitions(fresh, 0, fresh.len())
             let kept = Kept { head: first, tail: blocks.len() - below }
             put_in(mut blocks, first, below, move fresh, old_to, new_to)
-            if changed.is_empty() || both && redefine(mut blocks, new, labels(changed, "]:")) { return kept }
+            if changed.is_empty() || redefine(mut blocks, new, labels(changed, "]:")) { return kept }
             break
         }
         goal = start + 4 * (end - start) + 1
@@ -172,9 +169,11 @@ priv fn meeting(blocks: Vec<Block>, fresh: Vec<Block>, old: str, first: u64, las
         if n == fresh.len() || fresh[n].start != at { continue }
         // What is hidden now but was not is a part of a list that goes on to here.
         if fresh[n].hidden != blocks[i].hidden { continue }
+        let apart = blank_line_above(old, blocks[i]) is .Some(blank) && blank > old_to
+        // Text right above can make a table of what was a list.
+        if fresh[n].node is .Table { .. } && !apart { continue }
         // Below a definition without a blank line, a `---` is no rule but text.
         let below_hidden = i > 0 && blocks[i - 1].hidden || n > 0 && fresh[n - 1].hidden || n == 0 && first > 0 && blocks[first - 1].hidden
-        let apart = blank_line_above(old, blocks[i]) is .Some(blank) && blank > old_to
         if !below_hidden || apart || stands_alone(old, blocks[i]) || blocks[i].node is .Quote { .. } { return .Some((i, n)) }
     }
     if last == blocks.len() { .Some((last, fresh.len())) } else { .None }
@@ -188,13 +187,10 @@ priv fn definitions(blocks: Vec<Block>, text: str, part: str) -> str {
     let out = ""
     if !part.contains("[") { return out }
     let wanted = labels(part, "]")
-    // One at least, whatever its name: see `both`.
-    let one = blocks.find_index({ b => b.hidden && b.defines })
-    if one is .None { wanted.any = true }
     // Of two that are alike only the first counts.
     let seen = Set.new<str>()
     for i in 0..blocks.len() {
-        if !blocks[i].defines || one != .Some(i) && !wanted.any_in(text[blocks[i].start..blocks[i].end], "]:") { continue }
+        if !blocks[i].defines || !wanted.any_in(text[blocks[i].start..blocks[i].end], "]:") { continue }
         let source = definition(blocks, text, i)
         if !seen.insert(source.clone()) { continue }
         out.push(APART)
@@ -205,16 +201,10 @@ priv fn definitions(blocks: Vec<Block>, text: str, part: str) -> str {
     out
 }
 
-/// Whether one of blocks `from..to` surely defines a link.
-priv fn has_definitions(blocks: Vec<Block>, from: u64, to: u64) -> bool {
-    for i in from..to { if blocks[i].hidden && blocks[i].defines { return true } }
-    false
-}
-
 /// Names of links, by a hash of the letters and digits after their last bracket.
 /// Two names that the parser takes for the same always have the same one.
 priv struct Labels {
-    /// One has other letters, which may be the same as quite different ones.
+    /// Any name may be one of them.
     any: bool = false
     hashes: Set<u64> = Set.new<u64>()
 }
@@ -243,19 +233,32 @@ priv fn Labels.any_in(l: Labels, text: str, end: str) -> bool {
     false
 }
 
-/// The hash of the name that ends at `end`; none if it is not all ASCII.
+/// The hash of the name that ends at `end`, with its letters folded like the parser
+/// does; none with a rare one that folds to several.
 priv fn label_hash(text: str, end: u64) -> Option<u64> {
     let h: u64 = 7
     let i = end
-    while i > 0 && text.byte(i - 1) != '[' && text.byte(i - 1) != ']' {
-        i -= 1
-        let c = text.byte(i)
-        if c >= 128 { return .None }
-        if c >= 'A' && c <= 'Z' { c += 32 }
-        if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' { h = (h * 31 + c.to_u64()) % 1_000_000_007 }
+    while i > 0 && text.byte(i - 1) != '[' && text.byte(i - 1) != ']' { i -= 1 }
+    while i < end {
+        let c = text.byte(i).to_u64()
+        i += 1
+        if c >= 128 {
+            let d = std.text.decode_char(text, i - 1)
+            i += d.len - 1
+            c = d.c.to_u64()
+            if c == 0xdf || c == 0x1e9e {
+                h = mix(mix(h, 's'), 's')
+                continue
+            }
+            if c >= 0x1e96 && c < 0x1e9e || c >= 0x1f50 && c < 0x2000 || c >= 0xfb00 && c < 0xfb18 || c == 0x130 || c == 0x149 || c == 0x1f0 || c == 0x390 || c == 0x3b0 || c == 0x587 { return .None }
+            c = std.text.fold_char(d.c).to_u64()
+        } else if c >= 'A' && c <= 'Z' { c += 32 }
+        if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c >= 128 { h = mix(h, c) }
     }
     .Some(h)
 }
+
+priv fn mix(h: u64, c: u64) -> u64 { (h * 31 + c) % 1_000_000_007 }
 
 /// The source of those of blocks `from..to` that may define links.
 priv fn sources(blocks: Vec<Block>, text: str, from: u64, to: u64) -> str {

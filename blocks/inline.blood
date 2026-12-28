@@ -45,10 +45,16 @@ priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> V
     // Inside a picture all text is alt text. It stays the picture's own: where
     // `f.runs` and the source were when it began.
     let picture: Option<(str, u64, u64)> = .None
+    // Text comes in pieces, which ones depends on link definitions elsewhere.
+    let told = std.bytes.Bytes.new()
     inlines.parse(span.slice(source.batch.text)) { ev =>
         let style = RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }
+        if !(ev is .Text { .. }) && told.len() > 0 {
+            f.push(source, told.view_of(), style, link, true)
+            told.clear()
+        }
         match ev {
-            .Text { text } => f.push(source, text, style, link, true)
+            .Text { text } => told.push_bytes(text)
             .Code { text } => {
                 let ticks = barkdown.source.run_len(f.text, f.at, f.text.len(), '`')
                 f.at += ticks
@@ -93,6 +99,7 @@ priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> V
             }
         }
     }
+    if told.len() > 0 { f.push(source, told.view_of(), RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }, link, true) }
     f.runs
 }
 
