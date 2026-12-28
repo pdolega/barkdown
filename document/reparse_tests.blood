@@ -339,3 +339,4 @@ test "a hidden block reaches up into what the edit above left blank" {
     let _ = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: 3, old_to: 5, new_from: 3, new_to: 6 }, barkdown.blocks.Place { from: 11, old_to: 15, new_from: 12, new_to: 13 }])
     assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
 }
+test "a place that is read further than most takes the next one along" { assert places_run(2100322154, 2100322155) == "" }

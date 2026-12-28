@@ -47,9 +47,14 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
             blocks = parse_blocks(new)
             return Kept { head: 0, tail: 0 }
         }
-        // What is around one place may not reach another; else both are one.
-        let above: Option<(u64, u64)> = if pieces.is_empty() { .None } else { .Some((pieces[pieces.len() - 1].below, pieces[pieces.len() - 1].place.old_to)) }
-        match reread(blocks, mut defs, old, new, head, place, above, if next < places.len() { places[next].from } else { old.len() + 1 }) {
+        // Places with one block between them would both read that, so they are one.
+        while next < places.len() && share_a_block(blocks, old, place.old_to, places[next].from) {
+            place = Place { from: place.from, new_from: place.new_from, ..places[next] }
+            next += 1
+        }
+        // What is next to a block matters for it, so one that stays is between places.
+        let least = if pieces.is_empty() { 0 } else { pieces[pieces.len() - 1].below + 1 }
+        match reread(blocks, mut defs, old, new, head, place, least, if next < places.len() { places[next].from } else { old.len() + 1 }) {
             .Done { piece } => {
                 pieces.push(piece)
                 if next == places.len() { break }
@@ -78,20 +83,16 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     Kept { head: 0, tail: 0 }
 }
 
-/// Parses `new` around `place`. `above` is the first block that the place above left
-/// as it was, and where that place ends, if there is one; `below` is where the next one
-/// starts.
-priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64, place: Place, above: Option<(u64, u64)>, below: u64) -> Reread {
+/// Parses `new` around `place`. That may begin at block `least`, and not go on to
+/// `below` in the old text, where the next place is.
+priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64, place: Place, least: u64, below: u64) -> Reread {
     let Place { from, old_to, new_to, new_from } = place
     // Front matter only shows at its end, so an edit may turn all above it into some.
     let first = if new_from <= head { 0 } else { first_changed(blocks, old, from) }
-    // A block that stays is between them, as what is next to a block matters for it:
-    // the place above was read up to the end of `kept`, and that is above this one.
-    if above is .Some((kept, _)) && first < kept { return .Above }
+    if first < least { return .Above }
     let start = if first == 0 { 0 } else { row_start(old, blocks[first].start) }
     // Where hidden source starts depends on the blank lines above it.
     while first > 0 && start > blocks[first - 1].end && std.text.is_ascii_space(old.byte(start - 1)) { start -= 1 }
-    if above is .Some((_, end)) && start < end { return .Above }
     let new_start = start + new_from - from
     // Parse up to the first block that starts at `goal` or below.
     let goal = if first == 0 && head > new_to { head - new_to + old_to } else { old_to }
@@ -109,11 +110,6 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         for b in mut fresh {
             b.start += new_start
             b.end += new_start
-        }
-        // Hidden source may begin in, or be one with, what the place above left.
-        if above is .Some((kept, _)) && first == kept && !fresh.is_empty() && fresh[0].hidden {
-            defs.again += part.len()
-            return .Above
         }
         if meeting(blocks, fresh, old, first, last, old_to, new_to) is .Some((met, n)) {
             fresh.truncate(n)
@@ -169,6 +165,19 @@ priv fn is_below(blocks: Vec<Block>, text: str, i: u64, to: u64) -> bool {
     if blocks[i].start <= to { return false }
     if starts_line(text, blocks[i]) { return row_start(text, blocks[i].start) > to }
     if blank_line_above(text, blocks[i]) is .Some(blank) { blank > to } else { false }
+}
+
+/// Whether a block is read for both an edit up to `to` and the next one, at `from`.
+priv fn share_a_block(blocks: Vec<Block>, text: str, to: u64, from: u64) -> bool {
+    // Always so in neighbours, and lines may be long.
+    block_at(blocks, from) <= block_at(blocks, to) + 1 || first_changed(blocks, text, from) <= next_below(blocks, text, to)
+}
+
+/// The first block that starts after an edit up to `to`, or the end.
+priv fn next_below(blocks: Vec<Block>, text: str, to: u64) -> u64 {
+    let i = block_at(blocks, to)
+    while i < blocks.len() && !is_below(blocks, text, i, to) { i += 1 }
+    i
 }
 
 /// Whether the first line of `b` starts such a block below any other text, too.
@@ -296,23 +305,22 @@ priv fn definitions(blocks: Vec<Block>, mut defs: Defs, text: str, part: str) ->
 }
 
 /// Each name that may be defined, as its hash and the source to read for it: a line
-/// where each is one of its own, else the block.
+/// where each is one of its own, else the block. Of copies only the first counts.
 priv fn names(blocks: Vec<Block>, defs: Vec<u64>, text: str) -> Vec<(u64, u64, u64)> {
     let out: Vec<(u64, u64, u64)> = []
+    let seen = Set.new<str>()
     for i in defs {
         let (start, end) = (definition_start(blocks, text, i), blocks[i].end)
+        if !seen.insert(text[start..end].clone()) { continue }
         let by_line = is_plain_list(text[start..end])
         let found = find_or_end(text[..end], "]:", start)
         while found < end {
             let line = if by_line { (std.num.max(barkdown.source.line_start(text, found), start), std.num.min(barkdown.source.line_end(text, found), end)) } else { (start, end) }
-            out.push((label_hash(text, found), line.0, line.1))
+            if !by_line || seen.insert("${text[line.0..line.1]}\n") { out.push((label_hash(text, found), line.0, line.1)) }
             found = find_or_end(text[..end], "]:", if by_line { line.1 } else { found + 1 })
         }
     }
     out.sort()
-    // Of copies only the first counts. Many names may share a long source.
-    let seen = Set.new<(u64, str)>()
-    out.retain { n => n.2 - n.1 > 1000 || seen.insert((n.0, text[n.1..n.2].clone())) }
     out
 }
 
