@@ -17,6 +17,9 @@ pub struct Kept { pub head: u64, pub tail: u64 }
 /// the end: a code fence was opened, say.
 priv const FAR_ON: u64 = 1_000_000
 
+/// Definitions in front of a part that take a while to parse, in bytes.
+priv const MANY_DEFINITIONS: u64 = 100_000
+
 /// Other text in one place: up to `new_to` in the new text instead of `from..old_to`
 /// in the old one.
 @derive(Copy)
@@ -31,6 +34,8 @@ priv enum Reread {
     /// It has to begin in what is above, or to go on to here.
     Above
     Below { to: u64 }
+    /// All of the text takes less to parse.
+    Whole
 }
 
 /// Turns the blocks of `old` into those of `new`, which has other text in `places`,
@@ -65,6 +70,10 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
                     place = Place { from: place.from, new_from: place.new_from, ..places[next] }
                     next += 1
                 }
+            }
+            .Whole => {
+                blocks = parse_blocks(new)
+                return Kept { head: 0, tail: 0 }
             }
         }
     }
@@ -101,6 +110,7 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         // Rather once for all the places left than that often.
         defs.read += lead.len()
         if below <= old.len() && (lead.len() > new.len() / 16 || defs.read > new.len() / 4) { return .Below { to: old.len() } }
+        if lead.len() > std.num.max(new.len() / 4, MANY_DEFINITIONS) && part.len() + lead.len() > new.len() { return .Whole }
         let fresh = parse_from(part, if first == 0 { head } else { 0 }, lead)
         for b in mut fresh {
             b.start += new_start

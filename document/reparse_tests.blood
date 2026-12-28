@@ -376,3 +376,19 @@ test "names that come along with one defined in and below what is read" {
     } } }
 }
 test "a list with definitions and an indented one below it are two sources" { assert places_run(3400458714, 3400458715) == "" && places_run(3400841433, 3400841434) == "" }
+test "all of the text is parsed when a part and the definitions for it are longer" {
+    let list = std.text.join(["- Option ${j}. ${if j == 11 { "[id]: " } else { "" }}${"word ".repeat(36)}text.\n" for j in 10..20], "")
+    let text = "${std.text.join(["## mark\n\n- Item [r${i}]\n${list}\n" for i in 0..100], "")}[id]: /id\n"
+    let blocks = barkdown.blocks.parse_blocks(text)
+    let now = text.replace("mark", "entry")
+    let places: Vec<barkdown.blocks.Place> = []
+    let at = text.find_from("mark", 0) ?? text.len()
+    while at < text.len() {
+        let to = at + places.len()
+        places.push(barkdown.blocks.Place { from: at, old_to: at + 4, new_from: to, new_to: to + 5 })
+        at = text.find_from("mark", at + 4) ?? text.len()
+    }
+    let kept = barkdown.blocks.update_places(mut blocks, text, now, places)
+    assert kept.head == 0 && kept.tail == 0
+    assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+}
