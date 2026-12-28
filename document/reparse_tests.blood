@@ -331,7 +331,7 @@ fn shared_run(from: u64, to: u64) -> str {
     }
     ""
 }
-test "random edits next to one block leave the blocks of a whole parse" { assert shared_run(0, 4000) == "" }
+test "random edits next to one block leave the blocks of a whole parse" { assert shared_run(0, 4000) == "" && shared_run(1703185327, 1703185328) == "" }
 test "a hidden block reaches up into what the edit above left blank" {
     let text = "a\n\n> \r[x]:\n<!--a\n\n"
     let now = "a\n\n   \r[x]:\n-a\n\n"

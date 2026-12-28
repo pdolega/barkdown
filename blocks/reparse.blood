@@ -48,7 +48,7 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
             return Kept { head: 0, tail: 0 }
         }
         // What is around one place may not reach another; else both are one.
-        let above: (u64, u64) = if pieces.is_empty() { (0, 0) } else { (pieces[pieces.len() - 1].below, pieces[pieces.len() - 1].place.old_to) }
+        let above: Option<(u64, u64)> = if pieces.is_empty() { .None } else { .Some((pieces[pieces.len() - 1].below, pieces[pieces.len() - 1].place.old_to)) }
         match reread(blocks, mut defs, old, new, head, place, above, if next < places.len() { places[next].from } else { old.len() + 1 }) {
             .Done { piece } => {
                 pieces.push(piece)
@@ -79,18 +79,19 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
 }
 
 /// Parses `new` around `place`. `above` is the first block that the place above left
-/// as it was, and where that place ends; `below` is where the next one starts.
-priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64, place: Place, above: (u64, u64), below: u64) -> Reread {
+/// as it was, and where that place ends, if there is one; `below` is where the next one
+/// starts.
+priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64, place: Place, above: Option<(u64, u64)>, below: u64) -> Reread {
     let Place { from, old_to, new_to, new_from } = place
     // Front matter only shows at its end, so an edit may turn all above it into some.
     let first = if new_from <= head { 0 } else { first_changed(blocks, old, from) }
     // A block that stays is between them, as what is next to a block matters for it:
-    // the place above was read up to the end of `above.0`, and that is above this one.
-    if first < above.0 { return .Above }
+    // the place above was read up to the end of `kept`, and that is above this one.
+    if above is .Some((kept, _)) && first < kept { return .Above }
     let start = if first == 0 { 0 } else { row_start(old, blocks[first].start) }
     // Where hidden source starts depends on the blank lines above it.
     while first > 0 && start > blocks[first - 1].end && std.text.is_ascii_space(old.byte(start - 1)) { start -= 1 }
-    if start < above.1 { return .Above }
+    if above is .Some((_, end)) && start < end { return .Above }
     let new_start = start + new_from - from
     // Parse up to the first block that starts at `goal` or below.
     let goal = if first == 0 && head > new_to { head - new_to + old_to } else { old_to }
@@ -110,7 +111,7 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
             b.end += new_start
         }
         // Hidden source may begin in, or be one with, what the place above left.
-        if above.1 > 0 && first == above.0 && !fresh.is_empty() && fresh[0].hidden {
+        if above is .Some((kept, _)) && first == kept && !fresh.is_empty() && fresh[0].hidden {
             defs.again += part.len()
             return .Above
         }
