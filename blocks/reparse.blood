@@ -23,7 +23,7 @@ priv const FAR_ON: u64 = 1_000_000
 pub struct Place { pub from: u64, pub old_to: u64, pub new_to: u64, pub new_from: u64 }
 
 /// The blocks `first..below` of before give way to `fresh`.
-priv struct Piece { place: Place, first: u64, below: u64, fresh: Vec<Block>, read: u64 }
+priv struct Piece { place: Place, first: u64, below: u64, fresh: Vec<Block> }
 
 /// What parsing around a place came to.
 priv enum Reread {
@@ -42,9 +42,8 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     let place = places[0]
     let next: u64 = 1
     loop {
-        // Going on like for the first places, or reading so much of it twice, would take
-        // longer than all of the text.
-        if places.len() > 1 && (defs.again > new.len() + 4000 || (next > 8 || defs.spent > new.len() / 8) && defs.spent / next * places.len() > new.len()) {
+        // When the places left take as much as those before, all of the text may be less.
+        if defs.spent / next * (places.len() - next) > new.len() {
             blocks = parse_blocks(new)
             return Kept { head: 0, tail: 0 }
         }
@@ -63,8 +62,7 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
                 next += 1
             }
             .Above => {
-                let above = pieces.pop() ?? Piece { place, first: 0, below: 0, fresh: [], read: 0 }
-                defs.again += above.read
+                let above = pieces.pop() ?? Piece { place, first: 0, below: 0, fresh: [] }
                 place = Place { from: above.place.from, new_from: above.place.new_from, ..place }
             }
             .Below { to } => {
@@ -105,9 +103,7 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         let part = new[new_start..end - old_to + new_to].clone()
         // Links are all that definitions elsewhere matter for.
         let lead = definitions(blocks, mut defs, old, part, start, end)
-        let read = part.len() + lead.len()
-        defs.spent += read
-        defs.again += lead.len()
+        defs.spent += part.len() + lead.len()
         let fresh = parse_from(part, if first == 0 { head } else { 0 }, lead)
         for b in mut fresh {
             b.start += new_start
@@ -115,9 +111,8 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         }
         if meeting(blocks, fresh, old, first, last, old_to, new_to) is .Some((met, n)) {
             fresh.truncate(n)
-            return .Done { piece: Piece { place, first, below: met, fresh, read } }
+            return .Done { piece: Piece { place, first, below: met, fresh } }
         }
-        defs.again += part.len()
         goal = start + 4 * (end - start) + 1
         if goal > start + FAR_ON { goal = old.len() + 1 }
     }
@@ -270,9 +265,8 @@ priv struct Defs {
     /// once.
     named: Vec<(u64, u64, u64)> = []
     asked: u64 = 0
-    /// How much was read, and how much of that had been before.
+    /// How much was read.
     spent: u64 = 0
-    again: u64 = 0
 }
 
 /// The source that may define a link in `part`, to be read before it. `part` was at
@@ -283,22 +277,23 @@ priv fn definitions(blocks: Vec<Block>, mut defs: Defs, text: str, part: str, st
     let wanted = labels(part, "]")
     defs.asked += 1
     let found: Vec<(u64, u64)> = []
+    // Whether there may be a name with a definition both in `part` and further down.
+    let in_both = false
     if defs.asked == 1 {
         for i in defs.blocks { if wanted.any_in(text[blocks[i].start..blocks[i].end], "]:") { found.push((definition_start(blocks, text, i), blocks[i].end)) } }
+        in_both = found.any { f => f.1 > end }
     } else {
         if defs.named.is_empty() { defs.named = names(blocks, defs.blocks, text) }
         for h in wanted.hashes.items_view() {
-            let at = first_named(defs.named, h)
-            while at < defs.named.len() && defs.named[at].0 == h {
-                found.push((defs.named[at].1, defs.named[at].2))
-                at += 1
-            }
+            let of_name = defs.named[first_named(defs.named, h)..first_named(defs.named, h + 1)]
+            for n in of_name { found.push((n.1, n.2)) }
+            in_both = in_both || (of_name.any { n => n.2 > end }) && (of_name.any { n => n.1 >= start && n.2 <= end })
         }
         found.sort()
         found.dedup()
     }
-    // One further down may not come before those.
-    if !(found.any { f => f.1 > end }) { found.retain { f => f.0 < start } }
+    // One further down may not come before one in `part`, nor bring other names along.
+    if !in_both { found.retain { f => f.0 < start || f.1 > end } }
     // Of two that are alike only the first counts.
     let seen = Set.new<str>()
     for (from, to) in found {

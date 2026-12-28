@@ -346,3 +346,20 @@ test "a definition below a list that is read with it counts as one below" {
         for i in 0..text.len() + 1 { for new in ["\n", "[s]\n", "[a]: /4\n", "x"] { assert update_fault(mut blocks.clone(), text, i, i, new) == "" } }
     }
 }
+test "definitions of one name in and below what is read, for several places" {
+    let filler = "x\n\n```\ncode\n```\n\n${lines(3)}"
+    for middle in ["[a]: /1\n\n[b]: /2\n\n", "[a]: </1>\n[b]: </2>\n\n", "[a]: /3\n\n"] { for below in ["[a]: /3\n", "[a]: </3>\n[c]: </4>\n", "[c]: /4\n", "[a]: /1\n"] { for new in ["entry", "[a]: /9\n", ""] {
+        let part = "mark [a] [b] [c]\n\n${middle}[a] [c] end\n\n"
+        let text = "${part}${filler}${part}${filler}${below}"
+        let now = text.replace("mark", new)
+        let b = text.find_from("mark", 4) ?? 0
+        let shift = b - 4 + new.len()
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let _ = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: 0, old_to: 4, new_from: 0, new_to: new.len() }, barkdown.blocks.Place { from: b, old_to: b + 4, new_from: shift, new_to: shift + new.len() }])
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+    } } }
+}
+test "a source with more than one name does not bring another one in front" {
+    let text = "\n- [r]\n\n[r]:>\n>[s]:u\n[r]:o\n#\n[s]:\""
+    assert update_fault(mut barkdown.blocks.parse_blocks(text), text, 0, 0, "-") == ""
+}
