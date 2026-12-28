@@ -203,11 +203,7 @@ priv fn definitions(blocks: Vec<Block>, text: str, part: str) -> str {
 
 /// Names of links, by a hash of the letters and digits after their last bracket.
 /// Two names that the parser takes for the same always have the same one.
-priv struct Labels {
-    /// Any name may be one of them.
-    any: bool = false
-    hashes: Set<u64> = Set.new<u64>()
-}
+priv struct Labels { hashes: Set<u64> = Set.new<u64>() }
 
 priv fn find_or_end(text: str, what: str, from: u64) -> u64 { try { text.find_from(what, from)? } catch { NotFound { .. } => text.len() } }
 
@@ -216,7 +212,7 @@ priv fn labels(text: str, end: str) -> Labels {
     let out = Labels {}
     let found = find_or_end(text, end, 0)
     while found < text.len() {
-        if label_hash(text, found) is .Some(h) { let _ = out.hashes.insert(h) } else { out.any = true }
+        let _ = out.hashes.insert(label_hash(text, found))
         found = find_or_end(text, end, found + 1)
     }
     out
@@ -226,43 +222,73 @@ priv fn labels(text: str, end: str) -> Labels {
 priv fn Labels.any_in(l: Labels, text: str, end: str) -> bool {
     let found = find_or_end(text, end, 0)
     while found < text.len() {
-        if l.any { return true }
-        if label_hash(text, found) is .Some(h) { if l.hashes.contains(h) { return true } } else { return true }
+        if l.hashes.contains(label_hash(text, found)) { return true }
         found = find_or_end(text, end, found + 1)
     }
     false
 }
 
-/// The hash of the name that ends at `end`, with its letters folded like the parser
-/// does; none with a rare one that folds to several.
-priv fn label_hash(text: str, end: u64) -> Option<u64> {
+/// The hash of the name that ends at `end`, its letters folded like the parser does.
+priv fn label_hash(text: str, end: u64) -> u64 {
     let h: u64 = 7
     let i = end
     while i > 0 && text.byte(i - 1) != '[' && text.byte(i - 1) != ']' { i -= 1 }
     while i < end {
-        let c = text.byte(i).to_u64()
-        i += 1
-        if c >= 128 {
-            let d = std.text.decode_char(text, i - 1)
-            i += d.len - 1
-            c = d.c.to_u64()
-            if c == 0xdf || c == 0x1e9e {
-                h = mix(mix(h, 's'), 's')
-                continue
-            }
-            if c == 0x130 {
-                h = mix(mix(h, 'i'), 0x307)
-                continue
-            }
-            if c >= 0x1e96 && c < 0x1e9e || c >= 0x1f50 && c < 0x2000 || c >= 0xfb00 && c < 0xfb18 || c == 0x149 || c == 0x1f0 || c == 0x390 || c == 0x3b0 || c == 0x587 { return .None }
-            c = std.text.fold_char(d.c).to_u64()
-        } else if c >= 'A' && c <= 'Z' { c += 32 }
-        if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c >= 128 { h = mix(h, c) }
+        let c = text.byte(i)
+        if c < 128 {
+            h = mix(h, std.text.ascii_lower(c).to_u64())
+            i += 1
+            continue
+        }
+        let d = std.text.decode_char(text, i)
+        if several(d.c.to_u64()) is .Some(all) { for x in all.chars() { h = mix(h, x.to_u64()) } } else { h = mix(h, std.text.fold_char(d.c).to_u64()) }
+        i += d.len
     }
-    .Some(h)
+    h
 }
 
-priv fn mix(h: u64, c: u64) -> u64 { (h * 31 + c) % 1_000_000_007 }
+/// `h` with one more letter or digit. Blanks and marks do not count: a `>` before a
+/// line of a quote is no part of the name.
+priv fn mix(h: u64, c: u64) -> u64 {
+    if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c >= 128 { (h * 31 + c) % 1_000_000_007 } else { h }
+}
+
+/// What `c` folds to if that is several letters.
+priv fn several(c: u64) -> Option<str> {
+    let (lo, hi) = (0u64, FOLDS.len())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if FOLDS[mid].0 == c { return .Some(FOLDS[mid].1) }
+        if FOLDS[mid].0 < c { lo = mid + 1 } else { hi = mid }
+    }
+    .None
+}
+
+/// Letters that a name of a link folds to several of, as the parser has them.
+priv const FOLDS: [(u64, str); 104] = [
+    (0x00df, "ss"), (0x0130, "i\u{307}"), (0x0149, "\u{2bc}n"), (0x01f0, "j\u{30c}"), (0x0390, "\u{3b9}\u{308}\u{301}"),
+    (0x03b0, "\u{3c5}\u{308}\u{301}"), (0x0587, "\u{565}\u{582}"), (0x1e96, "h\u{331}"), (0x1e97, "t\u{308}"), (0x1e98, "w\u{30a}"),
+    (0x1e99, "y\u{30a}"), (0x1e9a, "a\u{2be}"), (0x1e9e, "ss"), (0x1f50, "\u{3c5}\u{313}"), (0x1f52, "\u{3c5}\u{313}\u{300}"),
+    (0x1f54, "\u{3c5}\u{313}\u{301}"), (0x1f56, "\u{3c5}\u{313}\u{342}"), (0x1f80, "\u{1f00}\u{3b9}"), (0x1f81, "\u{1f01}\u{3b9}"),
+    (0x1f82, "\u{1f02}\u{3b9}"), (0x1f83, "\u{1f03}\u{3b9}"), (0x1f84, "\u{1f04}\u{3b9}"), (0x1f85, "\u{1f05}\u{3b9}"), (0x1f86, "\u{1f06}\u{3b9}"),
+    (0x1f87, "\u{1f07}\u{3b9}"), (0x1f88, "\u{1f00}\u{3b9}"), (0x1f89, "\u{1f01}\u{3b9}"), (0x1f8a, "\u{1f02}\u{3b9}"), (0x1f8b, "\u{1f03}\u{3b9}"),
+    (0x1f8c, "\u{1f04}\u{3b9}"), (0x1f8d, "\u{1f05}\u{3b9}"), (0x1f8e, "\u{1f06}\u{3b9}"), (0x1f8f, "\u{1f07}\u{3b9}"), (0x1f90, "\u{1f20}\u{3b9}"),
+    (0x1f91, "\u{1f21}\u{3b9}"), (0x1f92, "\u{1f22}\u{3b9}"), (0x1f93, "\u{1f23}\u{3b9}"), (0x1f94, "\u{1f24}\u{3b9}"), (0x1f95, "\u{1f25}\u{3b9}"),
+    (0x1f96, "\u{1f26}\u{3b9}"), (0x1f97, "\u{1f27}\u{3b9}"), (0x1f98, "\u{1f20}\u{3b9}"), (0x1f99, "\u{1f21}\u{3b9}"), (0x1f9a, "\u{1f22}\u{3b9}"),
+    (0x1f9b, "\u{1f23}\u{3b9}"), (0x1f9c, "\u{1f24}\u{3b9}"), (0x1f9d, "\u{1f25}\u{3b9}"), (0x1f9e, "\u{1f26}\u{3b9}"), (0x1f9f, "\u{1f27}\u{3b9}"),
+    (0x1fa0, "\u{1f60}\u{3b9}"), (0x1fa1, "\u{1f61}\u{3b9}"), (0x1fa2, "\u{1f62}\u{3b9}"), (0x1fa3, "\u{1f63}\u{3b9}"), (0x1fa4, "\u{1f64}\u{3b9}"),
+    (0x1fa5, "\u{1f65}\u{3b9}"), (0x1fa6, "\u{1f66}\u{3b9}"), (0x1fa7, "\u{1f67}\u{3b9}"), (0x1fa8, "\u{1f60}\u{3b9}"), (0x1fa9, "\u{1f61}\u{3b9}"),
+    (0x1faa, "\u{1f62}\u{3b9}"), (0x1fab, "\u{1f63}\u{3b9}"), (0x1fac, "\u{1f64}\u{3b9}"), (0x1fad, "\u{1f65}\u{3b9}"), (0x1fae, "\u{1f66}\u{3b9}"),
+    (0x1faf, "\u{1f67}\u{3b9}"), (0x1fb2, "\u{1f70}\u{3b9}"), (0x1fb3, "\u{3b1}\u{3b9}"), (0x1fb4, "\u{3ac}\u{3b9}"), (0x1fb6, "\u{3b1}\u{342}"),
+    (0x1fb7, "\u{3b1}\u{342}\u{3b9}"), (0x1fbc, "\u{3b1}\u{3b9}"), (0x1fc2, "\u{1f74}\u{3b9}"), (0x1fc3, "\u{3b7}\u{3b9}"),
+    (0x1fc4, "\u{3ae}\u{3b9}"), (0x1fc6, "\u{3b7}\u{342}"), (0x1fc7, "\u{3b7}\u{342}\u{3b9}"), (0x1fcc, "\u{3b7}\u{3b9}"),
+    (0x1fd2, "\u{3b9}\u{308}\u{300}"), (0x1fd3, "\u{3b9}\u{308}\u{301}"), (0x1fd6, "\u{3b9}\u{342}"), (0x1fd7, "\u{3b9}\u{308}\u{342}"),
+    (0x1fe2, "\u{3c5}\u{308}\u{300}"), (0x1fe3, "\u{3c5}\u{308}\u{301}"), (0x1fe4, "\u{3c1}\u{313}"), (0x1fe6, "\u{3c5}\u{342}"),
+    (0x1fe7, "\u{3c5}\u{308}\u{342}"), (0x1ff2, "\u{1f7c}\u{3b9}"), (0x1ff3, "\u{3c9}\u{3b9}"), (0x1ff4, "\u{3ce}\u{3b9}"),
+    (0x1ff6, "\u{3c9}\u{342}"), (0x1ff7, "\u{3c9}\u{342}\u{3b9}"), (0x1ffc, "\u{3c9}\u{3b9}"), (0xfb00, "ff"), (0xfb01, "fi"), (0xfb02, "fl"),
+    (0xfb03, "ffi"), (0xfb04, "ffl"), (0xfb05, "st"), (0xfb06, "st"), (0xfb13, "\u{574}\u{576}"), (0xfb14, "\u{574}\u{565}"),
+    (0xfb15, "\u{574}\u{56b}"), (0xfb16, "\u{57e}\u{576}"), (0xfb17, "\u{574}\u{56d}")
+]
 
 /// The source of those of blocks `from..to` that may define links.
 priv fn sources(blocks: Vec<Block>, text: str, from: u64, to: u64) -> str {

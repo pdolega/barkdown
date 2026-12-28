@@ -218,3 +218,13 @@ test "random edits of random source leave the blocks of a whole parse (d)" { ass
 test "pictures are found in every kind of block" {
     for text in ["# ![a](p.png)", "![a](p.png)", "> ![a](p.png)", "- ![a](p.png)", "| ![a](p.png) |\n|---|", "![a][r]\n\n[r]: p.png"] { assert barkdown.blocks.picture_targets(barkdown.blocks.parse_blocks(text)) == ["p.png"] }
 }
+test "names of links that fold to several letters" {
+    let known = [("\u{df}", "sS"), ("\u{1e9e}", "ss"), ("\u{130}", "i\u{307}"), ("O\u{fb03}ce", "office"), ("\u{1fc6}", "\u{3b7}\u{342}"), ("\u{1f80}", "\u{1f00}\u{3b9}"), ("\u{587}", "\u{565}\u{582}"), ("\u{149}", "\u{2bc}N")]
+    for (a, b) in known { for (def, used) in [(a.clone(), b.clone()), (b.clone(), a.clone())] {
+        let text = "[s]: /u\n\n[x][${used}]\n\nb\n\n[${def}]: /x\n"
+        let blocks = barkdown.blocks.parse_blocks(text)
+        // It is one name to the parser, and to an edit of either.
+        assert told(blocks).contains("/x|")
+        for find in ["[x]", "/x"] { assert update_fault(mut blocks.clone(), text, text.find(find) ?? 0, (text.find(find) ?? 0) + 1, "y") == "" }
+    } }
+}

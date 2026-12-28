@@ -128,8 +128,21 @@ priv fn Follower.skip_target(mut f: Follower) {
     if f.text.byte(f.at) == '(' {
         f.at = barkdown.source.target_end(f.text, f.at)
     } else if f.text.byte(f.at) == '[' {
-        f.at = std.num.min(barkdown.source.closing_bracket(f.text, f.at, f.text.len()) + 1, f.text.len())
+        f.at = label_end(f.text, f.at)
     }
+}
+
+/// Behind the `[label]` or `[]` at `at`; `at` when it is none.
+priv fn label_end(text: str, at: u64) -> u64 {
+    let end = barkdown.source.closing_bracket(text, at, text.len())
+    if end >= text.len() || end > at + 1 && text[at + 1..end].trim().is_empty() { return at }
+    // Another bracket in it would have to be escaped.
+    let i = at + 1
+    while i < end {
+        if text.byte(i) == '[' { return at }
+        i += if text.byte(i) == '\\' { 2 } else { 1 }
+    }
+    end + 1
 }
 
 /// How far on the next text is looked for, at the most. It is right there, or
