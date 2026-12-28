@@ -160,7 +160,7 @@ priv fn by_lines(move whole: Patch) -> Vec<Patch> {
         let out: Vec<Patch> = []
         let (i, k) = (0u64, 0u64)
         for s in stay {
-            if s.0 > i || s.1 > k { out.push(difference(l.old[l.a[i]..l.a[s.0]], l.new[l.b[k]..l.b[s.1]], at + l.a[i])) }
+            l.pair_up(mut out, at, (i, k), s)
             i = s.0 + 1
             k = s.1 + 1
         }
@@ -174,6 +174,38 @@ priv fn by_lines(move whole: Patch) -> Vec<Patch> {
     l.looks = 0
     let other = l.looked_up(at, [])
     if size(one) <= size(other) { one } else { other }
+}
+
+/// Adds what makes the lines from `from` on, up to `to`, those of the new text. None
+/// of them stays, but most may only have a few other letters.
+priv fn Lines.pair_up(l: Lines, mut out: Vec<Patch>, at: u64, from: (u64, u64), to: (u64, u64)) {
+    let (i, k) = from
+    while i < to.0 && k < to.1 {
+        let (gone, come) = l.next_alike(i, k, to)
+        if gone + come > 0 { out.push(l.patch(at, (i, k), (i + gone, k + come))) }
+        i += gone
+        k += come
+        out.push(l.patch(at, (i, k), (i + 1, k + 1)))
+        i += 1
+        k += 1
+    }
+    if i < to.0 || k < to.1 { out.push(l.patch(at, (i, k), to)) }
+}
+
+/// How many lines on, in the old text and the new one, two are much alike.
+priv fn Lines.next_alike(l: Lines, i: u64, k: u64, to: (u64, u64)) -> (u64, u64) {
+    for both in 0..NEAR + 1 { for gone in 0..both + 1 {
+        let (a, b) = (i + gone, k + both - gone)
+        if a >= to.0 || b >= to.1 { continue }
+        let p = l.patch(0, (a, b), (a + 1, b + 1))
+        if 2 * (p.old.len() + p.new.len()) < l.a[a + 1] - l.a[a] + l.b[b + 1] - l.b[b] { return (gone, both - gone) }
+    } }
+    (0, 0)
+}
+
+/// What makes the old lines `from.0..to.0` the new ones `from.1..to.1`.
+priv fn Lines.patch(l: Lines, at: u64, from: (u64, u64), to: (u64, u64)) -> Patch {
+    difference(l.old[l.a[from.0]..l.a[to.0]], l.new[l.b[from.1]..l.b[to.1]], at + l.a[from.0])
 }
 
 /// How much text the patches hold.

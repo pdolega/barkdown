@@ -152,7 +152,8 @@ test "a reload holds the lines that changed, wherever they went" {
     provide { std.sys.MemFs } {
         let same = "# heading xyz\r".repeat(3000)
         let lines = std.text.join(["# heading ${i}\n" for i in 0..3000], "")
-        for (old, new, most) in [("A\r${same}B", "Z\r${same}Y", 10u64), ("${lines}B", "${"# x\n".repeat(2500)}${lines}Y", 10100), ("first\n${lines}B", "C\n${lines}first\n", 40), ("Summary\n\n${lines}${lines}", "${lines}${lines}Summary\n\n", 18)] {
+        let long = std.text.join(["# API v1 endpoint ${i}\nUse [client v1](doc.md) to ${"word ".repeat(40)}finish.\n" for i in 0..200], "")
+        for (old, new, most) in [(long.clone(), long.replace("v1", "v2"), 800u64), (long.clone(), "new\n\n${long.replace("v1", "v2")}", 806), ("A\r${same}B", "Z\r${same}Y", 10u64), ("${lines}B", "${"# x\n".repeat(2500)}${lines}Y", 10100), ("first\n${lines}B", "C\n${lines}first\n", 40), ("Summary\n\n${lines}${lines}", "${lines}${lines}Summary\n\n", 18)] {
             std.sys.write_text("/a.md", old)?
             let d = Document.load("/a.md")?
             std.sys.write_text("/a.md", new)?

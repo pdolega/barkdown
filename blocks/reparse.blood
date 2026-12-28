@@ -250,7 +250,11 @@ priv fn label_hash(text: str, end: u64) -> Option<u64> {
                 h = mix(mix(h, 's'), 's')
                 continue
             }
-            if c >= 0x1e96 && c < 0x1e9e || c >= 0x1f50 && c < 0x2000 || c >= 0xfb00 && c < 0xfb18 || c == 0x130 || c == 0x149 || c == 0x1f0 || c == 0x390 || c == 0x3b0 || c == 0x587 { return .None }
+            if c == 0x130 {
+                h = mix(mix(h, 'i'), 0x307)
+                continue
+            }
+            if c >= 0x1e96 && c < 0x1e9e || c >= 0x1f50 && c < 0x2000 || c >= 0xfb00 && c < 0xfb18 || c == 0x149 || c == 0x1f0 || c == 0x390 || c == 0x3b0 || c == 0x587 { return .None }
             c = std.text.fold_char(d.c).to_u64()
         } else if c >= 'A' && c <= 'Z' { c += 32 }
         if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c >= 128 { h = mix(h, c) }

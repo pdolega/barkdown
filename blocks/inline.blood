@@ -70,11 +70,11 @@ priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> V
             }
             .Open { tag } => {
                 match tag { .Em => italic += 1, .Strong => bold += 1, .Del => strike += 1 }
-                f.skip("*_~", if tag is .Em { 1 } else { 2 })
+                f.skip_mark(tag)
             }
             .Close { tag } => {
                 match tag { .Em => italic -= 1, .Strong => bold -= 1, .Del => strike -= 1 }
-                f.skip("*_~", if tag is .Em { 1 } else { 2 })
+                f.skip_mark(tag)
             }
             .Link { dest, .. } => {
                 link = .Some(std.text.from_utf8_slice(dest) ?? "")
@@ -118,6 +118,9 @@ priv fn Follower.skip(mut f: Follower, marks: str, most: u64) {
     for _ in 0..most { if f.at < f.text.len() && barkdown.source.is_one_of(f.text.byte(f.at), marks) { f.at += 1 } }
 }
 
+/// Past what begins or ends `tag`. Text is struck out by one `~`, too.
+priv fn Follower.skip_mark(mut f: Follower, tag: md.Tag) { match tag { .Em => f.skip("*_", 1), .Strong => f.skip("*_", 2), .Del => f.skip("~", 2) } }
+
 /// Past the `](target)` or `][label]` behind the text of a link or picture.
 priv fn Follower.skip_target(mut f: Follower) {
     f.skip("]", 1)
@@ -142,6 +145,16 @@ priv fn Follower.push(mut f: Follower, source: Source, body: [u8], style: RunSty
     let end = std.num.min(f.at + FAR, f.text.len())
     while start < end && !follow(f.text, start, text, is_prose, mut steps) { start += 1 }
     if start >= end {
+        // Then word by word, so that not all of it is lost for one mark.
+        if is_prose && std.bytes.find_byte(body, 0, body.len(), ' ') + 1 < body.len() {
+            let from: u64 = 0
+            while from < body.len() {
+                let to = std.num.min(std.bytes.find_byte(body, from, body.len(), ' ') + 1, body.len())
+                f.push(source, body[from..to], style, dest, true)
+                from = to
+            }
+            return
+        }
         // Never so, as far as is known. Somewhere in the rest is good enough.
         return f.runs.push(Run { text, src: f.place(source, std.num.min(f.at, f.text.len()), f.text.len()), style, dest: dest.clone() })
     }
