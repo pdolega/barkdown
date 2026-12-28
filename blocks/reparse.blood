@@ -37,13 +37,14 @@ priv enum Reread {
 /// from top to bottom. The outcome is that of `parse_blocks`.
 pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Kept {
     let head = front_matter_end(new)
-    let defs = Defs { blocks: [i for i in 0..blocks.len() if blocks[i].defines] }
+    let defs = Defs { blocks: [i for i in 0..blocks.len() if blocks[i].defines], asked: places.len() - 1 }
     let pieces: Vec<Piece> = []
     let place = places[0]
     let next: u64 = 1
     loop {
-        // Reading that much more than once takes longer than all of the text.
-        if places.len() > 1 && defs.again > new.len() / 4 + 4000 {
+        // Going on like for the first places, or reading so much of it twice, would take
+        // longer than all of the text.
+        if places.len() > 1 && (defs.again > new.len() + 4000 || (next > 8 || defs.spent > new.len() / 8) && defs.spent / next * places.len() > new.len()) {
             blocks = parse_blocks(new)
             return Kept { head: 0, tail: 0 }
         }
@@ -103,8 +104,9 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         if end >= below { return .Below { to: end } }
         let part = new[new_start..end - old_to + new_to].clone()
         // Links are all that definitions elsewhere matter for.
-        let lead = definitions(blocks, mut defs, old, part)
+        let lead = definitions(blocks, mut defs, old, part, start, end)
         let read = part.len() + lead.len()
+        defs.spent += read
         defs.again += lead.len()
         let fresh = parse_from(part, if first == 0 { head } else { 0 }, lead)
         for b in mut fresh {
@@ -264,15 +266,18 @@ priv const APART: str = "<!-- -->\n\n"
 priv struct Defs {
     /// The blocks with definitions.
     blocks: Vec<u64>
-    /// Where they are by the hash of a name, in that order. Only once it pays off.
+    /// Where they are by the hash of a name, in that order. Only if asked for more than
+    /// once.
     named: Vec<(u64, u64, u64)> = []
     asked: u64 = 0
-    /// How much was read that had been before.
+    /// How much was read, and how much of that had been before.
+    spent: u64 = 0
     again: u64 = 0
 }
 
-/// The source that may define a link in `part`, to be read before it.
-priv fn definitions(blocks: Vec<Block>, mut defs: Defs, text: str, part: str) -> str {
+/// The source that may define a link in `part`, to be read before it. `part` was at
+/// `start..end` and has its own definitions.
+priv fn definitions(blocks: Vec<Block>, mut defs: Defs, text: str, part: str, start: u64, end: u64) -> str {
     let out = ""
     if !part.contains("[") { return out }
     let wanted = labels(part, "]")
@@ -281,7 +286,7 @@ priv fn definitions(blocks: Vec<Block>, mut defs: Defs, text: str, part: str) ->
     if defs.asked == 1 {
         for i in defs.blocks { if wanted.any_in(text[blocks[i].start..blocks[i].end], "]:") { found.push((definition_start(blocks, text, i), blocks[i].end)) } }
     } else {
-        if defs.asked == 2 { defs.named = names(blocks, defs.blocks, text) }
+        if defs.named.is_empty() { defs.named = names(blocks, defs.blocks, text) }
         for h in wanted.hashes.items_view() {
             let at = first_named(defs.named, h)
             while at < defs.named.len() && defs.named[at].0 == h {
@@ -292,6 +297,8 @@ priv fn definitions(blocks: Vec<Block>, mut defs: Defs, text: str, part: str) ->
         found.sort()
         found.dedup()
     }
+    // One further down may not come before those.
+    if !(found.any { f => f.1 > end }) { found.retain { f => f.0 < start } }
     // Of two that are alike only the first counts.
     let seen = Set.new<str>()
     for (from, to) in found {
@@ -492,7 +499,7 @@ priv fn redefine(mut blocks: Vec<Block>, text: str, names: Labels) -> bool {
         if part.len() > text.len() / 4 + 1000 { return false }
     }
     if found.is_empty() { return true }
-    let fresh = parse_from(part, 0, definitions(blocks, mut Defs { blocks: [i for i in 0..blocks.len() if blocks[i].defines] }, text, part))
+    let fresh = parse_from(part, 0, definitions(blocks, mut Defs { blocks: [i for i in 0..blocks.len() if blocks[i].defines] }, text, part, text.len(), text.len()))
     // Each has to be the block it was, and followed by the comment.
     if fresh.len() != 2 * found.len() { return false }
     for k in 0..found.len() {

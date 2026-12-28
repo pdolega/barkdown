@@ -340,3 +340,9 @@ test "a hidden block reaches up into what the edit above left blank" {
     assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
 }
 test "a place that is read further than most takes the next one along" { assert places_run(2100322154, 2100322155) == "" }
+test "a definition below a list that is read with it counts as one below" {
+    for text in ["[s]\n- b\n\n [s]:u", "[s]\n\n1.\n [s]:u", "> \r[r]:o", "[a]: /1\n\n[a] [b]\n\n[b]: /2\n\n[a]: /3"] {
+        let blocks = barkdown.blocks.parse_blocks(text)
+        for i in 0..text.len() + 1 { for new in ["\n", "[s]\n", "[a]: /4\n", "x"] { assert update_fault(mut blocks.clone(), text, i, i, new) == "" } }
+    }
+}
