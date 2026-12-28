@@ -1,13 +1,12 @@
 /// Bringing the blocks up to date after an edit without parsing all of the text.
 ///
-/// After a blank line, a line that starts a top-level block starts the same one
-/// whatever comes before it: no paragraph can go on there, and what was open has
-/// ended. Some blocks, like headings, start the same way without a blank line too.
-/// So parsing can begin at such a line above the edit, and can stop below it as
-/// soon as a block starts where one started before. All text from there on is as it
-/// was, and so are its blocks, only further on or back.
+/// Where a top-level block starts, all blocks above have ended, so parsing can begin
+/// at one above the edit. It can stop below it as soon as a block starts where one
+/// started before. All text from there on is as it was, and so are its blocks, only
+/// further on or back.
 ///
 /// Link definitions are what this does not hold for: they reach the whole document.
+/// The blocks that may refer to one that changed are read once more.
 namespace barkdown.blocks
 
 /// How many blocks at the start and at the end an edit left as they were.
@@ -26,7 +25,8 @@ pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, from: u64, old_
     let first = if from <= head { 0 } else { first_changed(blocks, old, from) }
     if first > 0 { head = 0 }
     let start = if first == 0 { 0 } else { row_start(old, blocks[first].start) }
-    let lead: Option<str> = .None
+    // Where hidden source starts depends on the blank lines above it.
+    while first > 0 && start > blocks[first - 1].end && std.text.is_ascii_space(old.byte(start - 1)) { start -= 1 }
     // Parse up to the first block that starts at `goal` or below.
     let goal = old_to
     if head > new_to { goal = head - new_to + old_to }
@@ -36,18 +36,21 @@ pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, from: u64, old_
         let end = if last < blocks.len() { row_end(old, blocks[last].end) } else { old.len() }
         let part = new[start..end - old_to + new_to].clone()
         // Links are all that definitions elsewhere matter for.
-        if lead is .None && part.contains("[") { lead = .Some(definitions(blocks, old)) }
-        let fresh = parse_from(part, head, lead ?? "")
+        let fresh = parse_from(part, head, definitions(blocks, old, part))
         for b in mut fresh {
             b.start += start
             b.end += start
         }
         if meeting(blocks, fresh, old, first, last, old_to, new_to) is .Some((below, n)) {
             fresh.truncate(n)
-            if !same_definitions(blocks, old, first, below, fresh, new) { break }
+            let changed = if same_definitions(blocks, old, first, below, fresh, new) { "" } else { other_lines(sources(blocks, old, first, below), sources(fresh, new, 0, fresh.len())) }
+            // The parser reads any bracket another way once there is a definition.
+            let others = has_definitions(blocks, 0, first) || has_definitions(blocks, below, blocks.len())
+            let both = others || has_definitions(blocks, first, below) && has_definitions(fresh, 0, fresh.len())
             let kept = Kept { head: first, tail: blocks.len() - below }
             put_in(mut blocks, first, below, move fresh, old_to, new_to)
-            return kept
+            if changed.is_empty() || both && redefine(mut blocks, new, labels(changed, "]:")) { return kept }
+            break
         }
         goal = start + 4 * (end - start) + 1
         if goal > start + FAR_ON { goal = old.len() + 1 }
@@ -72,20 +75,33 @@ pub fn block_at(blocks: Vec<Block>, at: u64) -> u64 {
 priv fn first_changed(blocks: Vec<Block>, text: str, from: u64) -> u64 {
     if blocks.is_empty() { return 0 }
     let i = block_at(blocks, from)
-    while i > 0 && !(row_end(text, blocks[i].start) < from && can_begin(blocks, text, i)) { i -= 1 }
+    while i > 0 && !can_begin(blocks, text, i, from) { i -= 1 }
     i
 }
 
-priv fn can_begin(blocks: Vec<Block>, text: str, i: u64) -> bool {
+/// Whether block `i` starts there on its own, too, and after any edit from `from` on.
+priv fn can_begin(blocks: Vec<Block>, text: str, i: u64, from: u64) -> bool {
+    // Hidden source may start with a blank line.
+    let end = row_end(text, std.text.skip_bytes(text, blocks[i].start) { c => std.text.is_ascii_space(c) })
+    // Nor may the block above have a part of this line.
+    if end >= from || row_start(text, blocks[i].start) < blocks[i - 1].end { return false }
     if stands_alone(text, blocks[i]) { return true }
     // Hidden source is one block up to the next that shows, so that one may join it.
-    !blocks[i - 1].hidden && blank_line_above(text, blocks[i]) is .Some(_)
+    if !blocks[i - 1].hidden && blank_line_above(text, blocks[i]) is .Some(_) { return true }
+    starts_line(text, blocks[i]) && (!blocks[i - 1].hidden || blocks[i].node is .Quote { .. } | .List { .. })
+}
+
+/// Whether `b` shows and begins a line that starts the same block with no text above.
+priv fn starts_line(text: str, b: Block) -> bool {
+    let line = row_start(text, b.start)
+    // What starts a table right below text would be a list or code without that.
+    !b.hidden && !(b.node is .Table { .. }) && is_blank_in(text, line, b.start) && !text[line..].starts_with(BYTE_ORDER_MARK)
 }
 
 /// Whether block `i` starts after an edit up to `to` and all that matters for it.
 priv fn is_below(blocks: Vec<Block>, text: str, i: u64, to: u64) -> bool {
     if blocks[i].start <= to { return false }
-    if stands_alone(text, blocks[i]) { return row_start(text, blocks[i].start) > to }
+    if starts_line(text, blocks[i]) { return row_start(text, blocks[i].start) > to }
     if blank_line_above(text, blocks[i]) is .Some(blank) { blank > to } else { false }
 }
 
@@ -113,13 +129,19 @@ priv fn blank_line_above(text: str, b: Block) -> Option<u64> {
     let line = row_start(text, b.start)
     if line == 0 || !is_blank_in(text, line, b.start) { return .None }
     // Only blanks before it, and it may still be a part of the list above.
-    if b.hidden && is_blank_in(text, line, line + 1) { return .None }
+    if b.hidden && is_indented(text, b) { return .None }
     // The parser drops this mark, but only at the very start.
     if text[line..].starts_with(BYTE_ORDER_MARK) { return .None }
     let end = line - 1
     if end > 0 && text.byte(end) == '\n' && text.byte(end - 1) == '\r' { end -= 1 }
     let above = row_start(text, end)
     if is_blank_in(text, above, end) { .Some(above) } else { .None }
+}
+
+/// Whether the first line of `b` that is not blank is indented.
+priv fn is_indented(text: str, b: Block) -> bool {
+    let at = std.text.skip_bytes(text, b.start) { c => std.text.is_ascii_space(c) }
+    row_start(text, at) < at
 }
 
 /// Start of the line with `at` as the parser sees it: a lone `\r` ends one, too.
@@ -147,31 +169,193 @@ priv fn meeting(blocks: Vec<Block>, fresh: Vec<Block>, old: str, first: u64, las
         if !is_below(blocks, old, i, old_to) { continue }
         let at = blocks[i].start - old_to + new_to
         while n < fresh.len() && fresh[n].start < at { n += 1 }
+        if n == fresh.len() || fresh[n].start != at { continue }
         // What is hidden now but was not is a part of a list that goes on to here.
-        if n < fresh.len() && fresh[n].start == at && fresh[n].hidden == blocks[i].hidden { return .Some((i, n)) }
+        if fresh[n].hidden != blocks[i].hidden { continue }
+        // Below a definition without a blank line, a `---` is no rule but text.
+        let below_hidden = i > 0 && blocks[i - 1].hidden || n > 0 && fresh[n - 1].hidden || n == 0 && first > 0 && blocks[first - 1].hidden
+        let apart = blank_line_above(old, blocks[i]) is .Some(blank) && blank > old_to
+        if !below_hidden || apart || stands_alone(old, blocks[i]) || blocks[i].node is .Quote { .. } { return .Some((i, n)) }
     }
     if last == blocks.len() { .Some((last, fresh.len())) } else { .None }
 }
 
-/// The source of all blocks that may define links, to be read before other text.
-priv fn definitions(blocks: Vec<Block>, text: str) -> str {
+/// Ends any list, so that what follows is no part of it.
+priv const APART: str = "<!-- -->\n\n"
+
+/// The source of the blocks that may define a link in `part`, to be read before it.
+priv fn definitions(blocks: Vec<Block>, text: str, part: str) -> str {
     let out = ""
+    if !part.contains("[") { return out }
+    let wanted = labels(part, "]")
+    // One at least, whatever its name: see `both`.
+    let one = blocks.find_index({ b => b.hidden && b.defines })
+    if one is .None { wanted.any = true }
+    // Of two that are alike only the first counts.
+    let seen = Set.new<str>()
     for i in 0..blocks.len() {
+        if !blocks[i].defines || one != .Some(i) && !wanted.any_in(text[blocks[i].start..blocks[i].end], "]:") { continue }
+        let source = definition(blocks, text, i)
+        if !seen.insert(source.clone()) { continue }
+        out.push(APART)
+        out.push(source)
+        out.push("\n\n")
+    }
+    if !out.is_empty() { out.push(APART) }
+    out
+}
+
+/// Whether one of blocks `from..to` surely defines a link.
+priv fn has_definitions(blocks: Vec<Block>, from: u64, to: u64) -> bool {
+    for i in from..to { if blocks[i].hidden && blocks[i].defines { return true } }
+    false
+}
+
+/// Names of links, by a hash of the letters and digits after their last bracket.
+/// Two names that the parser takes for the same always have the same one.
+priv struct Labels {
+    /// One has other letters, which may be the same as quite different ones.
+    any: bool = false
+    hashes: Set<u64> = Set.new<u64>()
+}
+
+priv fn find_or_end(text: str, what: str, from: u64) -> u64 { try { text.find_from(what, from)? } catch { NotFound { .. } => text.len() } }
+
+/// The names in `text` that `end` comes after.
+priv fn labels(text: str, end: str) -> Labels {
+    let out = Labels {}
+    let found = find_or_end(text, end, 0)
+    while found < text.len() {
+        if label_hash(text, found) is .Some(h) { let _ = out.hashes.insert(h) } else { out.any = true }
+        found = find_or_end(text, end, found + 1)
+    }
+    out
+}
+
+/// Whether one of them is in `text`, too, before an `end`.
+priv fn Labels.any_in(l: Labels, text: str, end: str) -> bool {
+    let found = find_or_end(text, end, 0)
+    while found < text.len() {
+        if l.any { return true }
+        if label_hash(text, found) is .Some(h) { if l.hashes.contains(h) { return true } } else { return true }
+        found = find_or_end(text, end, found + 1)
+    }
+    false
+}
+
+/// The hash of the name that ends at `end`; none if it is not all ASCII.
+priv fn label_hash(text: str, end: u64) -> Option<u64> {
+    let h: u64 = 7
+    let i = end
+    while i > 0 && text.byte(i - 1) != '[' && text.byte(i - 1) != ']' {
+        i -= 1
+        let c = text.byte(i)
+        if c >= 128 { return .None }
+        if c >= 'A' && c <= 'Z' { c += 32 }
+        if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' { h = (h * 31 + c.to_u64()) % 1_000_000_007 }
+    }
+    .Some(h)
+}
+
+/// The source of those of blocks `from..to` that may define links.
+priv fn sources(blocks: Vec<Block>, text: str, from: u64, to: u64) -> str {
+    let out = ""
+    for i in from..to {
         if !blocks[i].defines { continue }
-        // Ends any list, so that this is no part of it.
-        out.push("<!-- -->\n\n")
         out.push(definition(blocks, text, i))
         out.push("\n\n")
     }
-    if !out.is_empty() { out.push("<!-- -->\n\n") }
     out
+}
+
+/// The definitions of `a` and `b`, but for those that both begin and end with
+/// where it is clear that each line is one of its own.
+priv fn other_lines(a: str, b: str) -> str {
+    let (from, tail) = (0u64, 0u64)
+    if is_plain_list(a) && is_plain_list(b) {
+        let most = std.num.min(a.len(), b.len())
+        let head = std.bytes.common_prefix_len(a, b)
+        from = head
+        while !starts_row(a, from) { from -= 1 }
+        while tail < most - head && a.byte(a.len() - 1 - tail) == b.byte(b.len() - 1 - tail) { tail += 1 }
+        while tail > 0 && !(starts_row(a, a.len() - tail) && starts_row(b, b.len() - tail)) { tail -= 1 }
+    }
+    "${a[from..a.len() - tail]}\n${b[from..b.len() - tail]}"
+}
+
+priv fn starts_row(text: str, at: u64) -> bool { at == 0 || text.byte(at - 1) == '\n' }
+
+/// Whether every line is `[name]: target` or `[name]: target "title"`, or blank.
+priv fn is_plain_list(text: str) -> bool {
+    let at: u64 = 0
+    while at < text.len() {
+        let end = barkdown.source.line_end(text, at)
+        if at < end {
+            if text.byte(at) != '[' { return false }
+            let i = std.text.skip_bytes(text, at + 1) { c => c > ' ' && c != '[' && c != ']' && c != '\\' || c == ' ' }
+            if i == at + 1 || !text[i..end].starts_with("]: ") { return false }
+            let target = i + 3
+            i = std.text.skip_bytes(text, target) { c => c > ' ' && c != '<' && c != '"' && c != '\'' && c != '(' && c != ')' && c != '\\' }
+            if i == target { return false }
+            if i < end {
+                if !text[i..end].starts_with(" \"") { return false }
+                i = std.text.skip_bytes(text, i + 2) { c => c >= ' ' && c != '"' && c != '\\' }
+                if i + 1 != end || text.byte(i) != '"' { return false }
+            }
+        }
+        at = end + 1
+    }
+    true
+}
+
+/// Reads the blocks that may refer to one of `names` again. Not so when it cannot
+/// be done without all of the text.
+priv fn redefine(mut blocks: Vec<Block>, text: str, names: Labels) -> bool {
+    let part = ""
+    let found: Vec<(u64, u64)> = []
+    for i in 0..blocks.len() {
+        if !blocks[i].refers || !names.any_in(text[blocks[i].start..blocks[i].end], "]") { continue }
+        // A list may go on in hidden source, which can make it a loose one.
+        if blocks[i].node is .List { .. } && i + 1 < blocks.len() && blocks[i + 1].hidden && is_indented(text, blocks[i + 1]) { return false }
+        let line = row_start(text, blocks[i].start)
+        found.push((i, part.len() + blocks[i].start - line))
+        part.push(text[line..blocks[i].end])
+        part.push("\n\n")
+        part.push(APART)
+        // Then it is as well to read all.
+        if part.len() > text.len() / 4 + 1000 { return false }
+    }
+    if found.is_empty() { return true }
+    let fresh = parse_from(part, 0, definitions(blocks, text, part))
+    // Each has to be the block it was, and followed by the comment.
+    if fresh.len() != 2 * found.len() { return false }
+    for k in 0..found.len() {
+        let (i, at) = found[k]
+        let (b, was) = (fresh[2 * k].clone(), blocks[i].clone())
+        if b.start != at || b.end - b.start != was.end - was.start || b.hidden || !same_kind(b.node, was.node) { return false }
+        b.start = was.start
+        b.end = was.end
+        blocks[i] = move b
+    }
+    true
+}
+
+priv fn same_kind(a: Node, b: Node) -> bool {
+    match a {
+        .Heading { .. } => b is .Heading { .. }
+        .Para { .. } => b is .Para { .. }
+        .Quote { .. } => b is .Quote { .. }
+        .List { .. } => b is .List { .. }
+        .Table { .. } => b is .Table { .. }
+        _ => false
+    }
 }
 
 /// The source of block `i` with what tells the parser how to read it.
 priv fn definition(blocks: Vec<Block>, text: str, i: u64) -> str {
     let start = blocks[i].start
     // Hidden source that is indented may belong to the list above it.
-    if i > 0 && blocks[i].hidden && is_blank_in(text, start, start + 1) && blocks[i - 1].node is .List { .. } { start = blocks[i - 1].start }
+    if i > 0 && blocks[i].hidden && is_indented(text, blocks[i]) && blocks[i - 1].node is .List { .. } { start = blocks[i - 1].start }
     // How far it is indented matters for the lines after it.
     while start > 0 && is_blank_in(text, start - 1, start) { start -= 1 }
     // Only here the parser drops this mark by itself.

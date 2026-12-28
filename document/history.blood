@@ -138,10 +138,9 @@ priv fn alike_at_end(a: str, b: str, most: u64) -> u64 {
     n
 }
 
-/// How many lines on to look for one that is as it was, on both sides at once and
-/// on one side alone; and how often to compare lines in all.
+/// How many lines on to look for one that is as it was on both sides at once, and
+/// how often to compare lines in all.
 priv const NEAR: u64 = 8
-priv const FAR: u64 = 2000
 priv const MOST_LOOKS: u64 = 3_000_000
 
 /// Two texts by lines: where each starts, and the end.
@@ -158,15 +157,18 @@ priv fn by_lines(move whole: Patch) -> Vec<Patch> {
     let at = whole.at
     let l = Lines { a: line_starts(whole.old), b: line_starts(whole.new), old: whole.old, new: whole.new }
     let (n, m) = (l.a.len() - 1, l.b.len() - 1)
+    let stay = l.anchors()
+    stay.push((n, m))
     let out: Vec<Patch> = []
-    let (i, k) = (0u64, 0u64)
+    let (i, k, next) = (0u64, 0u64, 0u64)
     while i < n || k < m {
+        while stay[next].0 < i || stay[next].1 < k { next += 1 }
         if l.same(i, k) {
             i += 1
             k += 1
             continue
         }
-        let (gone, come) = if i == n || k == m { (n - i, m - k) } else { l.next_same(i, k) }
+        let (gone, come) = l.next_same(i, k, stay[next])
         out.push(difference(l.old[l.a[i]..l.a[i + gone]], l.new[l.b[k]..l.b[k + come]], at + l.a[i]))
         i += gone
         k += come
@@ -175,21 +177,68 @@ priv fn by_lines(move whole: Patch) -> Vec<Patch> {
 }
 
 /// How many lines went from `i` on and came from `k` on until two are the same
-/// again. One each when that is not in reach.
-priv fn Lines.next_same(mut l: Lines, i: u64, k: u64) -> (u64, u64) {
+/// again, those of `stay` at the latest. One each when that takes too long.
+priv fn Lines.next_same(mut l: Lines, i: u64, k: u64, stay: (u64, u64)) -> (u64, u64) {
+    let (most, more) = (stay.0 - i, stay.1 - k)
+    if most == 0 || more == 0 { return (most, more) }
     if l.looks > MOST_LOOKS { return (1, 1) }
-    for both in 1..NEAR + 1 { for gone in 0..both + 1 { if l.same(i + gone, k + both - gone) { return (gone, both - gone) } } }
-    for one in NEAR + 1..FAR {
-        if l.same(i, k + one) { return (0, one) }
-        if l.same(i + one, k) { return (one, 0) }
+    for both in 1..NEAR + 1 { for gone in 0..both + 1 { if gone <= most && both - gone <= more && l.same(i + gone, k + both - gone) { return (gone, both - gone) } } }
+    for one in NEAR + 1..std.num.max(most, more) {
+        if one < more && l.same(i, k + one) { return (0, one) }
+        if one < most && l.same(i + one, k) { return (one, 0) }
+        if l.looks > MOST_LOOKS { break }
     }
     (1, 1)
 }
 
-/// Where each line of `text` starts, and its end.
+/// Where a line is, and how often: in the old text and in the new one.
+@derive(Copy)
+priv struct Seen { i: u64 = 0, olds: u64 = 0, k: u64 = 0, news: u64 = 0 }
+
+/// Lines that are once in both texts, in the same order: as many as there can be.
+priv fn Lines.anchors(l: Lines) -> Vec<(u64, u64)> {
+    let seen = Map.new<str, Seen>()
+    for i in 0..l.a.len() - 1 {
+        let line = l.old[l.a[i]..l.a[i + 1]].clone()
+        let s = seen.lookup(line) ?? Seen {}
+        seen.insert(move line, Seen { i, olds: s.olds + 1, ..s })
+    }
+    for k in 0..l.b.len() - 1 {
+        let line = l.new[l.b[k]..l.b[k + 1]].clone()
+        if seen.lookup(line) is .Some(s) { seen.insert(move line, Seen { k, news: s.news + 1, ..s }) }
+    }
+    let pairs: Vec<(u64, u64)> = []
+    for i in 0..l.a.len() - 1 {
+        if seen.lookup(l.old[l.a[i]..l.a[i + 1]].clone()) is .Some(s) && s.olds == 1 && s.news == 1 { pairs.push((i, s.k)) }
+    }
+    // `ends[n]` is the pair that a row of n + 1 can end with highest up in the new
+    // text; `before` is the one that each pair comes after.
+    let ends: Vec<u64> = []
+    let before: Vec<u64> = []
+    for p in 0..pairs.len() {
+        let (lo, hi) = (0u64, ends.len())
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if pairs[ends[mid]].1 < pairs[p].1 { lo = mid + 1 } else { hi = mid }
+        }
+        before.push(if lo > 0 { ends[lo - 1] } else { 0 })
+        if lo == ends.len() { ends.push(p) } else { ends[lo] = p }
+    }
+    let out: Vec<(u64, u64)> = []
+    if ends.is_empty() { return out }
+    let p = ends[ends.len() - 1]
+    for _ in 0..ends.len() {
+        out.push(pairs[p])
+        p = before[p]
+    }
+    out.reverse()
+    out
+}
+
+/// Where each line of `text` starts, and its end. A lone `\r` ends one, too.
 priv fn line_starts(text: str) -> Vec<u64> {
     let out: Vec<u64> = [0]
-    for i in 0..text.len() { if text.byte(i) == '\n' { out.push(i + 1) } }
+    for i in 0..text.len() { if text.byte(i) == '\n' || text.byte(i) == '\r' && !(i + 1 < text.len() && text.byte(i + 1) == '\n') { out.push(i + 1) } }
     if out[out.len() - 1] != text.len() { out.push(text.len()) }
     out
 }
@@ -206,16 +255,47 @@ priv fn inverse(change: Vec<Patch>) -> Vec<Patch> {
     out
 }
 
-/// Adds `next` to the changes of a step. Typing on makes the last one longer
-/// instead of adding one for each letter.
+/// Adds `next` to the changes of a step. Typing on makes the last one longer, or
+/// adds a place to it, instead of adding one for each letter.
 priv fn add_change(mut changes: Vec<Vec<Patch>>, move next: Vec<Patch>) {
     let last = changes.len()
-    if last > 0 && changes[last - 1].len() == 1 && next.len() == 1 && joined(changes[last - 1][0], next[0]) is .Some(both) {
-        changes.truncate(last - 1)
-        if both.old != both.new { changes.push([move both]) }
+    if last > 0 && next.len() == 1 && take_in(mut changes[last - 1], next[0]) {
+        if changes[last - 1].is_empty() { changes.truncate(last - 1) }
         return
     }
     changes.push(move next)
+}
+
+/// Makes `next`, which comes after `change`, a part of it. Not if it touches
+/// several of its patches.
+priv fn take_in(mut change: Vec<Patch>, next: Patch) -> bool {
+    // How far the text after the patches above `next` moved.
+    let (gone, come) = (0u64, 0u64)
+    let ix: u64 = 0
+    while ix < change.len() && change[ix].at - gone + come + change[ix].new.len() < next.at {
+        gone += change[ix].old.len()
+        come += change[ix].new.len()
+        ix += 1
+    }
+    let one = Patch { at: next.at - come + gone, ..next.clone() }
+    let touches: u64 = 0
+    if ix < change.len() && change[ix].at <= one.at + one.old.len() {
+        if ix + 1 < change.len() && change[ix + 1].at - change[ix].old.len() + change[ix].new.len() <= one.at + one.old.len() { return false }
+        // Both in the text before `change`, but for what this patch itself moves.
+        if joined(change[ix], one) is .Some(both) { one = move both } else { return false }
+        touches = 1
+    }
+    let all: Vec<Patch> = []
+    let i: u64 = 0
+    let is_change = one.old != one.new
+    for p in move std.mem.take(mut change) {
+        if i == ix && is_change { all.push(one.clone()) }
+        if i < ix || i >= ix + touches { all.push(move p) }
+        i += 1
+    }
+    if i == ix && is_change { all.push(move one) }
+    change = move all
+    true
 }
 
 /// `a` and then `b` as one, if they touch.

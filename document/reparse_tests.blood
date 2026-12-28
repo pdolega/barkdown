@@ -59,7 +59,7 @@ test "an edit parses only the blocks around it" {
     assert redone("[r]: /one\n\n${many}[here][r]\n\n${many}", "here", "there") <= 2
 }
 test "blocks without blank lines between them are parsed one by one, too" {
-    for line in ["# a b\n", "# a\r", "***\n", "<!-- a -->\n", "```\na\n```\n", "# a\ntext\n"] {
+    for line in ["# a b\n", "# a\r", "***\n", "<!-- a -->\n", "```\na\n```\n", "# a\ntext\n", "a\n===\n", "> a\n- b\n", "a\n\n  b\n"] {
         let many = std.text.join([line.clone() for _ in 0..200], "")
         assert redone("${many}# here\n${many}", "here", "there") <= 5
     }
@@ -90,6 +90,16 @@ test "an edit that changes the blocks beside it" {
         assert update_fault(mut blocks, there, from, from + new.len(), find) == ""
     }
 }
+test "a changed link definition has only the blocks that use it read again" {
+    let many = lines(50)
+    let list = std.text.join(["[r${i}]: /${i} \"t\"\n" for i in 0..50], "")
+    let used = std.text.join(["[x][R${i}]\n\n" for i in 0..50], "")
+    assert redone("[here]: /one\n\n${many}[x][Here]\n\n${many}[t]: /two\n", "one", "other") <= 2
+    let text = "${list}\n${used}[s]: /s\n\n${many}[x][r]\n"
+    assert redone(text, "/7", "/seven") <= 2
+    // The name itself, and what makes the lines below a part of it.
+    for (find, new) in [("[r7]", "[r8]"), ("[r7]", "[r]"), ("/7 \"t\"", "/7 \"t"), ("/7", ""), ("[r7]: ", "")] { let _ = redone(text, find, new) }
+}
 test "a changed link definition reaches links everywhere" {
     let text = "[x][r] far above\n\nb\n\n[r]: /one\n\n> [s]: /two\n\nc\n\n[y][s] and [z][r] far below\n"
     for (find, new) in [("/one", "/other"), ("[r]: /one", "gone"), ("/two", "/2"), ("b\n", "[r]: /first\n"), ("c\n", "[t]: /three\n"), ("b", "b [r]"), ("far below", "[r] below")] {
@@ -119,6 +129,18 @@ test "edits that random ones rarely make" {
         // What is above an indented definition is read another way without its own context.
         ("--\n-\n[r]: /bad\n---\n [s]: /u\n\n [\ns]:<pre>", 0, 0, "x"), ("# a\n[r]: /bad\n---\n [s]: /u\n\n [s]: /v\n\nb\n\n[x][s]", 47, 47, "!")
         ("- # \n\n\n\t- a\n\n    [r]: /x\n\nb\n\nc\n\n[x][r]", 38, 38, "!"), ("\n- [\n\t~~~]:\n#\n  [r]:o", 0, 0, "[r]")
+        // A list goes on below a lone \\r, up to a definition or not.
+        ("- -\r\r    [r]: /x\n\n# h\n\n[x][r]", 29, 29, "!"), ("- a\n\n\r[r]:o", 6, 10, "- "), ("|\n\r[\n*q", 6, 6, "]:"), ("- ```\n\n \r[r]:>\r", 15, 15, "")
+        // Below a definition a rule is text, and a list may be.
+        ("[r]: /u\n\n---", 7, 8, ""), ("---\n[r]:\n---\n2) ", 8, 11, ""), ("-\n   [r]:x", 3, 3, " - []:\n\n\n")
+        // A table right below text would be code or a list without that.
+        ("|\n\t-||\n-|-\n", 11, 11, ""), ("v\n2) |>\n-|-\n", 12, 12, "")
+        ("- a\n\n\r[r]:o\n\n# h\n\n[s]: /u", 6, 10, "- "), ("-\n  - [r]\n\n  [r]:x", 18, 18, ":"), ("[r]:e\n    #\n- ", 13, 13, "")
+        ("#\r[\n\n[b]:e", 4, 7, "d"), ("[y]:w\nz\n\n[s]:> '\n'h", 18, 18, ""), ("a\n\n\u{feff}# b\n\nc\n\nd", 12, 12, "!"), ("a\n\n\u{feff}[r]: /x\n\nc\n\nd [r]", 20, 20, "!")
+        // Names of links that are the same without being written with the same letters.
+        ("[x][\u{212a}]\n\nb\n\n[k]: /x\n\n[s]: /u", 7, 7, "!"), ("[x][k]\n\nb\n\n[\u{212a}]: /x\n\n[s]: /u", 5, 5, " "), ("[x][ A\nb ]\n\nb\n\n[a B]: /x\n\n[s]: /u", 1, 1, "!")
+        // The first definition makes the parser read any bracket another way.
+        ("~*[]~*\n- a\n\n ", 12, 12, "[s]:u"), ("[r]:o\n~\n\n~* [~\n", 15, 15, "*")
         // A definition that only the list above it would take in.
         ("* ]:\n  <pre\n```\n```\n>\n  - b\n[r]:e", 0, 0, ""), ("\n\u{feff}[r]:o\n\n [r]:>", 17, 17, "")
     ] {
@@ -152,14 +174,15 @@ test "undo goes past the line that an empty code block gets" {
     assert d.text == "ab\n\n```\n\n```"
 }
 
-const PARTS: [str; 68] = [
+const PARTS: [str; 72] = [
     "a", "word ", "\n", "\n", "\n\n", "\n\n", "\n\n", "\n\n\n", " ", "  ", "    ", "\t", "# ", "## h\n", "- ", "- a\n", "  - b\n", "* ", "1. ", "2) x\n"
     "- [ ] t\n", "> ", "> q\n", ">", "```\n", "```js\n", "~~~\n", "```mermaid\n", "===\n", "---\n", "***\n", "| a | b |\n", "|---|---|\n", "| 1 |  |\n", "|", "<div>\n"
     "</div>\n", "<!-- ", "-->\n", "<pre>\n", "</pre>", "[r]", "[r]: /one\n", "[r]: /two\n", "[s]: <x> 'title\n", "'", "[", "]", "]: ", "[r][s]"
     "![p](i.png)", "`", "*", "**", "\\", "\r\n", "\r", "ż", "\u{feff}", "&lt;", "      [r]: /x\n", " [s]: /u\n", "\n\n[x][r]\n\n", "[y][s]", "# h\r", "***\n", "# a\n# b\n", "<!-- c -->\n"
+    "[r]: /one\n[s]: /u \"t\"\n[y]: /v\n", "\n\n[y]: /w\n[r]: /z\n", "[Y]", "[r]: "
 ]
 
-fn some_parts(mut r: u64, most: u64) -> str { std.text.join([PARTS[roll(mut r) % 68].clone() for _ in 0..roll(mut r) % (most + 1)], "") }
+fn some_parts(mut r: u64, most: u64) -> str { std.text.join([PARTS[roll(mut r) % 72].clone() for _ in 0..roll(mut r) % (most + 1)], "") }
 
 /// Random edits, each on what the ones before it left.
 fn update_run(from: u64, to: u64) -> str {
@@ -184,3 +207,7 @@ test "random edits of random source leave the blocks of a whole parse (a)" { ass
 test "random edits of random source leave the blocks of a whole parse (b)" { assert update_run(1500, 3000) == "" }
 test "random edits of random source leave the blocks of a whole parse (c)" { assert update_run(3000, 4500) == "" }
 test "random edits of random source leave the blocks of a whole parse (d)" { assert update_run(4500, 6000) == "" }
+
+test "pictures are found in every kind of block" {
+    for text in ["# ![a](p.png)", "![a](p.png)", "> ![a](p.png)", "- ![a](p.png)", "| ![a](p.png) |\n|---|", "![a][r]\n\n[r]: p.png"] { assert barkdown.blocks.picture_targets(barkdown.blocks.parse_blocks(text)) == ["p.png"] }
+}

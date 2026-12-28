@@ -106,3 +106,60 @@ test "formatting that brings back the same marks is no undo step" {
     let _ = d.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
     assert d.text == "-    **1**#ara **b** ż" && d.history.undo.is_empty()
 }
+test "typing in two places by turns is one change of each" {
+    let text = "one\n\ntwo\n\nend"
+    let d = Document.new(text)
+    for i in 0..40 {
+        let _ = d.enter(i % 2, 3)
+        let _ = d.type_text("x")
+    }
+    let last = d.history.undo.len() - 1
+    assert last == 0 && d.history.undo[last].changes.len() == 1 && held(d) == 40
+    let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert d.text == text
+}
+test "changes taken into one lead to the same text, there and back" {
+    let r: u64 = 5
+    for _ in 0..3000 {
+        let d = Document.new("abcdefghijklmnopqrst")
+        let changes: Vec<Vec<Patch>> = []
+        for _ in 0..12 {
+            r = (r * 1103515245 + 12345) % 2147483648
+            let a = r / 65536 % (d.text.len() + 1)
+            let b = std.num.min(a + r / 1024 % 4, d.text.len())
+            let next: Vec<Patch> = [Patch { at: a, old: d.text[a..b].clone(), new: ["", "x", "yz", "abc"][r / 4096 % 4].clone() }]
+            apply(mut d, next)
+            add_change(mut changes, move next)
+        }
+        let again = Document.new("abcdefghijklmnopqrst")
+        for change in changes { apply(mut again, change) }
+        assert again.text == d.text
+        for i in 0..changes.len() { apply(mut again, inverse(changes[changes.len() - 1 - i])) }
+        assert again.text == "abcdefghijklmnopqrst"
+    }
+}
+test "a change of places far apart" {
+    let text = std.text.join(["here [x][r]\n\n${"line\n".repeat(1000)}\n" for _ in 0..12], "")
+    let d = Document.new("${text}[r]: /one\n")
+    let was = d.text.clone()
+    let patches: Vec<Patch> = [Patch { at: i * 5014, old: "here", new: "- ```" } for i in 0..12]
+    apply(mut d, patches)
+    assert d.text == was.replace("here", "- ```") && d.words() == Document.new(d.text).words() && d.blocks.len() == Document.new(d.text).blocks.len()
+    apply(mut d, inverse(patches))
+    assert d.text == was && d.blocks.len() == Document.new(was).blocks.len()
+}
+test "a reload holds the lines that changed, wherever they went" {
+    provide { std.sys.MemFs } {
+        let same = "# heading xyz\r".repeat(3000)
+        let lines = std.text.join(["# heading ${i}\n" for i in 0..3000], "")
+        for (old, new, most) in [("A\r${same}B", "Z\r${same}Y", 10u64), ("${lines}B", "${"# x\n".repeat(2500)}${lines}Y", 10100), ("first\n${lines}B", "C\n${lines}first\n", 40)] {
+            std.sys.write_text("/a.md", old)?
+            let d = Document.load("/a.md")?
+            std.sys.write_text("/a.md", new)?
+            let _ = d.check_file()
+            assert d.text == new && held(d) < most
+            let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+            assert d.text == old
+        }
+    }
+}

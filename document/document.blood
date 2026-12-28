@@ -125,11 +125,35 @@ priv fn editor_again(d: Document, e: Editor) -> Editor {
 
 // --- The text and its blocks -------------------------------------------------
 
-/// Makes `change` and brings the blocks and the word count up to date. Every
-/// change of the text comes through here; `change` also notes it for undo.
+/// Places further apart than this are not worth to parse the text between them.
+priv const APART: u64 = 4000
+/// In the time that making the text anew takes, this share of it can be parsed.
+priv const SHARE: u64 = 600
+
+/// Makes `change`. Every change of the text comes through here; `change` also
+/// notes it for undo.
 priv fn apply(mut d: Document, change: Vec<Patch>) {
+    // Where in `change` each group of places starts.
+    let groups: Vec<u64> = [0]
+    for i in 1..change.len() { if change[i].at - (change[i - 1].at + change[i - 1].old.len()) > APART { groups.push(i) } }
+    let last = change.len() - 1
+    if groups.len() * (d.text.len() / SHARE) > change[last].at - change[0].at { groups = [0] }
+    // From the end, so that the places of the others still hold.
+    let to = change.len()
+    while groups.len() > 0 {
+        let from = groups.pop() ?? 0
+        apply_near(mut d, change[from..to])
+        to = from
+    }
+}
+
+/// Makes a change and brings the blocks and the word count up to date, for all
+/// from its first place to its last.
+priv fn apply_near(mut d: Document, change: [Patch]) {
     let out = ""
-    out.reserve(d.text.len() + change.fold(0u64) { sum, p => sum + p.new.len() })
+    let more: u64 = 0
+    for p in change { more += p.new.len() }
+    out.reserve(d.text.len() + more)
     let at: u64 = 0
     for p in change {
         out.push(d.text[at..p.at])
