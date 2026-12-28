@@ -3,7 +3,7 @@
 namespace barkdown.tests
 
 /// All there is to know of `blocks`.
-fn told(blocks: Vec<barkdown.blocks.Block>) -> str { std.text.join(["${b.start}..${b.end} ${told_node(b.node)}" for b in blocks], "\n") }
+fn told(blocks: Vec<barkdown.blocks.Block>) -> str { std.text.join(["${b.start}..${b.end}${if b.hidden { " hidden" } else { "" }}${if b.defines { " defines" } else { "" }}${if b.pictures { " pictures" } else { "" }} ${told_node(b.node)}" for b in blocks], "\n") }
 
 fn told_node(node: barkdown.blocks.Node) -> str {
     match node {
@@ -58,6 +58,19 @@ test "an edit parses only the blocks around it" {
     assert redone("${many}[here][r]\n\n${many}[r]: /one\n\n${many}", "here", "there") <= 2
     assert redone("[r]: /one\n\n${many}[here][r]\n\n${many}", "here", "there") <= 2
 }
+test "blocks without blank lines between them are parsed one by one, too" {
+    for line in ["# a b\n", "# a\r", "***\n", "<!-- a -->\n", "```\na\n```\n", "# a\ntext\n"] {
+        let many = std.text.join([line.clone() for _ in 0..200], "")
+        assert redone("${many}# here\n${many}", "here", "there") <= 5
+    }
+    // These may go on from the line above.
+    for text in ["a\n#b\n===\n", "x\n| a |\n|---|\n", "a\n---\n", "- a\n  ***\n", "a\n    ```\n"] {
+        for at in 0..text.len() { for new in ["", "x", "\n", "# ", "- ", "```\n"] {
+            let blocks = barkdown.blocks.parse_blocks("# h\n${text}")
+            assert update_fault(mut blocks, "# h\n${text}", 4 + at, 5 + at, new) == ""
+        } }
+    }
+}
 test "an edit that changes the blocks beside it" {
     let text = "a\n\nb\n\n- c\n\n- d\n\n    e\n\nf\ng\n\n| h |\n|---|\n| i |\n\n> j\n\nk\n\n<!-- l -->\n\n```\nm\n```\n\nn\n"
     for (find, new) in [
@@ -93,10 +106,19 @@ test "a changed link definition reaches links everywhere" {
 }
 test "edits that random ones rarely make" {
     for (text, from, to, new) in [
+        // What is above the edit becomes front matter.
+        ("---\nk: v\n# a\n# b\n", 17u64, 17u64, "---\n")
         // The front matter goes, and its end becomes an underline.
-        ("---\n:\n\n#\nv\n---", 5u64, 6u64, "")
+        ("---\n:\n\n#\nv\n---", 5, 6, "")
         // Hidden source that was code comes to belong to a list, and the other way round.
         ("-\n\n\t[r]:o", 0, 0, "* "), ("* -\n\n\t[r]:o", 0, 2, "")
+        // An indented list takes in what was code. Front matter defines nothing.
+        ("- a\n\n      [r]: /x\n\n[x][r]", 0, 0, " "), ("---\n[r]: /bad\n---\n\n [s]: /u\n\na\n\nb\n\n[x][r]", 41, 41, "!")
+        // Hidden source joins what is hidden above it, or a list what is below it.
+        ("[r]:x\n\n[t]:\nbad url\n\n[t]:\n/y", 12, 26, ""), ("-\n\n  [r]: /b\nnext", 0, 0, "* ")
+        // What is above an indented definition is read another way without its own context.
+        ("--\n-\n[r]: /bad\n---\n [s]: /u\n\n [\ns]:<pre>", 0, 0, "x"), ("# a\n[r]: /bad\n---\n [s]: /u\n\n [s]: /v\n\nb\n\n[x][s]", 47, 47, "!")
+        ("- # \n\n\n\t- a\n\n    [r]: /x\n\nb\n\nc\n\n[x][r]", 38, 38, "!"), ("\n- [\n\t~~~]:\n#\n  [r]:o", 0, 0, "[r]")
         // A definition that only the list above it would take in.
         ("* ]:\n  <pre\n```\n```\n>\n  - b\n[r]:e", 0, 0, ""), ("\n\u{feff}[r]:o\n\n [r]:>", 17, 17, "")
     ] {
@@ -130,21 +152,21 @@ test "undo goes past the line that an empty code block gets" {
     assert d.text == "ab\n\n```\n\n```"
 }
 
-const PARTS: [str; 60] = [
+const PARTS: [str; 68] = [
     "a", "word ", "\n", "\n", "\n\n", "\n\n", "\n\n", "\n\n\n", " ", "  ", "    ", "\t", "# ", "## h\n", "- ", "- a\n", "  - b\n", "* ", "1. ", "2) x\n"
     "- [ ] t\n", "> ", "> q\n", ">", "```\n", "```js\n", "~~~\n", "```mermaid\n", "===\n", "---\n", "***\n", "| a | b |\n", "|---|---|\n", "| 1 |  |\n", "|", "<div>\n"
     "</div>\n", "<!-- ", "-->\n", "<pre>\n", "</pre>", "[r]", "[r]: /one\n", "[r]: /two\n", "[s]: <x> 'title\n", "'", "[", "]", "]: ", "[r][s]"
-    "![p](i.png)", "`", "*", "**", "\\", "\r\n", "\r", "ż", "\u{feff}", "&lt;"
+    "![p](i.png)", "`", "*", "**", "\\", "\r\n", "\r", "ż", "\u{feff}", "&lt;", "      [r]: /x\n", " [s]: /u\n", "\n\n[x][r]\n\n", "[y][s]", "# h\r", "***\n", "# a\n# b\n", "<!-- c -->\n"
 ]
 
-fn some_parts(mut r: u64, most: u64) -> str { std.text.join([PARTS[roll(mut r) % 60].clone() for _ in 0..roll(mut r) % (most + 1)], "") }
+fn some_parts(mut r: u64, most: u64) -> str { std.text.join([PARTS[roll(mut r) % 68].clone() for _ in 0..roll(mut r) % (most + 1)], "") }
 
 /// Random edits, each on what the ones before it left.
 fn update_run(from: u64, to: u64) -> str {
     for seed in from..to {
         let r = (seed * 104729 + 7) % 2147483648
         let text = some_parts(mut r, 40)
-        if seed % 9 == 0 { text = "---\nk: v\n---\n${text}" }
+        if seed % 9 == 0 { text = "---\n${if seed % 2 == 0 { "k: v" } else { "[r]: /bad" }}\n---\n${text}" }
         let blocks = barkdown.blocks.parse_blocks(text)
         for _ in 0..12 {
             let a = text.floor_char_boundary(roll(mut r) % (text.len() + 1))

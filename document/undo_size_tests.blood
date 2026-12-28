@@ -27,3 +27,82 @@ test "a step of undo holds what changed, not the document" {
     for _ in 0..10 { let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }) }
     assert d.text == now && now != text
 }
+test "formatting holds the marks, not what is between them" {
+    let text = "a\n\n${std.text.join(["```\ncode\n```\n\n" for _ in 0..1000], "")}b"
+    let d = Document.new(text)
+    let _ = d.enter(0, 0)
+    d.select_all()
+    let _ = d.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
+    assert d.text.starts_with("**a**\n") && d.text.ends_with("\n**b**") && held(d) == 8
+    let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert d.text == text
+}
+test "deletes in a row are one change, whatever letters go" {
+    for (key, at) in [(ui.KeyIn.Delete, 0u64), (ui.KeyIn.Backspace, 200)] {
+        let text = "${std.text.join(["aabb" for _ in 0..50], "")}\n\nend"
+        let d = Document.new(text)
+        let _ = d.enter(0, at)
+        for _ in 0..100 { let _ = d.key(key, ui.Mods {}) }
+        let last = d.history.undo.len() - 1
+        assert last == 0 && d.history.undo[last].changes.len() == 1 && held(d) == 100
+        let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+        assert d.text == text
+    }
+}
+test "a reload holds the lines that changed" {
+    provide { std.sys.MemFs } {
+        let filler = std.text.join(["line ${i}\n\n" for i in 0..2000], "")
+        std.sys.write_text("/a.md", "one\n\n${filler}two\n\n${filler}three\n")?
+        let d = Document.load("/a.md")?
+        let was = d.text.clone()
+        let now = "${std.text.join(["new ${i}\n" for i in 0..30], "")}one\n\n${filler}2\n\n${filler}"
+        std.sys.write_text("/a.md", now)?
+        let _ = d.check_file()
+        assert d.text == now && held(d) < 500
+        let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+        assert d.text == was
+    }
+}
+test "taking a long change apart by lines leads to the same text" {
+    let lines = ["a\n", "b\n", "\n", "\n", "long line\n", "é\n", "ĩ\n", "c"]
+    let r: u64 = 7
+    for _ in 0..3000 {
+        let texts: Vec<str> = []
+        for _ in 0..2 {
+            let t = ""
+            r = (r * 1103515245 + 12345) % 2147483648
+            for _ in 0..r / 65536 % 30 {
+                r = (r * 1103515245 + 12345) % 2147483648
+                t.push(lines[r / 65536 % 8])
+            }
+            texts.push(move t)
+        }
+        let d = Document.new("x${texts[0]}")
+        let patches = by_lines(Patch { at: 1, old: texts[0].clone(), new: texts[1].clone() })
+        if patches.is_empty() {
+            assert texts[0] == texts[1]
+            continue
+        }
+        apply(mut d, patches)
+        assert d.text == "x${texts[1]}"
+        apply(mut d, inverse(patches))
+        assert d.text == "x${texts[0]}"
+    }
+}
+test "a letter that ends in the same byte as the one it replaces" {
+    let d = Document.new("é")
+    d.select(0, 2)
+    let _ = d.type_text("ĩ")
+    assert d.text == "ĩ"
+    let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert d.text == "é"
+    let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true })
+    assert d.text == "ĩ"
+}
+test "formatting that brings back the same marks is no undo step" {
+    let d = Document.new("-    **1**#ara **b** ż")
+    let _ = d.enter(0, 0)
+    d.select(19, 20)
+    let _ = d.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
+    assert d.text == "-    **1**#ara **b** ż" && d.history.undo.is_empty()
+}

@@ -109,20 +109,89 @@ priv fn change(mut d: Document, move change: Vec<Patch>) {
 }
 
 /// Puts `new` in place of `start..end`. Only what differs counts as changed.
-priv fn replace_text(mut d: Document, start: u64, end: u64, new: str) {
-    let patch = difference(d.text, start, end, new)
-    if patch.old != patch.new { change(mut d, [move patch]) }
+/// `caret` is where in `new` an edit left it.
+priv fn replace_text(mut d: Document, start: u64, end: u64, new: str, caret: u64 = 0) {
+    let patch = difference(d.text[start..end], new, start, caret)
+    if patch.old == patch.new { return }
+    change(mut d, if patch.old.len() + patch.new.len() > LONG { by_lines(move patch) } else { [move patch] })
 }
 
-/// `new` in place of `start..end` of `text`, less what they begin and end alike with.
-priv fn difference(text: str, start: u64, end: u64, new: str) -> Patch {
-    let old = text[start..end]
-    let head = old.floor_char_boundary(std.bytes.common_prefix_len(old, new))
-    let most = std.num.min(old.len(), new.len()) - head
-    let tail: u64 = 0
-    while tail < most && old.byte(old.len() - 1 - tail) == new.byte(new.len() - 1 - tail) { tail += 1 }
-    while !old.is_char_boundary(old.len() - tail) { tail -= 1 }
-    Patch { at: start + head, old: old[head..old.len() - tail].clone(), new: new[head..new.len() - tail].clone() }
+/// A longer patch is taken apart: much of it may be as it was.
+priv const LONG: u64 = 1000
+
+/// `new` in place of `old`, which is at `at`, less what they begin and end alike
+/// with. Of equal letters the one at `caret` came or went, so that the next edit
+/// there goes on from this one.
+priv fn difference(old: str, new: str, at: u64, caret: u64 = 0) -> Patch {
+    let tail = alike_at_end(old, new, std.num.min(old.len(), new.len() - caret))
+    let head = old.floor_char_boundary(std.bytes.common_prefix_len(old[..old.len() - tail], new[..new.len() - tail]))
+    // What changed may be above the caret.
+    tail = alike_at_end(old, new, std.num.min(old.len(), new.len()) - head)
+    Patch { at: at + head, old: old[head..old.len() - tail].clone(), new: new[head..new.len() - tail].clone() }
+}
+
+/// How many bytes `a` and `b` end alike with, `most` or less.
+priv fn alike_at_end(a: str, b: str, most: u64) -> u64 {
+    let n: u64 = 0
+    while n < most && n < b.len() && a.byte(a.len() - 1 - n) == b.byte(b.len() - 1 - n) { n += 1 }
+    while !a.is_char_boundary(a.len() - n) { n -= 1 }
+    n
+}
+
+/// How many lines on to look for one that is as it was, on both sides at once and
+/// on one side alone; and how often to compare lines in all.
+priv const NEAR: u64 = 8
+priv const FAR: u64 = 2000
+priv const MOST_LOOKS: u64 = 3_000_000
+
+/// Two texts by lines: where each starts, and the end.
+priv struct Lines { old: str, new: str, a: Vec<u64>, b: Vec<u64>, looks: u64 = 0 }
+
+/// Whether line `i` of the old text is line `k` of the new one.
+priv fn Lines.same(mut l: Lines, i: u64, k: u64) -> bool {
+    l.looks += 1
+    i + 1 < l.a.len() && k + 1 < l.b.len() && l.old[l.a[i]..l.a[i + 1]] == l.new[l.b[k]..l.b[k + 1]]
+}
+
+/// The same change without the lines that stay.
+priv fn by_lines(move whole: Patch) -> Vec<Patch> {
+    let at = whole.at
+    let l = Lines { a: line_starts(whole.old), b: line_starts(whole.new), old: whole.old, new: whole.new }
+    let (n, m) = (l.a.len() - 1, l.b.len() - 1)
+    let out: Vec<Patch> = []
+    let (i, k) = (0u64, 0u64)
+    while i < n || k < m {
+        if l.same(i, k) {
+            i += 1
+            k += 1
+            continue
+        }
+        let (gone, come) = if i == n || k == m { (n - i, m - k) } else { l.next_same(i, k) }
+        out.push(difference(l.old[l.a[i]..l.a[i + gone]], l.new[l.b[k]..l.b[k + come]], at + l.a[i]))
+        i += gone
+        k += come
+    }
+    out
+}
+
+/// How many lines went from `i` on and came from `k` on until two are the same
+/// again. One each when that is not in reach.
+priv fn Lines.next_same(mut l: Lines, i: u64, k: u64) -> (u64, u64) {
+    if l.looks > MOST_LOOKS { return (1, 1) }
+    for both in 1..NEAR + 1 { for gone in 0..both + 1 { if l.same(i + gone, k + both - gone) { return (gone, both - gone) } } }
+    for one in NEAR + 1..FAR {
+        if l.same(i, k + one) { return (0, one) }
+        if l.same(i + one, k) { return (one, 0) }
+    }
+    (1, 1)
+}
+
+/// Where each line of `text` starts, and its end.
+priv fn line_starts(text: str) -> Vec<u64> {
+    let out: Vec<u64> = [0]
+    for i in 0..text.len() { if text.byte(i) == '\n' { out.push(i + 1) } }
+    if out[out.len() - 1] != text.len() { out.push(text.len()) }
+    out
 }
 
 /// What takes `change` back.

@@ -76,4 +76,6 @@ pub struct Block {
     hidden: bool = false
     /// It may hold link definitions, which links anywhere can use.
     defines: bool = false
+    /// It may hold pictures.
+    pictures: bool = false
 }

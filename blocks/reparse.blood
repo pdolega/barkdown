@@ -2,9 +2,10 @@
 ///
 /// After a blank line, a line that starts a top-level block starts the same one
 /// whatever comes before it: no paragraph can go on there, and what was open has
-/// ended. So parsing can begin at such a line above the edit, and can stop below
-/// it as soon as a block starts where one started before. All text from there on is
-/// as it was, and so are its blocks, only further on or back.
+/// ended. Some blocks, like headings, start the same way without a blank line too.
+/// So parsing can begin at such a line above the edit, and can stop below it as
+/// soon as a block starts where one started before. All text from there on is as it
+/// was, and so are its blocks, only further on or back.
 ///
 /// Link definitions are what this does not hold for: they reach the whole document.
 namespace barkdown.blocks
@@ -20,19 +21,23 @@ priv const FAR_ON: u64 = 1_000_000
 /// Turns the blocks of `old` into those of `new`, which has other text up to
 /// `new_to` in place of `from..old_to`. The outcome is that of `parse_blocks`.
 pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, from: u64, old_to: u64, new_to: u64) -> Kept {
-    let first = first_changed(blocks, old, from)
-    let start = if first == 0 { 0 } else { barkdown.source.line_start(old, blocks[first].start) }
+    // Front matter only shows at its end, so an edit may turn all above it into some.
+    let head = front_matter_end(new)
+    let first = if from <= head { 0 } else { first_changed(blocks, old, from) }
+    if first > 0 { head = 0 }
+    let start = if first == 0 { 0 } else { row_start(old, blocks[first].start) }
     let lead: Option<str> = .None
     // Parse up to the first block that starts at `goal` or below.
     let goal = old_to
+    if head > new_to { goal = head - new_to + old_to }
     loop {
         let last = first
         while last < blocks.len() && !(blocks[last].start >= goal && is_below(blocks, old, last, old_to)) { last += 1 }
-        let end = if last < blocks.len() { barkdown.source.line_end(old, blocks[last].end) } else { old.len() }
+        let end = if last < blocks.len() { row_end(old, blocks[last].end) } else { old.len() }
         let part = new[start..end - old_to + new_to].clone()
         // Links are all that definitions elsewhere matter for.
         if lead is .None && part.contains("[") { lead = .Some(definitions(blocks, old)) }
-        let fresh = parse_from(part, if start == 0 { front_matter_end(part) } else { 0 }, lead ?? "")
+        let fresh = parse_from(part, head, lead ?? "")
         for b in mut fresh {
             b.start += start
             b.end += start
@@ -67,31 +72,65 @@ pub fn block_at(blocks: Vec<Block>, at: u64) -> u64 {
 priv fn first_changed(blocks: Vec<Block>, text: str, from: u64) -> u64 {
     if blocks.is_empty() { return 0 }
     let i = block_at(blocks, from)
-    // Hidden source is one block up to the next that shows, so that one may join it.
-    while i > 0 && (barkdown.source.line_end(text, blocks[i].start) >= from || blocks[i - 1].hidden || blank_line_above(text, blocks[i]) is .None) { i -= 1 }
+    while i > 0 && !(row_end(text, blocks[i].start) < from && can_begin(blocks, text, i)) { i -= 1 }
     i
 }
 
-/// Whether block `i` starts after an edit up to `to` and the blank line below that.
+priv fn can_begin(blocks: Vec<Block>, text: str, i: u64) -> bool {
+    if stands_alone(text, blocks[i]) { return true }
+    // Hidden source is one block up to the next that shows, so that one may join it.
+    !blocks[i - 1].hidden && blank_line_above(text, blocks[i]) is .Some(_)
+}
+
+/// Whether block `i` starts after an edit up to `to` and all that matters for it.
 priv fn is_below(blocks: Vec<Block>, text: str, i: u64, to: u64) -> bool {
     if blocks[i].start <= to { return false }
+    if stands_alone(text, blocks[i]) { return row_start(text, blocks[i].start) > to }
     if blank_line_above(text, blocks[i]) is .Some(blank) { blank > to } else { false }
+}
+
+/// Whether the first line of `b` starts such a block below any other text, too.
+/// That is not so of a `---`, which may underline the text above, or of a table.
+priv fn stands_alone(text: str, b: Block) -> bool {
+    let at = row_start(text, b.start)
+    let i = std.text.skip_bytes(text, at) { c => c == ' ' }
+    if b.hidden || i > at + 3 || i < b.start || i >= text.len() { return false }
+    match b.node {
+        .Heading { .. } => {
+            let end = std.text.skip_bytes(text, i) { c => c == '#' }
+            end > i && end <= i + 6 && (end == text.len() || std.text.is_ascii_space(text.byte(end)))
+        }
+        .Code { .. } | .Diagram { .. } => text.byte(i) == '`' || text.byte(i) == '~'
+        .Rule => text.byte(i) == '*' || text.byte(i) == '_'
+        .Raw { .. } => text[i..].starts_with("<!--")
+        _ => false
+    }
 }
 
 /// Where the blank line right above `b` starts. None without one, or when it
 /// cannot be told what `b` would be on its own.
 priv fn blank_line_above(text: str, b: Block) -> Option<u64> {
-    let line = barkdown.source.line_start(text, b.start)
+    let line = row_start(text, b.start)
     if line == 0 || !is_blank_in(text, line, b.start) { return .None }
     // Only blanks before it, and it may still be a part of the list above.
     if b.hidden && is_blank_in(text, line, line + 1) { return .None }
     // The parser drops this mark, but only at the very start.
     if text[line..].starts_with(BYTE_ORDER_MARK) { return .None }
     let end = line - 1
-    if end > 0 && text.byte(end - 1) == '\r' { end -= 1 }
-    let above = barkdown.source.line_start(text, end)
+    if end > 0 && text.byte(end) == '\n' && text.byte(end - 1) == '\r' { end -= 1 }
+    let above = row_start(text, end)
     if is_blank_in(text, above, end) { .Some(above) } else { .None }
 }
+
+/// Start of the line with `at` as the parser sees it: a lone `\r` ends one, too.
+priv fn row_start(text: str, at: u64) -> u64 {
+    let i = at
+    while i > 0 && text.byte(i - 1) != '\n' && (text.byte(i - 1) != '\r' || i < text.len() && text.byte(i) == '\n') { i -= 1 }
+    i
+}
+
+/// End of the line with `at`, before what ends it.
+priv fn row_end(text: str, at: u64) -> u64 { std.text.skip_bytes(text, at) { c => c != '\n' && c != '\r' } }
 
 /// Whether the parser sees nothing in `from..to`, a part of one line.
 priv fn is_blank_in(text: str, from: u64, to: u64) -> bool {
@@ -119,21 +158,25 @@ priv fn definitions(blocks: Vec<Block>, text: str) -> str {
     let out = ""
     for i in 0..blocks.len() {
         if !blocks[i].defines { continue }
-        // Hidden source that is indented may belong to the list above it.
-        let from = i
-        while from > 0 && blocks[from].hidden && is_blank_in(text, blocks[from].start, blocks[from].start + 1) { from -= 1 }
-        // How far it is indented matters for the lines after it.
-        let start = blocks[from].start
-        while start > 0 && is_blank_in(text, start - 1, start) { start -= 1 }
-        // Only here the parser drops this mark by itself.
-        if start == 0 && text.starts_with(BYTE_ORDER_MARK) { start = BYTE_ORDER_MARK.len() }
         // Ends any list, so that this is no part of it.
         out.push("<!-- -->\n\n")
-        out.push(text[start..blocks[i].end])
+        out.push(definition(blocks, text, i))
         out.push("\n\n")
     }
     if !out.is_empty() { out.push("<!-- -->\n\n") }
     out
+}
+
+/// The source of block `i` with what tells the parser how to read it.
+priv fn definition(blocks: Vec<Block>, text: str, i: u64) -> str {
+    let start = blocks[i].start
+    // Hidden source that is indented may belong to the list above it.
+    if i > 0 && blocks[i].hidden && is_blank_in(text, start, start + 1) && blocks[i - 1].node is .List { .. } { start = blocks[i - 1].start }
+    // How far it is indented matters for the lines after it.
+    while start > 0 && is_blank_in(text, start - 1, start) { start -= 1 }
+    // Only here the parser drops this mark by itself.
+    if start == 0 && text.starts_with(BYTE_ORDER_MARK) { start = BYTE_ORDER_MARK.len() }
+    text[start..blocks[i].end].clone()
 }
 
 /// Whether `fresh` defines links with the same source as blocks `from..to` did.
@@ -142,7 +185,7 @@ priv fn same_definitions(blocks: Vec<Block>, old: str, from: u64, to: u64, fresh
     for i in from..to {
         if !blocks[i].defines { continue }
         while k < fresh.len() && !fresh[k].defines { k += 1 }
-        if k == fresh.len() || old[blocks[i].start..blocks[i].end] != new[fresh[k].start..fresh[k].end] { return false }
+        if k == fresh.len() || definition(blocks, old, i) != definition(fresh, new, k) { return false }
         k += 1
     }
     while k < fresh.len() && !fresh[k].defines { k += 1 }

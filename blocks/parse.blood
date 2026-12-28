@@ -35,6 +35,7 @@ priv fn read(mut out: Vec<Block>, src: str, head: u64, text: str, from: u64, ski
             b.start = b.start - skip + from
             b.end = b.end - skip + from
             b.defines = b.node is .Quote { .. } | .List { .. } && src[b.start..b.end].contains("]:")
+            b.pictures = src[b.start..b.end].contains("![")
             push_hidden(mut out, src, at, b.start)
             at = b.end
             out.push(move b)
