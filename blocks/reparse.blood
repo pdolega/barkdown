@@ -17,6 +17,10 @@ pub struct Kept { pub head: u64, pub tail: u64 }
 /// the end: a code fence was opened, say.
 priv const FAR_ON: u64 = 1_000_000
 
+/// More bytes than a name of a link has: up to 999 characters, and what comes before
+/// each of its lines.
+priv const MAX_NAME: u64 = 10_000
+
 /// Definitions in front of a part that take a while to parse, in bytes.
 priv const MANY_DEFINITIONS: u64 = 100_000
 
@@ -110,7 +114,7 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         // Rather once for all the places left than that often.
         defs.read += lead.len()
         if below <= old.len() && (lead.len() > new.len() / 16 || defs.read > new.len() / 4) { return .Below { to: old.len() } }
-        if lead.len() > std.num.max(new.len() / 4, MANY_DEFINITIONS) && part.len() + lead.len() > new.len() { return .Whole }
+        if lead.len() > std.num.max(new.len() / 4, MANY_DEFINITIONS) && part.len() + lead.len() > new.len() + defs.parsed { return .Whole }
         let fresh = parse_from(part, if first == 0 { head } else { 0 }, lead)
         for b in mut fresh {
             b.start += new_start
@@ -118,6 +122,7 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         }
         if meeting(blocks, fresh, old, first, last, old_to, new_to) is .Some((met, n)) {
             fresh.truncate(n)
+            defs.parsed += part.len()
             return .Done { piece: Piece { place, first, below: met, fresh } }
         }
         goal = start + 4 * (end - start) + 1
@@ -274,6 +279,8 @@ priv struct Defs {
     asked: u64 = 0
     /// How much of them was read so far.
     read: u64 = 0
+    /// How much text was parsed for places that are done.
+    parsed: u64 = 0
 }
 
 /// The source that may define a link in `part`, to be read before it. `part` was at
@@ -333,11 +340,11 @@ priv fn names(blocks: Vec<Block>, defs: Vec<u64>, text: str) -> Vec<(u64, u64, u
         let (start, end) = (definition_start(blocks, text, i), blocks[i].end)
         if !seen.insert(text[start..end].clone()) { continue }
         let by_line = is_plain_list(text[start..end])
-        let found = find_or_end(text[..end], "]:", start)
+        let found = next_name(text[..end], "]:", start)
         while found < end {
             let line = if by_line { (std.num.max(barkdown.source.line_start(text, found), start), std.num.min(barkdown.source.line_end(text, found), end)) } else { (start, end) }
             if !by_line || seen.insert("${text[line.0..line.1]}\n") { out.push((label_hash(text, found), line.0, line.1)) }
-            found = find_or_end(text[..end], "]:", if by_line { line.1 } else { found + 1 })
+            found = next_name(text[..end], "]:", if by_line { line.1 } else { found + 1 })
         }
     }
     out.sort()
@@ -363,23 +370,57 @@ priv struct Labels { hashes: Set<u64> = Set.new<u64>() }
 
 priv fn find_or_end(text: str, what: str, from: u64) -> u64 { try { text.find_from(what, from)? } catch { NotFound { .. } => text.len() } }
 
+/// Where the next name that `end` comes after ends, or the end of the text.
+priv fn next_name(text: str, end: str, from: u64) -> u64 {
+    let found = find_or_end(text, end, from)
+    while found < text.len() && end == "]:" && !may_define(text, found) { found = find_or_end(text, end, found + 1) }
+    found
+}
+
+/// Whether the name that ends at `end` may be defined there: only marks of lists,
+/// tasks and quotes come before it in its line.
+priv fn may_define(text: str, end: u64) -> bool {
+    let i = end
+    loop {
+        // Longer than any name.
+        if i == 0 || end - i > MAX_NAME { return i > 0 }
+        i -= 1
+        let c = text.byte(i)
+        if (c == '[' || c == ']') && !(i > 0 && text.byte(i - 1) == '\\') {
+            if c == ']' { return false }
+            break
+        }
+    }
+    while i > 0 && text.byte(i - 1) != '\n' && text.byte(i - 1) != '\r' {
+        i -= 1
+        if !is_mark(text.byte(i)) { return false }
+    }
+    true
+}
+
+/// Whether `c` may be in what comes before a definition in its line.
+priv fn is_mark(c: u8) -> bool {
+    // The last three are a byte order mark.
+    c <= ' ' || c >= '0' && c <= '9' || c == '>' || c == '-' || c == '+' || c == '*' || c == '.' || c == ')' || c == '[' || c == ']' || c == 'x' || c == 'X' || c == 0xef || c == 0xbb || c == 0xbf
+}
+
 /// The names in `text` that `end` comes after.
 priv fn labels(text: str, end: str) -> Labels {
     let out = Labels {}
-    let found = find_or_end(text, end, 0)
+    let found = next_name(text, end, 0)
     while found < text.len() {
         let _ = out.hashes.insert(label_hash(text, found))
-        found = find_or_end(text, end, found + 1)
+        found = next_name(text, end, found + 1)
     }
     out
 }
 
 /// Whether one of them is in `text`, too, before an `end`.
 priv fn Labels.any_in(l: Labels, text: str, end: str) -> bool {
-    let found = find_or_end(text, end, 0)
+    let found = next_name(text, end, 0)
     while found < text.len() {
         if l.hashes.contains(label_hash(text, found)) { return true }
-        found = find_or_end(text, end, found + 1)
+        found = next_name(text, end, found + 1)
     }
     false
 }

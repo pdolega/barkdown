@@ -377,7 +377,7 @@ test "names that come along with one defined in and below what is read" {
 }
 test "a list with definitions and an indented one below it are two sources" { assert places_run(3400458714, 3400458715) == "" && places_run(3400841433, 3400841434) == "" }
 test "all of the text is parsed when a part and the definitions for it are longer" {
-    let list = std.text.join(["- Option ${j}. ${if j == 11 { "[id]: " } else { "" }}${"word ".repeat(36)}text.\n" for j in 10..20], "")
+    let list = std.text.join(["- ${if j == 11 { "[id]: /id\n  " } else { "" }}Option ${j}. ${"word ".repeat(36)}text.\n" for j in 10..20], "")
     let text = "${std.text.join(["## mark\n\n- Item [r${i}]\n${list}\n" for i in 0..100], "")}[id]: /id\n"
     let blocks = barkdown.blocks.parse_blocks(text)
     let now = text.replace("mark", "entry")
@@ -391,4 +391,19 @@ test "all of the text is parsed when a part and the definitions for it are longe
     let kept = barkdown.blocks.update_places(mut blocks, text, now, places)
     assert kept.head == 0 && kept.tail == 0
     assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+}
+
+test "a definition is found after any marks in its line" {
+    let filler = "x\n\n```\ncode\n```\n\n${lines(3)}"
+    for d in ["[a]: /1", "   [a]: /1", "- [a]: /1", "> - 12) [a]: /1", "- [ ] [a]: /1", "- [x] [a]: /1", "\u{feff}[a]: /1", "> [a\n> ]: /1", "[z]: /z\n[a]: /1", "- text\n\n  [a]: /1", "+ * [a]: /1", "text [a]: /1", "- text\n  [a]: /1", "[\\[a]: /1", "[z\\]: a]: /1", "\\[a]: /1"] {
+        let text = "mark [a] [z\\]: a] [\\[a]\n\n${filler}mark [a]\n\n${filler}${d}\n"
+        for t in [text.clone(), "${d}\n\n${text}", text.replace("\n", "\r\n"), text.replace("\n", "\r")] {
+            let a = t.find_from("mark", 0) ?? 0
+            let b = t.find_from("mark", a + 4) ?? 0
+            let now = t.replace("mark", "entry")
+            let blocks = barkdown.blocks.parse_blocks(t)
+            let _ = barkdown.blocks.update_places(mut blocks, t, now, [barkdown.blocks.Place { from: a, old_to: a + 4, new_from: a, new_to: a + 5 }, barkdown.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
+            assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+        }
+    }
 }
