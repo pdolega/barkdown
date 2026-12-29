@@ -467,3 +467,22 @@ test "all of the text is parsed when what is left and what links to a change are
         assert told(blocks) == told(barkdown.blocks.parse_blocks(text))
     }
 }
+
+test "many small places are read one by one after code that takes two attempts" {
+    // Code is long but quick to read, so it does not count for much. If all that is left
+    // were read as one, then with the definition that changes it would be the whole text.
+    let code = ">\n> ```\n${"> ${"y".repeat(98)}\n".repeat(120)}> ```\n\n***\n\n"
+    let table = "> |a|b|c|\n> |-|-|-|\n${"> |a|`b`|c|\n".repeat(150)}\n***\n\n"
+    let filler = "- one\n- [two](/2)\n\nSome text.\n\n".repeat(20)
+    let old = "x\n\n***\n\n${"entry\n\n${table}${filler}".repeat(3)}entry\n${code}[a]: /1 \"entry\"\n\n[a] text.\n\n${"```\n${"z".repeat(2000)}\n```\n\n".repeat(30)}${"entry\n\n${filler}".repeat(300)}x\n"
+    let text = old.replace("entry", "> mark")
+    let places: Vec<barkdown.blocks.Place> = []
+    for h in barkdown.document.matches(old, "entry", 1000) {
+        let new = h.0 + places.len()
+        places.push(barkdown.blocks.Place { from: h.0, old_to: h.1, new_from: new, new_to: new + 6 })
+    }
+    let blocks = barkdown.blocks.parse_blocks(old)
+    let kept = barkdown.blocks.update_places(mut blocks, old, text, places)
+    assert kept.head > 0 && kept.tail > 0
+    assert told(blocks) == told(barkdown.blocks.parse_blocks(text))
+}
