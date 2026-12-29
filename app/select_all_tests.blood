@@ -235,6 +235,20 @@ test "carriage returns that share no line leave most of a selection undrawn" {
         assert count_drawn(d) < 100
     }
 }
+test "a short selection over a shared line does not draw what is far from it" {
+    let d = open("a\r\rb\n\n${lines(500)}")
+    d.app.files[0].doc.select(0, 4)
+    settle(mut d)
+    wheel(mut d, 1000000.0)
+    assert d.app.file().doc.has_shared_line() && scrolled(d) > 1000.0 && count_drawn(d) < 100
+}
+test "blocks share a line only after a lone carriage return" {
+    for (text, want) in [("# T\n[r]: /x\n\nb", false), ("a\r\n\r\n  b\n- c", false), ("\u{feff}# T\n\nb", false), ("a\r\rb", true), ("a\r\r  b", true), ("# T\r[r]: /x\n\nb", true)] {
+        let d = barkdown.document.Document.new(text)
+        d.select_all()
+        assert d.blocks.len() > 1 && d.has_shared_line() == want
+    }
+}
 test "Shift with an arrow goes to the same place wherever the page is scrolled" {
     let ends: Vec<u64> = []
     for dy in [0.0f32, -1000000.0] {

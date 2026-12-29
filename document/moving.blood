@@ -77,13 +77,16 @@ pub fn Document.sharing_line(d: Document, k: u64) -> (u64, u64) {
     (first, last)
 }
 
-/// Whether a lone `\r` is all that parts some of the editor's blocks.
+/// Whether some of the editor's blocks share a line, but for a byte order mark
+/// with the first one.
 pub fn Document.has_shared_line(d: Document) -> bool {
     let .Some(e) = d.editor else { return false }
     for k in e.block + 1..e.last_block() + 1 {
         let at = d.blocks[k].start
         while at > 0 && (d.text.byte(at - 1) == ' ' || d.text.byte(at - 1) == '\t') { at -= 1 }
-        if at > 0 && d.text.byte(at - 1) == '\r' && !has_line_end(d, d.blocks[k - 1].start, d.blocks[k].start) { return true }
+        // Nearly always a line feed is right before it.
+        if at == 0 || d.text.byte(at - 1) == '\n' || k == 1 && d.text[..at] == "\u{feff}" { continue }
+        if !has_line_end(d, d.blocks[k - 1].start, d.blocks[k].start) { return true }
     }
     false
 }
