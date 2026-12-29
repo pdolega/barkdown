@@ -1,0 +1,153 @@
+// Dragging a selection past the edge of the page while writing. The pointer is
+// held there without moving; the window loop alone goes on.
+namespace barkdown.tests
+
+/// A window and the app that it shows.
+struct Held { app: barkdown.state.App, r: ui.app.Runner<ui.app.Main, barkdown.view.Msg> }
+
+fn held_at(mut h: Held, kind: u32, x: f32, y: f32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    post(mut h.r, mut h.app, kind, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    run_turns(mut h.r, mut h.app)
+}
+/// Scrolls down to about `down`.
+fn wheel_to(mut h: Held, down: f32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    held_at(mut h, ui.engine.EV_MOVE, 400.0, 300.0)
+    while offset_in(mut h) < down {
+        post(mut h.r, mut h.app, ui.engine.EV_SCROLL, 0, -100 * 16)
+        run_turns(mut h.r, mut h.app)
+    }
+}
+fn page_in(mut h: Held) -> ui.Rect { seen_at(mut h.r, barkdown.view.scroll_id()).0 }
+fn offset_in(mut h: Held) -> f32 { seen_at(mut h.r, barkdown.view.scroll_id()).1 }
+fn ends(h: Held) -> (u64, u64) { h.app.file().doc.selection() ?? (0, 0) }
+
+/// Presses on the page and drags out of it, below or above.
+fn drag_out(mut h: Held, down: bool) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let page = page_in(mut h)
+    held_at(mut h, ui.engine.EV_DOWN, 400.0, page.y + page.h / 2.0)
+    held_at(mut h, ui.engine.EV_MOVE, 400.0, if down { page.y + page.h + 40.0 } else { page.y - 30.0 })
+}
+fn hold(mut h: Held, times: u64) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } { for _ in 0..times { run_turns(mut h.r, mut h.app) } }
+
+test "while writing, a drag held past the edge scrolls on over several screens and selects" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for text in [lines(300), long_text(60)] {
+            for down in [true, false] {
+                let app = showing(text)
+                let h = Held { r: windowed(mut app), app }
+                defer h.r.close()
+                hold(mut h, 1)
+                wheel_to(mut h, 3000.0)
+                drag_out(mut h, down)
+                let (anchor, caret) = ends(h)
+                let from = offset_in(mut h)
+                for _ in 0..25 {
+                    let before = offset_in(mut h)
+                    hold(mut h, 1)
+                    let now = offset_in(mut h)
+                    assert ends(h).0 == anchor
+                    assert if down { now > before } else { now < before }
+                    let (thumb, wanted) = thumb_seen(mut h.r)
+                    assert (thumb.y - wanted).abs() < 1.0
+                }
+                let page = page_in(mut h)
+                assert (offset_in(mut h) - from).abs() > 2.0 * page.h
+                let (_, at) = ends(h)
+                assert if down { at > caret } else { at < caret }
+                // The caret is at the edge, not somewhere behind it.
+                let line = seen_at(mut h.r, barkdown.view.caret_id(if h.app.file().doc.editor is .Some(e) { barkdown.view.editor_id(e) } else { ui.Id.none() })).0
+                assert if down { line.y + line.h > page.y + page.h - 40.0 && line.y < page.y + page.h + 80.0 } else { line.y < page.y + 40.0 && line.y > page.y - 80.0 }
+                // Letting go ends it, wherever the pointer goes then.
+                held_at(mut h, ui.engine.EV_UP, 400.0, if down { page.y + page.h + 40.0 } else { page.y - 30.0 })
+                let (rest, chosen) = (offset_in(mut h), ends(h))
+                hold(mut h, 3)
+                held_at(mut h, ui.engine.EV_MOVE, 400.0, page.y + page.h / 2.0)
+                held_at(mut h, ui.engine.EV_MOVE, 400.0, if down { page.y + page.h + 40.0 } else { page.y - 30.0 })
+                assert offset_in(mut h) == rest && ends(h) == chosen && !h.app.file().dragging && !h.app.is_scroll_pending()
+                assert h.app.file().doc.text == text
+            }
+        }
+    }
+}
+test "while writing, a drag back into the page stops scrolling and goes on selecting there" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(lines(300))
+        let h = Held { r: windowed(mut app), app }
+        defer h.r.close()
+        hold(mut h, 1)
+        wheel_to(mut h, 3000.0)
+        for down in [true, false] {
+            drag_out(mut h, down)
+            hold(mut h, 10)
+            let (anchor, out) = ends(h)
+            let page = page_in(mut h)
+            held_at(mut h, ui.engine.EV_MOVE, 400.0, page.y + page.h / 2.0)
+            let (rest, (_, middle)) = (offset_in(mut h), ends(h))
+            assert middle != out && (middle > anchor) == down
+            hold(mut h, 5)
+            assert offset_in(mut h) == rest && ends(h) == (anchor, middle) && !h.app.is_scroll_pending()
+            // Out on the other side, past where it began.
+            held_at(mut h, ui.engine.EV_MOVE, 400.0, if down { page.y - 30.0 } else { page.y + page.h + 40.0 })
+            hold(mut h, 40)
+            let (still, at) = ends(h)
+            assert still == anchor && (at < anchor) == down
+            held_at(mut h, ui.engine.EV_UP, 400.0, page.y + page.h / 2.0)
+            assert !h.app.file().dragging
+        }
+    }
+}
+test "while writing, a drag comes to rest at both ends of the document with all up to there selected" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for n in [30u64, 60] {
+            for down in [true, false] {
+                let app = showing(lines(n))
+                let h = Held { r: windowed(mut app), app }
+                defer h.r.close()
+                hold(mut h, 1)
+                drag_out(mut h, down)
+                hold(mut h, 60)
+                let (rest, (_, at)) = (offset_in(mut h), ends(h))
+                assert !h.app.is_scroll_pending()
+                assert at == if down { h.app.file().doc.text.trim_end().len() } else { 0 }
+                hold(mut h, 3)
+                assert offset_in(mut h) == rest
+                assert if down { rest > 0.0 } else { rest == 0.0 }
+            }
+        }
+    }
+}
+test "while writing, one quick move selects up to the pointer, however many blocks are between" {
+    let d = open(lines(60))
+    let (a, b) = (word_rect(d, "1"), word_rect(d, "8"))
+    send(mut d, ui.Input.Down { x: a.x + 1.0, y: a.y + 8.0 })
+    send(mut d, ui.Input.Move { x: b.x + 1.0, y: b.y + 8.0 })
+    for _ in 0..5 { settle(mut d) }
+    let (anchor, caret) = d.app.file().doc.selection() ?? (0, 0)
+    let text = d.app.file().doc.text
+    assert text[anchor..].starts_with("1\n") && text[caret..].starts_with("8\n")
+    assert scrolled(d) == 0.0 && !d.app.is_scroll_pending()
+}
+test "a drag that begins inside a selection over blocks keeps the pointer in both directions" {
+    for down in [true, false] {
+        let d = open(lines(80))
+        click_block(mut d, 5)
+        for _ in 0..4 { hit(mut d, .Down, SHIFT) }
+        let page = page_rect(d)
+        let r = rect(d, editor_node(d))
+        // On its last block, or its first.
+        let y = if down { r.y + r.h - 40.0 } else { r.y + 8.0 }
+        send(mut d, ui.Input.Down { x: r.x + 4.0, y })
+        let (anchor, _) = d.app.file().doc.selection() ?? (0, 0)
+        let to = if down { page.y + page.h + 40.0 } else { page.y - 30.0 }
+        send(mut d, ui.Input.Move { x: r.x + 4.0, y: to })
+        for _ in 0..20 { settle(mut d) }
+        let (still, at) = d.app.file().doc.selection() ?? (0, 0)
+        assert still == anchor && (if down { at > anchor && scrolled(d) > 200.0 } else { at == 0 })
+        send(mut d, ui.Input.Up { x: r.x + 4.0, y: to })
+        assert !d.app.file().dragging
+        // The keyboard is still there.
+        let was = d.app.file().doc.text.clone()
+        say(mut d, "X")
+        assert d.app.file().doc.text == "${was[..std.num.min(anchor, at)]}X${was[std.num.max(anchor, at)..]}"
+    }
+}

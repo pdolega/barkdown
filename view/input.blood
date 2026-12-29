@@ -48,9 +48,8 @@ priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layou
         }
         .Move if app.file().dragging => {
             let last = rows[rows.len() - 1]
-            if !e.is_gap() && ev.y > last.y + last.h + 6.0 { return .Send(Msg.Edit(.ExtendSpan { down: true })) }
-            if !e.is_gap() && ev.y < -6.0 { return .Send(Msg.Edit(.ExtendSpan { down: false })) }
-            .Send(Msg.Edit(.Caret { at, extend: true }))
+            let to: DragTo = if !e.is_gap() && ev.y > last.y + last.h + 6.0 { .Below } else if !e.is_gap() && ev.y < -6.0 { .Above } else { .At(at) }
+            .Send(Msg.Edit(.Drag { to, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }))
         }
         .Move => hover_reply(app.hover, link)
         .Leave => hover_reply(app.hover, .None)

@@ -28,7 +28,7 @@ pub fn block_id(ix: u64) -> ui.Id { column_id().index(ix) }
 pub fn gap_editor_id() -> ui.Id { column_id().child("gap") }
 
 /// The node around the focused editor.
-pub fn editor_id(e: barkdown.document.Editor) -> ui.Id { if e.is_gap() { gap_editor_id() } else { block_id(e.block) } }
+pub fn editor_id(e: barkdown.document.Editor) -> ui.Id { if e.is_gap() { gap_editor_id() } else { block_id(e.home) } }
 
 /// The caret's line inside the node `around` the editor.
 pub fn caret_id(around: ui.Id) -> ui.Id { around.child("ed").child("caret").child("at") }
@@ -39,7 +39,7 @@ pub fn focus_target(app: barkdown.state.App) -> ui.Id {
     if app.switcher is .Some(_) { return switcher_field() }
     if f.in_find && f.find is .Some(find) { return find_field(find) }
     if app.is_reading() { return column_id() }
-    if f.doc.focus() is .Some(block) { block_id(block) } else { ui.Id.none() }
+    if f.doc.home() is .Some(block) { block_id(block) } else { ui.Id.none() }
 }
 
 /// How wide the text is in a window `window_w` wide, and what else decides how
@@ -253,7 +253,7 @@ priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width:
     if e.is_gap() {
         v.col("gap", area) { mut v => h += paint_editor(e, layout, part, language, .None, look, width, mut v) }
     } else {
-        v.col_ix(e.block, area) { mut v =>
+        v.col_ix(e.home, area) { mut v =>
             h += paint_editor(e, layout, part, language, field, look, width, mut v)
             for (i, size, id) in pictures {
                 v.image("pic${i}", size, id)
