@@ -205,6 +205,19 @@ test "blocks that share a line are drawn all together or not at all" {
     settle(mut d)
     assert d.app.file().doc.around_caret() == (0, 4)
 }
+test "a click in a selection over lines with many blocks stays in place" {
+    let d = open("${lines(50)}${"${"a\r\r".repeat(20)}x\n".repeat(80)}end")
+    click_block(mut d, 1)
+    select_everything(mut d)
+    wheel(mut d, -1000000.0)
+    wheel(mut d, 1000000.0)
+    wheel(mut d, -1500.0)
+    let was = scrolled(d)
+    let r = rect(d, barkdown.view.block_id(0))
+    send(mut d, ui.Input.Down { x: r.x + 10.0, y: 320.0 })
+    let caret = rect(d, barkdown.view.caret_id(barkdown.view.block_id(0)))
+    assert was > 600.0 && scrolled(d) == was && caret.y < 330.0 && caret.y + caret.h > 290.0
+}
 test "Shift with an arrow goes to the same place wherever the page is scrolled" {
     let ends: Vec<u64> = []
     for dy in [0.0f32, -1000000.0] {
