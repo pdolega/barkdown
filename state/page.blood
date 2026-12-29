@@ -74,9 +74,8 @@ pub struct Page {
     /// An editor over several blocks draws their source, and only near the visible
     /// part. Of those it drew, `heights` has the source; here is what it had before.
     sources: Map<u64, (f32, bool)> = Map.new<u64, (f32, bool)>()
-    /// The version of the text that was looked through for a lone `\r`, and whether
-    /// it has one.
-    lone_cr: Option<(u64, bool)> = .None
+    /// Whether blocks of this editor share a line, in this version of the text.
+    has_shared_line: Option<(u64, Edited, bool)> = .None
     /// The editor and how tall it was drawn.
     edited: Option<(Edited, f32)> = .None
     pin: Option<Pin> = .None
@@ -365,13 +364,10 @@ priv fn Page.choose(mut p: Page, doc: barkdown.document.Document, at: Visible, e
     let to = p.reach(block, upper + view_h + beyond - y, true, editor)
     let ranges: Vec<(u64, u64)> = []
     if editor is .Some(e) && !e.is_one() && e.last < n {
-        if !(p.lone_cr is .Some((version, _)) && version == doc.version) { p.lone_cr = .Some((doc.version, barkdown.source.has_lone_cr(doc.text))) }
-        // It ends a block, but no line. Any number of blocks may share one, so
-        // what is near cannot be told by their number: all of them are drawn.
-        if p.lone_cr is .Some((_, true)) {
-            from = std.num.min(from, e.from)
-            to = std.num.max(to, e.last + 1)
-        }
+        if !(p.has_shared_line is .Some((version, was, _)) && version == doc.version && was == e) { p.has_shared_line = .Some((doc.version, e, doc.has_shared_line())) }
+        // Any number of blocks may be on one line then, so what is near cannot be
+        // told by their number: all of the editor is drawn.
+        if p.has_shared_line is .Some((_, _, true)) { ranges.push((e.from, e.last + 1)) }
         // Blocks that share a line are drawn together.
         if e.has(from) { from = doc.sharing_line(from).0 }
         if to > from && e.has(to - 1) { to = doc.sharing_line(to - 1).1 + 1 }

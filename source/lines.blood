@@ -74,16 +74,6 @@ pub fn is_all_crlf(text: str) -> bool {
 /// every line has them. A file that mixes both styles is left as it is.
 pub fn unix_lines_if_all(raw: str) -> str { if is_all_crlf(raw) { unix_lines(raw) } else { raw.clone() } }
 
-/// Whether some `\r` in `text` has no `\n` after it.
-pub fn has_lone_cr(text: str) -> bool {
-    let at: u64 = 0
-    while std.bytes.find_byte_opt(text[at..], '\r') is .Some(i) {
-        at += i + 1
-        if at == text.len() || text.byte(at) != '\n' { return true }
-    }
-    false
-}
-
 pub fn is_blank(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' }
 
 /// Letters, digits, `_` and any non-ASCII byte: what a double-click takes.

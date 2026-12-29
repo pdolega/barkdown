@@ -218,6 +218,23 @@ test "a click in a selection over lines with many blocks stays in place" {
     let caret = rect(d, barkdown.view.caret_id(barkdown.view.block_id(0)))
     assert was > 600.0 && scrolled(d) == was && caret.y < 330.0 && caret.y + caret.h > 290.0
 }
+fn count_drawn(d: Desk) -> u64 {
+    let n: u64 = 0
+    for (a, b) in d.app.file().page.drawn { n += b - a }
+    n
+}
+test "carriage returns that share no line leave most of a selection undrawn" {
+    // Both line ends in one file, one typed into, and one far from the selection.
+    for text in ["one\n\n${"two\r\n\r\n".repeat(500)}", "one\r!\n\r\n${lines(500)}", "${lines(500)}a\r\rb"] {
+        let d = open(text)
+        click_block(mut d, 0)
+        if text.ends_with("b") { hit(mut d, .Down, SHIFT) } else { select_everything(mut d) }
+        wheel(mut d, -1000000.0)
+        assert count_drawn(d) < 100
+        wheel(mut d, 1000000.0)
+        assert count_drawn(d) < 100
+    }
+}
 test "Shift with an arrow goes to the same place wherever the page is scrolled" {
     let ends: Vec<u64> = []
     for dy in [0.0f32, -1000000.0] {
