@@ -21,10 +21,10 @@ pub fn Build.from_text(text: str) -> Build {
     Build { released: parts[0] == "yes", version: parts[1].clone(), number: parts[2].clone(), commit: parts[3].clone(), date: parts[4].clone() }
 }
 
-/// What there is to tell about it, line by line.
-pub fn Build.lines(b: Build) -> Vec<str> {
-    if b.released { return ["Version ${known(b.version)}", "Build ${known(b.number)}", "Date ${known(b.date)}"] }
-    ["Source build", "Commit ${known(b.commit)}", "Date ${known(b.date)}"]
+/// What there is to tell about it, line by line: what it is, and the value.
+pub fn Build.lines(b: Build) -> Vec<(str, str)> {
+    if b.released { return [("Version ", known(b.version)), ("Build ", known(b.number)), ("Date ", known(b.date))] }
+    [("Source build", ""), ("Commit ", known(b.commit)), ("Date ", known(b.date))]
 }
 
 priv fn known(text: str) -> str { if text.is_empty() { "not recorded" } else { text.clone() } }

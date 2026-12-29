@@ -12,10 +12,10 @@ date=$(date +%Y-%m-%d)
 
 # A copy without its history, like a downloaded one, knows no commit.
 commit= number= changes= released=no
-if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(pwd -P)" ]; then
+if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(pwd -P)" ] && git rev-parse -q --verify HEAD >/dev/null; then
     commit=$(git rev-parse --short=12 HEAD)
     number=$(git rev-list --count HEAD)
-    changes=$(git status --porcelain)
+    changes=$(git status --porcelain --untracked-files=normal)
 fi
 if [ $may_release = yes ]; then
     if [ -z "$commit" ]; then why="there is no Git history"

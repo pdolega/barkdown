@@ -64,7 +64,7 @@ priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
         let cells = cells_in(v.vp().w - FOOTER_FIXED, font, mut v)
         let both = message.str_width() + words.len() <= cells
         if !message.is_empty() && cells >= MIN_CELLS { v.text("status", ui.tokens.fit(message, cells, .Middle), meta) }
-        if message.is_empty() || both || cells < MIN_CELLS { v.text("words", words, meta) }
+        if words.len() <= cells && (message.is_empty() || both) { v.text("words", words, meta) }
     }
 }
 

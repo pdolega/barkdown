@@ -2,8 +2,8 @@
 namespace barkdown.app
 
 pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
-    // Writing goes on where it is seen.
-    if msg is .Edit(_) && app.about { app.show_about(false) }
+    // Writing and finding go on where they are seen.
+    if msg is .Edit(_) | .Find(_) && app.about { app.show_about(false) }
     match move msg {
         .Do(command) => run_command(mut app, command, mut cmds)
         .Queue(work) => {

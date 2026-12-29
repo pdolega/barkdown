@@ -32,6 +32,22 @@ priv fn view_height(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App, win
 pub fn note_shown(w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
     app.files[app.active].page.unsettled = .None
     if w.rect_of(barkdown.view.scroll_id()) is .Some(area) { app.bars = std.num.max(w.vp().h - area.h, 0.0) }
+    note_field(w, mut app)
+}
+
+/// A click into a field of the find box only moves the keyboard there. A box over
+/// the page has to know, to give it back.
+priv fn note_field(w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+    let f = app.active
+    // On its way elsewhere.
+    if app.files[f].scroll.focus_turns > 0 { return }
+    let .Some(find) = std.mem.replace(mut app.files[f].find, .None) else { return }
+    let at = w.focused()
+    if at == barkdown.view.find_id() || find.replacing && at == barkdown.view.replace_id() {
+        app.files[f].in_find = true
+        find.in_with = at == barkdown.view.replace_id()
+    }
+    app.files[f].find = .Some(move find)
 }
 
 /// The visible part of the page, in a window `size` big.

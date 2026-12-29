@@ -70,11 +70,16 @@ test "while reading, keys do not move the page behind the panel" {
 }
 test "one box at a time: searching, finding, another file and quitting put the panel away" {
     provide { std.sys.MemFs } {
-        for way in ["search", "find", "file", "quit", "write"] {
+        for way in ["search", "find", "next", "file", "quit", "write"] {
             let d = with_texts([("a.md", "one"), ("b.md", "two")])?
             click_block(mut d, 0)
+            if way == "next" {
+                hit(mut d, .Char { ch: 'f' }, CMD)
+                say(mut d, "one")
+            }
             click(mut d, about_button())
             assert about(d) != "closed"
+            if way == "next" { hit(mut d, .Char { ch: 'g' }, CMD) }
             if way == "search" { hit(mut d, .Char { ch: 'p' }, CMD) }
             if way == "find" { hit(mut d, .Char { ch: 'f' }, CMD) }
             if way == "file" { next(mut d) }
@@ -113,10 +118,81 @@ test "the picture is read when the panel first opens, and a missing one is not t
         app.show_about(true)
         run_turns(mut r, mut app)
         assert app.icon == .Some(ui.ImageId.none())
-        app.icon = .None
         png("assets/icon.png", 128, 128)?
         run_turns(mut r, mut app)
-        assert app.icon is .Some(_)
+        assert app.icon == .Some(ui.ImageId.none())
+        app.icon = .None
+        run_turns(mut r, mut app)
+        let .Some(id) = app.icon else { assert false; return }
+        assert !id.is_none()
         assert focused_in(mut r) == barkdown.view.about_id()
+    }
+}
+test "the picture is drawn, but not where the page is too low for it" {
+    for (h, pictures) in [(600.0f32, 1u64), (300.0, 0)] {
+        let d = open_in(showing("one"), 800.0, h)
+        barkdown.app.note_shown(d.w, mut d.app)
+        d.app.icon = .Some(ui.ImageId { raw: 7 })
+        click(mut d, about_button())
+        assert d.w.slab.v.decl.images.len() == pictures
+        let (page, close) = (rect(d, barkdown.view.scroll_id()), rect(d, barkdown.view.about_id().child("close")))
+        assert close.y + close.h <= page.y + page.h
+    }
+}
+test "beside a sidebar in a small window the commit and the date still show" {
+    let app = showing("one")
+    app.config.sidebar = .Some(true)
+    let d = open_in(move app, 300.0, 500.0)
+    d.app.build = barkdown.state.Build.from_text("no|0.2.0|57|0123456789ab|2026-12-29")
+    barkdown.app.on(mut d.app, .Do(.About), mut ui.Cmds.new<barkdown.view.Msg>())
+    settle(mut d)
+    assert about(d) == "Source build | 0123456789ab | 2026-12-29"
+}
+test "the footer stays one line, and the word count waits for a long message" {
+    let words = ui.key("root").child("footer").child("words")
+    let tall = open_in(showing("one"), 1200.0, 600.0)
+    for w in [480.0f32, 500.0, 560.0, 800.0] {
+        let d = open_in(showing("one"), w, 600.0)
+        assert rect(d, ui.key("root").child("footer")).h == rect(tall, ui.key("root").child("footer")).h
+    }
+    let d = open("one")
+    assert is_drawn(d, words)
+    d.app.status = "a message that takes all there is"
+    redraw(mut d)
+    assert !is_drawn(d, words) && footer(d).ends_with("there is")
+}
+test "Find goes on in sight after the panel, and a clicked field gets the keyboard back" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("needle\n\n${lines(80)}needle")
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        // Cmd+R, then what to look for.
+        post(mut r, mut app, ui.engine.EV_KEY, 114, 0, 1)
+        run_turns(mut r, mut app)
+        barkdown.app.on(mut app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<barkdown.view.Msg>())
+        run_turns(mut r, mut app)
+        app.show_about(true)
+        run_turns(mut r, mut app)
+        // Cmd+G.
+        post(mut r, mut app, ui.engine.EV_KEY, 103, 0, 1)
+        run_turns(mut r, mut app)
+        assert !app.about && seen_at(mut r, barkdown.view.scroll_id()).1 > 1000.0
+        // The caret goes to the text, then a click into either field.
+        for field in [barkdown.view.find_id(), barkdown.view.replace_id()] {
+            app.files[0].in_find = false
+            app.files[0].scroll.focus_turns = 0
+            let (at, _) = seen_at(mut r, field)
+            post(mut r, mut app, ui.engine.EV_DOWN, (at.x + 20.0).to_i32() * 16, (at.y + 10.0).to_i32() * 16)
+            post(mut r, mut app, ui.engine.EV_UP, (at.x + 20.0).to_i32() * 16, (at.y + 10.0).to_i32() * 16)
+            run_turns(mut r, mut app)
+            assert focused_in(mut r) == field
+            app.show_about(true)
+            run_turns(mut r, mut app)
+            assert focused_in(mut r) == barkdown.view.about_id()
+            app.show_about(false)
+            run_turns(mut r, mut app)
+            assert focused_in(mut r) == field
+        }
     }
 }

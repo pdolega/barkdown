@@ -4,7 +4,8 @@
 set -eu
 cd "$(dirname "$0")"
 version=$(sed -n 's/^ *version: "\(.*\)".*/\1/p' package.blood)
-number=$(git rev-list --count HEAD 2>/dev/null || echo 0)
+number=0
+if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(pwd -P)" ]; then number=$(git rev-list --count HEAD 2>/dev/null || echo 0); fi
 
 # Put together aside, so that a failed build leaves the old app alone.
 new=$(mktemp -d)
