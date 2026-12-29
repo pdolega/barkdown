@@ -286,6 +286,28 @@ test "a drag over a shared line goes on downwards when all of it was selected be
     let (anchor, to) = d.app.file().doc.selection() ?? (0, 0)
     assert scrolled(d) == 836.0 && anchor == from && to > from
 }
+test "a drag into the next block keeps the text that was pressed in place" {
+    let d = open("${lines(20)}${"word ".repeat(40)}\n\n# Next\n\n${lines(30)}")
+    wheel(mut d, 1120.0)
+    click_block(mut d, 20)
+    send(mut d, ui.Input.Down { x: 172.0, y: 158.0 })
+    let (from, _) = d.app.file().doc.selection() ?? (0, 0)
+    for y in [178.0f32, 180.0] {
+        send(mut d, ui.Input.Move { x: 172.0, y })
+        let (anchor, to) = d.app.file().doc.selection() ?? (0, 0)
+        assert scrolled(d) == 1120.0 && anchor == from && to > from
+    }
+}
+test "a selection that no longer takes in the shared line does not jump" {
+    let link = "[x](https://a.com/${"z".repeat(242)})\n\n"
+    let d = open("${link.repeat(3)}word\r# B")
+    click_block(mut d, 0)
+    select_everything(mut d)
+    for _ in 0..3 { hit(mut d, .Left, SHIFT) }
+    let was = scrolled(d)
+    hit(mut d, .Left, SHIFT)
+    assert was > 0.0 && scrolled(d) == was
+}
 test "reading mode shows a picture that shared its line in a selection" {
     let d = open_in(in_folder("![pic](p.png)\r# Next\n\n${lines(30)}"), 800.0, 600.0)
     d.app.files[0].pictures.push(picture(1200))
@@ -297,22 +319,22 @@ test "reading mode shows a picture that shared its line in a selection" {
     hit(mut d, .Char { ch: 'e' }, CMD)
     assert d.app.is_reading() && scrolled(d) == 54.0
 }
-test "replacing far above moves nothing in sight, also where lines are shared" {
-    let d = open("Foo\r# Next\n\n${lines(50)}".repeat(2))
+test "replacing one match from the box keeps the next where it is" {
+    let d = open("${"Foo\r# Next\n\n${lines(50)}".repeat(2)}")
     click_block(mut d, 0)
     d.app.files[0].doc.select(0, 10)
     settle(mut d)
+    hit(mut d, .Char { ch: 'r' }, CMD)
+    say(mut d, "word ".repeat(65))
+    wheel(mut d, -1000000.0)
     wheel(mut d, 2700.0)
-    // A block in the middle of the window, counted from the end.
-    let n = d.app.file().doc.blocks.len()
-    let seen = [i for i in drawn_blocks(d) if rect(d, barkdown.view.block_id(i)).y > 250.0]
-    let k = n - seen[0]
-    let was = rect(d, barkdown.view.block_id(n - k)).y
-    let _ = d.app.files[0].doc.replace([(0, 10)], "word ".repeat(65))
-    settle(mut d)
-    let now = d.app.file().doc.blocks.len() - k
+    // The next match, counted from the end, as there may be more blocks then.
+    let k = d.app.file().doc.blocks.len() - 52
+    let was = rect(d, barkdown.view.block_id(k)).y
+    hit(mut d, .Enter, PLAIN)
+    let now = d.app.file().doc.blocks.len() - 52
     let is = rect(d, barkdown.view.block_id(now)).y
-    assert scrolled(d) > 2700.0 && std.num.max(was, is) - std.num.min(was, is) < 1.0
+    assert was > 0.0 && d.app.file().doc.text.starts_with("word word") && std.num.max(was, is) - std.num.min(was, is) < 1.0
 }
 test "blocks share a line only after a lone carriage return" {
     for (text, want) in [("# T\n[r]: /x\n\nb", false), ("a\r\n\r\n  b\n- c", false), ("\u{feff}# T\n\nb", false), ("a\nb\r\rc\n\nd", false), ("a\r\rb", true), ("a\r\r  b", true), ("# T\r[r]: /x\n\nb", true)] {

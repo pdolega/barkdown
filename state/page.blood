@@ -114,7 +114,10 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
     let was: Option<Edited> = if page.edited is .Some((e, _)) { .Some(e) } else { .None }
     let is_sent = page.to_caret is .Some((offset, block)) && offset == at.offset && caret == .Some(block)
     if !is_sent { page.to_caret = .None }
-    let shown: Option<u64> = if is_sent || editor is .Some(_) && editor != was { caret } else { .None }
+    // A selection holds the block it starts in, not the one it goes on to, so the
+    // text that was pressed stays under the pointer.
+    let held_by = if f.reading || is_sent { caret } else { f.doc.focus() }
+    let shown: Option<u64> = if is_sent || editor is .Some(_) && editor != was { held_by } else { .None }
     let resized = page.setting != .Some(setting)
     if is_new || resized || page.version != f.doc.version {
         let (head, tail) = page.unchanged(f.doc)
@@ -122,7 +125,11 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
         page.put_back(.None)
         page.fit(f.doc, setting, if resized { .None } else { .Some((head, tail)) })
     } else if page.unsettled != .Some(at.offset) {
-        page.pin = .Some(page.pin_visible(at, editor, shown, false))
+        let pin = page.pin_visible(at, editor, shown, false)
+        // What is held may get far shorter as source, and what was below its end
+        // is in the selection, too.
+        if f.dragging && editor is .Some(e) && !e.is_step() { pin.within = false }
+        page.pin = .Some(pin)
     }
     if page.to_end == .Some(at.offset) {
         page.pin = .Some(Pin { block: f.doc.blocks.len(), above: at.beyond.to_f64() })
@@ -148,7 +155,9 @@ priv fn Page.with_whole(mut p: Page, doc: barkdown.document.Document, editor: Op
         return editor
     }
     if p.whole is .Some((version, was)) && version == doc.version && was.from == e.from && was.last == e.last { return .Some(was) }
-    let now = Edited { is_whole: doc.has_shared_line(), ..e }
+    // One that got shorter stays whole: the source of its blocks was not measured.
+    let was_whole = p.whole is .Some((version, was)) && version == doc.version && was.is_whole && e.from >= was.from && e.last <= was.last
+    let now = Edited { is_whole: was_whole || doc.has_shared_line(), ..e }
     p.whole = .Some((doc.version, now))
     .Some(now)
 }
