@@ -757,15 +757,30 @@ test "in the window loop the page stays exactly as it is while the scrollbar sho
             for _ in 0..4 { one_turn(mut r, mut app, mut t) }
             assert drawn_times(mut r) != drawings
             let (now, gone) = all_seen(mut r)
-            assert gone == 0.0 && now == page
+            assert gone == 0.0 && now == page && !is_animated(mut r)
             // The pointer brings it back, in the next frame.
             post(mut r, mut app, ui.engine.EV_MOVE, 813 * 16, 500 * 16)
             barkdown.app.finish_turn(mut r, mut app, mut t)
             one_turn(mut r, mut app, mut t)
             let (now, back) = all_seen(mut r)
             assert app.scrollbar.showing is .Shown && back == 1.0 && now == page
+            // The next draw ends the animation, which would slow down every wheel
+            // step, and that does not show.
+            r.invalidate(ui.app.MAIN)
+            for _ in 0..4 { one_turn(mut r, mut app, mut t) }
+            let (now, back) = all_seen(mut r)
+            assert !is_animated(mut r) && back == 1.0 && now == page
         }
     }
+}
+fn is_animated(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> bool {
+    let out = false
+    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
+    if move r.take_slot(slot) is .Some(lease) {
+        defer r.restore_slot(slot, move lease)
+        out = lease.session.scene.motion.has_track(thumb_id(), .Alpha)
+    }
+    out
 }
 /// How often the window's content was declared anew.
 fn drawn_times(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> u64 {

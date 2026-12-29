@@ -70,8 +70,14 @@ pub fn place_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
 /// know. Comes after everything that may have scrolled the page.
 pub fn show_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, now: u64) {
     let seen = (app.file().id, w.scroll_of(barkdown.view.scroll_id()))
-    if !app.scrollbar.look_again(now, seen, w.hovered() == barkdown.view.scrollbar_id()) || app.scrollbar.thumb <= 0.0 { return }
     let id = barkdown.view.thumb_id()
+    if !app.scrollbar.look_again(now, seen, w.hovered() == barkdown.view.scrollbar_id()) || app.scrollbar.thumb <= 0.0 {
+        // Once it is drawn the way the animation left it, that has no more to say,
+        // and while there is any, every wheel step costs more.
+        let left: Option<f32> = match app.scrollbar.showing { .Shown => .Some(1.0), .Hidden => .Some(0.0), .Fading { .. } => .None }
+        if w.motion.has_track(id, .Alpha) && w.slab.shown.find(id) is .Some(row) && left == .Some(w.slab.shown.style[row].opacity) { w.motion.drop(id, .Alpha) }
+        return
+    }
     // The scene's clock stands still while nothing happens.
     let at = std.num.max(w.now_ns, now)
     let from = w.motion.opacity(id, 1.0, at)
