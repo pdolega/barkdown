@@ -242,8 +242,22 @@ test "a short selection over a shared line does not draw what is far from it" {
     wheel(mut d, 1000000.0)
     assert d.app.file().doc.has_shared_line() && scrolled(d) > 1000.0 && count_drawn(d) < 100
 }
+test "a selection scrolls the same with a byte order mark as without" {
+    let ends: Vec<f32> = []
+    for mark in ["", "\u{feff}"] {
+        let d = open_in(showing("${mark}~~~\n${"word\n".repeat(14)}~~~\n\n${lines(11)}"), 800.0, 250.0)
+        wheel(mut d, 1000000.0)
+        wheel(mut d, -220.0)
+        let blocks = d.app.file().doc.blocks.len()
+        click_block(mut d, blocks - 1)
+        select_everything(mut d)
+        wheel(mut d, -790.0)
+        ends.push(scrolled(d))
+    }
+    assert ends[0] > 0.0 && ends[0] == ends[1]
+}
 test "blocks share a line only after a lone carriage return" {
-    for (text, want) in [("# T\n[r]: /x\n\nb", false), ("a\r\n\r\n  b\n- c", false), ("\u{feff}# T\n\nb", false), ("a\r\rb", true), ("a\r\r  b", true), ("# T\r[r]: /x\n\nb", true)] {
+    for (text, want) in [("# T\n[r]: /x\n\nb", false), ("a\r\n\r\n  b\n- c", false), ("\u{feff}# T\n\nb", false), ("a\nb\r\rc\n\nd", false), ("a\r\rb", true), ("a\r\r  b", true), ("# T\r[r]: /x\n\nb", true)] {
         let d = barkdown.document.Document.new(text)
         d.select_all()
         assert d.blocks.len() > 1 && d.has_shared_line() == want
