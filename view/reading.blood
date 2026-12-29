@@ -87,7 +87,7 @@ priv fn selected_text(app: barkdown.state.App) -> str {
         let .Some((lo, hi)) = selected_in(doc, ix) else { continue }
         aside.begin()
         let ink = Pen { app, block: ix }
-        aside.col("aside", ui.Box { w: .Fill }) { mut v => { let _ = ink.render(doc.blocks[ix].node, Spot { width: ENDLESS }, mut v) } }
+        aside.col("aside", ui.Box { w: .Fill }) { mut v => { let _ = ink.render(doc.node(ix), Spot { width: ENDLESS }, mut v) } }
         let text = barkdown.layout.drawn_text(ink.rows, lo, hi)
         if !text.is_empty() { parts.push(text) }
     }

@@ -41,6 +41,8 @@ extern service Mac {
     /// Writes `n` into `out` as `locale` does, without one as the user has it
     /// set in macOS. Gives the length; 0 when it does not fit.
     fn format_count(n: u64, locale: [u8], mut out: [u8]) -> u64 = "barkdown_format_count"
+    /// 1 to always show scrollbars, 2 for less motion, 4 for more contrast.
+    fn scrollbar_wish() -> u32 = "barkdown_scrollbar_wish"
 }
 
 pub fn main() -> u8 {

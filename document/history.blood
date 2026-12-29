@@ -36,9 +36,19 @@ priv struct Step {
     mark: Mark
 }
 
+/// A patch to make again. When its turn comes, the text that goes is in the document,
+/// so only its length is kept.
+priv struct Ahead { at: u64, gone: u64, new: str }
+
+/// A step that was taken back.
+priv struct Undone {
+    changes: Vec<Vec<Ahead>> = []
+    mark: Mark
+}
+
 priv struct History {
     undo: Vec<Step> = []
-    redo: Vec<Step> = []
+    redo: Vec<Undone> = []
     streak: Streak = .None
     /// The step being made, from `begin` to `record`.
     open: Option<Step> = .None
@@ -74,12 +84,24 @@ priv fn record(mut d: Document, streak: Streak) {
 /// Takes one step back, or forward again, with the caret where it was.
 priv fn step_history(mut d: Document, back: bool) -> Outcome {
     let now = mark(d)
-    let step = try { if back { d.history.undo.pop()? } else { d.history.redo.pop()? } } catch { NotFound { .. } => return .None }
-    let target = step.mark
-    let n = step.changes.len()
-    for i in 0..n { if back { apply(mut d, inverse(step.changes[n - 1 - i])) } else { apply(mut d, step.changes[i]) } }
-    step.mark = now
-    if back { d.history.redo.push(move step) } else { d.history.undo.push(move step) }
+    let target = now
+    if back {
+        let step = try { d.history.undo.pop()? } catch { NotFound { .. } => return .None }
+        target = step.mark
+        let n = step.changes.len()
+        for i in 0..n { apply(mut d, inverse(step.changes[n - 1 - i])) }
+        d.history.redo.push(Undone { changes: [ahead(change) for change in step.changes], mark: now })
+    } else {
+        let undone = try { d.history.redo.pop()? } catch { NotFound { .. } => return .None }
+        target = undone.mark
+        let step = Step { mark: now }
+        for change in undone.changes {
+            let again = [Patch { at: p.at, old: d.text[p.at..p.at + p.gone].clone(), new: p.new.clone() } for p in change]
+            apply(mut d, again)
+            step.changes.push(move again)
+        }
+        d.history.undo.push(move step)
+    }
     d.history.streak = .None
     d.file.crlf = target.crlf
     d.file.epoch = target.epoch
@@ -93,6 +115,7 @@ priv fn step_history(mut d: Document, back: bool) -> Outcome {
 /// Makes `change` and notes it for undo.
 priv fn change(mut d: Document, move change: Vec<Patch>) {
     if change.is_empty() { return }
+    change = in_parts(move change)
     apply(mut d, change)
     if std.mem.replace(mut d.history.open, .None) is .Some(step) {
         add_change(mut step.changes, move change)
@@ -103,11 +126,38 @@ priv fn change(mut d: Document, move change: Vec<Patch>) {
     // leading to the same texts as before.
     let (undo, redo) = (d.history.undo.len(), d.history.redo.len())
     if redo > 0 {
-        let all: Vec<Vec<Patch>> = [inverse(change)]
+        let all: Vec<Vec<Ahead>> = [ahead(inverse(change))]
         all.append_move(std.mem.take(mut d.history.redo[redo - 1].changes))
         d.history.redo[redo - 1].changes = move all
     }
     if undo > 0 { add_change(mut d.history.undo[undo - 1].changes, move change) }
+}
+
+/// A long string takes the room of the next power of two, up to twice its length, and
+/// steps are kept for long. In parts of this size little of that is left empty.
+priv const PART: u64 = 1_000_000
+
+/// The same change without a patch that holds more than `PART` in one string.
+priv fn in_parts(move change: Vec<Patch>) -> Vec<Patch> {
+    if !change.any({ p => p.old.len() > PART || p.new.len() > PART }) { return change }
+    let out: Vec<Patch> = []
+    for p in move change {
+        let (old, new) = (0u64, 0u64)
+        // What comes goes with the last part of what goes, where typing carries on.
+        while p.old.len() - old > PART {
+            let to = p.old.floor_char_boundary(old + PART)
+            out.push(Patch { at: p.at + old, old: p.old[old..to].clone(), new: "" })
+            old = to
+        }
+        while p.new.len() - new > PART {
+            let to = p.new.floor_char_boundary(new + PART)
+            out.push(Patch { at: p.at + old, old: p.old[old..].clone(), new: p.new[new..to].clone() })
+            old = p.old.len()
+            new = to
+        }
+        out.push(Patch { at: p.at + old, old: p.old[old..].clone(), new: p.new[new..].clone() })
+    }
+    out
 }
 
 /// Puts `new` in place of `start..end`. Only what differs counts as changed.
@@ -422,6 +472,9 @@ priv fn line_starts(text: str) -> Vec<u64> {
     if out[out.len() - 1] != text.len() { out.push(text.len()) }
     out
 }
+
+/// `change` without the text that goes.
+priv fn ahead(change: Vec<Patch>) -> Vec<Ahead> { [Ahead { at: p.at, gone: p.old.len(), new: p.new.clone() } for p in change] }
 
 /// What takes `change` back.
 priv fn inverse(change: Vec<Patch>) -> Vec<Patch> {

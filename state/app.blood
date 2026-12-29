@@ -20,6 +20,7 @@ pub struct App {
     pub bars: f32 = 0.0
     /// A word count and how macOS writes it; the loop keeps it up to date.
     pub counted: Option<(u64, str)> = .None
+    pub scrollbar: Scrollbar = Scrollbar {}
     /// The last thing worth telling, in the footer.
     pub status: str = ""
     /// The link under the pointer, named in the footer.
