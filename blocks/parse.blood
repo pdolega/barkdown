@@ -20,6 +20,16 @@ priv fn parse_from(src: str, head: u64, lead: str) -> Vec<Block> {
         let from = if src[head..].starts_with(BYTE_ORDER_MARK) { head + BYTE_ORDER_MARK.len() } else { head }
         read(mut out, src, head, "${lead}${src[from..]}", from, lead.len())
     }
+    without_room(move out)
+}
+
+/// The same blocks without the room they were given to grow into, often as much as
+/// they take.
+priv fn without_room(move blocks: Vec<Block>) -> Vec<Block> {
+    if blocks.cap() - blocks.len() <= blocks.len() / 8 { return blocks }
+    let out = Vec.with_capacity<Block>(blocks.len())
+    // One by one: `append_move` hands over the whole buffer.
+    for b in move blocks { out.push(move b) }
     out
 }
 

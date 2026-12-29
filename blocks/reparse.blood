@@ -814,7 +814,9 @@ priv fn put_in(mut blocks: Vec<Block>, move pieces: Vec<Piece>) {
             }
         }
     } else {
-        let all = Vec.with_capacity<Block>(blocks.len() + pieces.len())
+        let fresh: u64 = 0
+        for p in pieces { fresh += p.fresh.len() }
+        let all = Vec.with_capacity<Block>(blocks.len() + fresh)
         let i: u64 = 0
         let k: u64 = 0
         for b in move std.mem.take(mut blocks) {

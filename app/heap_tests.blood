@@ -22,18 +22,10 @@ test "a file takes at most fifteen times its size, also after all of it was sele
         barkdown.app.open_all(mut d.app, ["/d/big.md"])
         settle(mut d)
         assert d.app.file().doc.text.len() > TEN_MB - 1000
-        // From end to end, by strides: page by page would take minutes.
-        for _ in 0..100 {
-            wheel(mut d, column_height(d) / 100.0)
-            assert Memory.live() < live + 15 * TEN_MB
-        }
-        wheel(mut d, column_height(d))
-        assert is_visible(d, block_count(d) - 1) && d.app.file().page.measured[block_count(d) / 2]
-        wheel(mut d, -2.0 * column_height(d))
-        assert scrolled(d) == 0.0
+        // A list that grew has room for up to twice as many.
+        assert d.app.file().doc.blocks.cap() <= block_count(d) * 9 / 8
         assert Memory.used() < used + 15 * TEN_MB
         let fresh = Memory.live() - live
-        assert fresh < 15 * TEN_MB
 
         let text = shown_text(d)
         click_block(mut d, 0)
@@ -48,9 +40,20 @@ test "a file takes at most fifteen times its size, also after all of it was sele
         d.app.files[0].doc.enter(0, 0)
         redraw(mut d)
         let after = Memory.live() - live
-        assert after < fresh + fresh / 5
-        // That is the replaced text, which redo needs, without much room around it.
-        assert after < fresh + TEN_MB * 5 / 4
+        assert after < fresh + fresh / 10
+
+        // Undo went to the end, where the caret was. From end to end by strides: page by
+        // page would take minutes.
+        wheel(mut d, -2.0 * column_height(d))
+        assert scrolled(d) == 0.0
+        for _ in 0..100 {
+            wheel(mut d, column_height(d) / 100.0)
+            assert Memory.live() < live + 15 * TEN_MB
+        }
+        wheel(mut d, column_height(d))
+        assert is_visible(d, block_count(d) - 1) && d.app.file().page.measured[block_count(d) / 2]
+        wheel(mut d, -2.0 * column_height(d))
+        assert scrolled(d) == 0.0 && Memory.live() < live + 15 * TEN_MB
         // All of it is there until here.
         assert d.app.files.len() > 0
     } }
