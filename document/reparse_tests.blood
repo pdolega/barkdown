@@ -407,3 +407,24 @@ test "a definition is found after any marks in its line" {
         }
     }
 }
+test "definitions that are long are not read for one place after the other" {
+    // Whether that means all of the text is known by what is kept.
+    for (count, n, is_whole) in [(350u64, 3u64, false), (350, 12, false), (900, 2, true), (900, 3, true)] {
+        let uses = std.text.join(["[doc${i}]" for i in 0..count], " ")
+        let filler = "x\n\n```\ncode\n```\n\n${lines(3)}"
+        let defs = std.text.join(["[doc${i}]: <https://example.org/guide/${i}>\n" for i in 0..count], "")
+        let text = "${filler}${"mark ${uses}\n\n${filler}".repeat(n)}${defs}\n${filler}"
+        let places: Vec<barkdown.blocks.Place> = []
+        let at = text.find_from("mark", 0) ?? text.len()
+        while at < text.len() {
+            let to = at + places.len()
+            places.push(barkdown.blocks.Place { from: at, old_to: at + 4, new_from: to, new_to: to + 5 })
+            at = text.find_from("mark", at + 4) ?? text.len()
+        }
+        let now = text.replace("mark", "entry")
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let kept = barkdown.blocks.update_places(mut blocks, text, now, places)
+        assert (kept.head == 0 && kept.tail == 0) == is_whole
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+    }
+}
