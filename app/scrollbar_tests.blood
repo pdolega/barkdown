@@ -539,3 +539,63 @@ test "in the window loop another window height ends the drag where the page is" 
         }
     }
 }
+test "in the window loop both ends stay in reach when the page changes with the thumb held at one" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for reading in [false, true] {
+            for change in 0..3u64 {
+                let app = opened("/a.md", lines(200))?
+                app.files[0].reading = reading
+                let r = windowed(mut app)
+                defer r.close()
+                run_turns(mut r, mut app)
+                point(mut r, mut app, ui.engine.EV_DOWN, 39.0)
+                // At the lower end, but for the find box, which makes room at the upper one.
+                if change != 2 { point(mut r, mut app, ui.engine.EV_MOVE, 620.0) }
+                match change {
+                    0 => {
+                        write("/a.md", lines(300))?
+                        assert barkdown.app.check_files(mut app)
+                        r.invalidate(ui.app.MAIN)
+                    }
+                    1 => post(mut r, mut app, ui.engine.EV_KEY, 61, 0, 1)
+                    _ => post(mut r, mut app, ui.engine.EV_KEY, 102, 0, 1)
+                }
+                run_turns(mut r, mut app)
+                assert app.scrollbar.held is .Some(_)
+                // Just off that end is close to the end of the page as it is now.
+                point(mut r, mut app, ui.engine.EV_MOVE, if change != 2 { 560.0 } else { 41.0 })
+                let (near, right) = thumb_seen(mut r)
+                assert (near.y - right).abs() < 1.0
+                point(mut r, mut app, ui.engine.EV_MOVE, 300.0)
+                point(mut r, mut app, ui.engine.EV_MOVE, 620.0)
+                let last = seen_at(mut r, barkdown.view.block_id(app.file().doc.blocks.len() - 1)).0
+                let (thumb, wanted) = thumb_seen(mut r)
+                assert last.h > 0.0 && (thumb.y - wanted).abs() < 1.0
+                point(mut r, mut app, ui.engine.EV_MOVE, 30.0)
+                assert seen_at(mut r, barkdown.view.scroll_id()).1 == 0.0
+                point(mut r, mut app, ui.engine.EV_UP, 30.0)
+            }
+        }
+    }
+}
+test "in the window loop a press right after a wheel step takes hold of the thumb where that put it" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(lines(200))
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        let x = ((seen_at(mut r, thumb_id()).0.x + 3.0) * 16.0).to_i32()
+        let _ = r.with_window(ui.app.MAIN) { mut sh =>
+            let _ = sh.post_event(ui.engine.EV_MOVE, 0, x, 53 * 16)
+            let _ = sh.post_event(ui.engine.EV_SCROLL, ui.engine.WHEEL_PRECISE, 0, -300 * 16)
+            let _ = sh.post_event(ui.engine.EV_DOWN, 0, x, 53 * 16)
+        }
+        run_turns(mut r, mut app)
+        let (top, offset) = (seen_at(mut r, thumb_id()).0.y, seen_at(mut r, barkdown.view.scroll_id()).1)
+        assert offset == 300.0
+        point(mut r, mut app, ui.engine.EV_MOVE, 54.0)
+        assert (seen_at(mut r, thumb_id()).0.y - top - 1.0).abs() < 0.1
+        let moved = seen_at(mut r, barkdown.view.scroll_id()).1 - offset
+        assert moved > 5.0 && moved < 60.0
+    }
+}

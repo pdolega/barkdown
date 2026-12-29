@@ -11,23 +11,22 @@ priv const THUMB_LEAST: f32 = 36.0
 pub struct Scrollbar {
     /// How tall the thumb is drawn; 0 while there is no scrollbar.
     pub thumb: f32 = 0.0
-    /// Where the page was when the thumb was last put in its place.
-    pub range: Range = Range {}
     pub held: Option<Held> = .None
 }
 
-/// Takes hold of the thumb with a press at `y`. Beside it, its middle comes to the
-/// pointer; just taking hold of it moves nothing.
-pub fn Scrollbar.take_hold(mut s: Scrollbar, file: u64, y: f32) {
-    let r = s.range
+/// Finds out what a new press took hold of. Beside the thumb, its middle comes to
+/// the pointer; just taking hold of it moves nothing.
+pub fn Scrollbar.take_hold(mut s: Scrollbar, r: Range) {
+    let .Some(held) = s.held else { return }
+    let .Some(y) = held.pressed else { return }
     let top = r.thumb_top(s.thumb)
     let is_on_thumb = y >= top && y <= top + s.thumb
     s.held = .Some(Held {
-        file, y
+        pressed: .None
         followed: if is_on_thumb { y } else { std.f32.INFINITY }
         grip: if is_on_thumb { y - top } else { s.thumb / 2.0 }
         anchor: if is_on_thumb { .Some(Anchor { top, offset: r.offset, most: r.most }) } else { .None }
-        offset: r.offset, height: r.height
+        offset: r.offset, height: r.height, ..held
     })
 }
 
@@ -50,7 +49,10 @@ pub fn Scrollbar.settle(mut s: Scrollbar, r: Range) {
     // Only for a real change: a new anchor each time would let the page drift.
     let slack = std.num.max(0.5, r.most * 0.0000005)
     let is_same = (r.most - anchor.most).abs() <= slack && (r.offset - r.offset_from(anchor, top, s.thumb)).abs() <= slack
-    s.held = .Some(Held { offset: r.offset, anchor: .Some(if is_same { anchor } else { Anchor { top, offset: r.offset, most: r.most } }), ..held })
+    // An end of the track stands for that end of the page and for no other place.
+    let is_off_end = top <= THUMB_INSET && r.offset > slack || top >= THUMB_INSET + r.travel(s.thumb) && r.offset < r.most - slack
+    let now: Option<Anchor> = if is_off_end { .None } else if is_same { .Some(anchor) } else { .Some(Anchor { top, offset: r.offset, most: r.most }) }
+    s.held = .Some(Held { offset: r.offset, anchor: now, ..held })
 }
 
 /// Something else scrolled the page, such as the wheel: until the next move the
@@ -65,15 +67,18 @@ pub struct Held {
     pub file: u64
     /// Where the pointer is now.
     pub y: f32
-    /// Where it was when the page was last put there.
-    pub followed: f32
+    /// Where a press was that `take_hold` has yet to look at: that needs the page as
+    /// it is after everything that came before the press.
+    pub pressed: Option<f32> = .None
+    /// Where the pointer was when the page was last put there.
+    pub followed: f32 = 0.0
     /// How far below the top of the thumb it holds it.
-    pub grip: f32
+    pub grip: f32 = 0.0
     /// Which place on the page the thumb stands for, while it is where it is held.
     pub anchor: Option<Anchor> = .None
     /// The offset and the height of the visible part, as last seen.
-    pub offset: f32
-    pub height: f32
+    pub offset: f32 = 0.0
+    pub height: f32 = 0.0
     /// The button is up: the page still has to go there.
     pub released: bool = false
 }
@@ -132,9 +137,9 @@ pub fn Range.within(r: Range, top: f32, thumb: f32) -> f32 { std.num.clamp(top, 
 pub fn Range.offset_from(r: Range, a: Anchor, top: f32, thumb: f32) -> f32 {
     let last = THUMB_INSET + r.travel(thumb)
     let offset = std.num.clamp(a.offset, 0.0, r.most)
-    if top == a.top { return offset }
     if top <= THUMB_INSET { return 0.0 }
     if top >= last { return r.most }
+    if top == a.top { return offset }
     if top > a.top { offset + (r.most - offset) * (top - a.top) / (last - a.top) } else { offset * (top - THUMB_INSET) / (a.top - THUMB_INSET) }
 }
 
