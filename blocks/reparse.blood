@@ -53,7 +53,8 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     let last = places[places.len() - 1]
     let is_long = last.old_to - place.from > little(new) || last.new_to - place.new_from > little(new)
     // Where much of the text may link to what changes, it is as well to read all.
-    if (is_long || places.len() > 1) && are_used_much(blocks, old, new, places) {
+    if is_long || places.len() > 1 { defs.uses = uses(blocks, old, new, places) }
+    if defs.uses > new.len() {
         blocks = parse_blocks(new)
         return Kept { head: 0, tail: 0 }
     }
@@ -105,9 +106,9 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     Kept { head: 0, tail: 0 }
 }
 
-/// Whether so much of the text may refer to the definitions in and next to `places`
-/// that `redefine` would not do.
-priv fn are_used_much(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> bool {
+/// How much text takes as long to parse as `redefine` would, for the definitions in
+/// and next to `places`. More than all of it if that would not do.
+priv fn uses(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> u64 {
     let names = Labels {}
     let read: u64 = 0
     for p in places {
@@ -119,14 +120,15 @@ priv fn are_used_much(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>
         }
         names.add(new[row_start(new, p.new_from)..row_end(new, p.new_to)], "]:")
     }
-    if names.hashes.is_empty() { return false }
-    let used: u64 = 0
+    if names.hashes.is_empty() { return 0 }
+    let (bytes, count) = (0u64, 0u64)
     for b in blocks {
         if !b.refers || !names.any_in(old[b.start..b.end], "]") { continue }
-        used += b.end - b.start
-        if is_most(used, old) { return true }
+        bytes += b.end - row_start(old, b.start) + 2 + APART.len()
+        count += 1
+        if is_most(bytes, old) || bytes + count * PER_USE > new.len() { return new.len() + 1 }
     }
-    false
+    bytes + count * PER_USE
 }
 
 /// Whether it is as well to read all of `text` as this much of it.
@@ -153,7 +155,7 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         let end = if last < blocks.len() { row_end(old, blocks[last].end) } else { old.len() }
         if end >= below { return .Below { to: end } }
         let part = new[new_start..end - old_to + new_to].clone()
-        if defs.is_much && part.len() > little(new) { return .Whole }
+        if defs.is_much && part.len() > little(new) || defs.uses > 0 && part.len() + defs.uses > new.len() { return .Whole }
         // Links are all that definitions elsewhere matter for.
         let lead = definitions(blocks, mut defs, old, part, start, end)
         defs.again += lead.len()
@@ -316,6 +318,9 @@ priv fn meeting(blocks: Vec<Block>, fresh: Vec<Block>, old: str, first: u64, las
 /// Ends any list, so that what follows is no part of it.
 priv const APART: str = "<!-- -->\n\n"
 
+/// Parsing a block on its own takes about as long as this many bytes more among others.
+priv const PER_USE: u64 = 500
+
 /// What may define links.
 priv struct Defs {
     /// The blocks with definitions.
@@ -329,6 +334,8 @@ priv struct Defs {
     again: u64 = 0
     /// Whether some of the next part was read already, and did not do.
     is_retry: bool = false
+    /// How much more there may be to parse where links refer to those that change.
+    uses: u64 = 0
     /// Whether they are too much for places to be read one by one.
     is_much: bool = false
 }

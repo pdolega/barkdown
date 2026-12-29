@@ -431,7 +431,8 @@ test "definitions that are long are not read for one place after the other" {
 }
 test "all of the text is parsed when much of it may link to what changes" {
     // Whether it is parsed is known by what is kept.
-    for (use, tail, gap, is_whole) in [("[a]", "> mark\n>\n> [a]: /1\n", 3000u64, true), ("[a]", "[a]: /1 \"mark\"\n", 3000, true), ("[a]", "> [a]: /1\n\nmark\n", 3000, true), ("[a]", "[a]: /1\n\nmark\n", 3000, false), ("[a]", "> mark\n", 3000, false), ("[a]", "[a]: /1 \"mark\"\n", 1, false), ("[b]", "[a]: /1 \"mark\"\n", 3000, false), ("[b]", "> mark\n>\n> [a]: /1\n", 3000, false), ("[mark]", "[mark]: /1\n", 3000, true), ("[entry]", "[mark]: /1\n", 3000, true)] {
+    let rows = "```\n${"x".repeat(400)}\n```\n\n"
+    for (use, tail, gap, is_whole) in [("[b] text.\n\n${rows}[a]", "[a]: /1 \"mark\"\n", 300u64, true), ("[b] text.\n\n${rows}[b]", "[a]: /1 \"mark\"\n\n[a]\n", 300, false), ("[a]", "> mark\n>\n> [a]: /1\n", 3000, true), ("[a]", "[a]: /1 \"mark\"\n", 3000, true), ("[a]", "> [a]: /1\n\nmark\n", 3000, true), ("[a]", "[a]: /1\n\nmark\n", 3000, false), ("[a]", "> mark\n", 3000, false), ("[b]", "[a]: /1 \"mark\"\n", 3000, false), ("[b]", "> mark\n>\n> [a]: /1\n", 3000, false), ("[mark]", "[mark]: /1\n", 3000, true), ("[entry]", "[mark]: /1\n", 3000, true)] {
         let filler = "x\n\n```\ncode\n```\n\n${"Some ${use} text.\n\n".repeat(gap)}"
         // What is in the filler stays: only the first mark and the last change.
         let head = "x\n\n```\ncode\n```\n\n"
