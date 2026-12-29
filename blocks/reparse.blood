@@ -52,19 +52,17 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     let next: u64 = 1
     let last = places[places.len() - 1]
     let is_long = last.old_to - place.from > little(new) || last.new_to - place.new_from > little(new)
-    // With other definitions than before, links anywhere may need all of the text.
-    let is_touched = (is_long || places.len() > 1) && any_defines(blocks, places)
-    // Many definitions would take long to read for one place after the other.
-    let is_much = !(is_long && is_touched) && places.len() > 1 && !defs.find(blocks, old, 2 * little(new))
-    if is_long && (is_touched || is_much) {
+    // Where much of the text may link to what changes, it is as well to read all.
+    if (is_long || places.len() > 1) && are_used_much(blocks, old, new, places) {
         blocks = parse_blocks(new)
         return Kept { head: 0, tail: 0 }
     }
-    if is_much {
+    if places.len() > 1 && !defs.find(blocks, old, 2 * little(new)) {
+        // Definitions would take long to read for one place after the other.
+        defs.is_much = true
         place = Place { from: place.from, new_from: place.new_from, ..last }
         next = places.len()
     }
-    defs.is_touched = is_touched
     let pieces: Vec<Piece> = []
     loop {
         // Places with one block between them would both read that, so they are one.
@@ -107,17 +105,32 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     Kept { head: 0, tail: 0 }
 }
 
-/// Whether an edit is in a block that may define links, or next to a list or quote
-/// that may.
-priv fn any_defines(blocks: Vec<Block>, places: Vec<Place>) -> bool {
+/// Whether so much of the text may refer to the definitions in and next to `places`
+/// that `redefine` would not do.
+priv fn are_used_much(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> bool {
+    let names = Labels {}
+    let read: u64 = 0
     for p in places {
         let (from, to) = (block_at(blocks, p.from), block_at(blocks, p.old_to))
-        for i in std.num.max(from, 1) - 1..std.num.min(to + 2, blocks.len()) {
-            if blocks[i].defines && (i >= from && i <= to || blocks[i].node is .Quote { .. } | .List { .. }) { return true }
+        for i in std.num.max(from, read + 1) - 1..std.num.min(to + 2, blocks.len()) {
+            if !blocks[i].defines || !(i >= from && i <= to || blocks[i].node is .Quote { .. } | .List { .. }) { continue }
+            names.add(old[blocks[i].start..blocks[i].end], "]:")
+            read = i + 1
         }
+        names.add(new[row_start(new, p.new_from)..row_end(new, p.new_to)], "]:")
+    }
+    if names.hashes.is_empty() { return false }
+    let used: u64 = 0
+    for b in blocks {
+        if !b.refers || !names.any_in(old[b.start..b.end], "]") { continue }
+        used += b.end - b.start
+        if is_most(used, old) { return true }
     }
     false
 }
+
+/// Whether it is as well to read all of `text` as this much of it.
+priv fn is_most(bytes: u64, text: str) -> bool { bytes > text.len() / 4 + 1000 }
 
 /// Parses `new` around `place`. That may begin at block `least`, and not go on to
 /// `below` in the old text, where the next place is.
@@ -140,14 +153,12 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         let end = if last < blocks.len() { row_end(old, blocks[last].end) } else { old.len() }
         if end >= below { return .Below { to: end } }
         let part = new[new_start..end - old_to + new_to].clone()
+        if defs.is_much && part.len() > little(new) { return .Whole }
         // Links are all that definitions elsewhere matter for.
         let lead = definitions(blocks, mut defs, old, part, start, end)
         defs.again += lead.len()
-        // Rather once for all the places left than that often. Or all of the text at
-        // once, where that may be needed in the end.
-        if (below <= old.len() || defs.is_touched) && defs.again + (if defs.is_retry { part.len() } else { 0 }) > little(new) {
-            return if defs.is_touched { Reread.Whole } else { Reread.Below { to: old.len() } }
-        }
+        // Rather once for all the places left than that often.
+        if below <= old.len() && defs.again + (if defs.is_retry { part.len() } else { 0 }) > little(new) { return .Below { to: old.len() } }
         if lead.len() > little(new) && part.len() + lead.len() > new.len() { return .Whole }
         let fresh = parse_from(part, if first == 0 { head } else { 0 }, lead)
         for b in mut fresh {
@@ -318,8 +329,8 @@ priv struct Defs {
     again: u64 = 0
     /// Whether some of the next part was read already, and did not do.
     is_retry: bool = false
-    /// Whether one of several places may change them.
-    is_touched: bool = false
+    /// Whether they are too much for places to be read one by one.
+    is_much: bool = false
 }
 
 /// The source that may define a link in `part`, to be read before it. `part` was at
@@ -621,7 +632,7 @@ priv fn redefine(mut blocks: Vec<Block>, text: str, names: Labels) -> bool {
         part.push("\n\n")
         part.push(APART)
         // Then it is as well to read all.
-        if part.len() > text.len() / 4 + 1000 { return false }
+        if is_most(part.len(), text) { return false }
     }
     if found.is_empty() { return true }
     let fresh = parse_from(part, 0, definitions(blocks, mut Defs { blocks: [i for i in 0..blocks.len() if blocks[i].defines] }, text, part, text.len(), text.len()))
