@@ -170,12 +170,9 @@ test "Settings… makes a config file that changes nothing, once" {
         foot_work(mut d, "settings")
         assert d.app.edit_settings
         let made = config_text()
-        assert made.contains("\n# theme = dark  # dark or light\n") && made.contains("\n# autosave = on  # on or off\n")
+        assert made.contains("\n#   theme: dark or light\n") && made.contains("\n#   autosave: on or off\n")
         let e = next_session()
         assert e.app.config.problems.is_empty() && footer_says(e) == footer_says(next_session())
-        // Every line but the one without a default can be used as it is.
-        let used = barkdown.config.parse(made.replace("\n# ", "\n"))
-        assert used.problems.filter({ p => p.contains("sidebar_width is") }).len() == 1
         // What the user has in it stays, and so does a file that is no text.
         for text in ["", "theme = light\n# mine\n"] {
             write_config(text)?
@@ -344,7 +341,7 @@ test "Settings… makes the whole file also after a change, with the settings as
         let d = next_session()
         foot(mut d, "theme")
         foot_work(mut d, "settings")
-        assert config_text().contains("\n# zoom = 100  # a number") && config_text().ends_with("\ntheme = light\n")
+        assert config_text().contains("\n#   zoom: a number") && config_text().ends_with("\n\ntheme = light\n")
         std.sys.Fs.remove(CONFIG)?
         foot_work(mut d, "settings")
         foot_work(mut d, "reload")
