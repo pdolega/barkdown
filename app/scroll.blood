@@ -221,7 +221,8 @@ priv fn is_caret_laid_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.Ap
 }
 
 /// Scrolls just enough to show the caret's line, and its whole block if that
-/// fits the window. False when the page should have moved and did not.
+/// fits the window. False when that is out of sight
+/// and the page did not move.
 priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect) -> bool {
     let id = caret_block(app)
     let .Some(target) = w.rect_of(id) else { return true }
@@ -238,12 +239,13 @@ priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     let dy = distance_into(view, target, MARGIN)
     let before = w.scroll_of(barkdown.view.scroll_id())
     scroll_by(mut w, mut app, view, dy)
-    let moved = dy == 0.0 || w.scroll_of(barkdown.view.scroll_id()) != before
+    // At its ends the page cannot give the whole margin; what is in sight is fine.
+    let is_stuck = w.scroll_of(barkdown.view.scroll_id()) == before && distance_into(view, target, 0.0) != 0.0 && !(dy < 0.0 && before <= 0.0)
     // Far away: be there at once instead of rushing past everything.
     if dy.abs() > view.h { scroll_to(mut w, barkdown.view.scroll_id(), w.scroll_of(barkdown.view.scroll_id())) }
     // What is around it may turn out taller or shorter once it is drawn.
     if app.file().doc.focus() is .Some(block) { app.files[app.active].page.to_caret = .Some((w.scroll_of(barkdown.view.scroll_id()), block)) }
-    moved
+    !is_stuck
 }
 
 /// Scrolls the sidebar to the file being shown.

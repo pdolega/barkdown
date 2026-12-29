@@ -221,8 +221,8 @@ fn tap(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.s
     run_turns(mut r, mut app)
 }
 /// Turns of one loop that goes on, as in the app: a new one draws again by itself.
-fn go_on(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
-    for _ in 0..8 {
+fn go_on(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn, turns: u64 = 8) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    for _ in 0..turns {
         barkdown.app.show_window(mut r, app)
         let _ = barkdown.app.pump(mut r, mut app, mut t)
         barkdown.app.finish_turn(mut r, mut app, mut t)
@@ -299,5 +299,26 @@ test "while reading, the first key after a click back into Find is the field's" 
         post(mut r, mut app, ui.engine.EV_KEY, 63275, 0)
         run_turns(mut r, mut app)
         assert seen_at(mut r, barkdown.view.scroll_id()).1 == 0.0
+    }
+}
+test "at the top of the page, a next match or Page Down right after typing in the box counts" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for key in [103i32, 63277] {
+            for delay in 1..7u64 {
+                let app = showing("needle first\n\n${lines(50)}needle last")
+                let r = windowed(mut app)
+                defer r.close()
+                let t = barkdown.app.Turn {}
+                go_on(mut r, mut app, mut t)
+                let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 1, 114, 0) } }
+                go_on(mut r, mut app, mut t)
+                barkdown.app.on(mut app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<barkdown.view.Msg>())
+                r.invalidate(ui.app.MAIN)
+                go_on(mut r, mut app, mut t, delay)
+                let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, if key == 103 { 1 } else { 0 }, key, 0) } }
+                go_on(mut r, mut app, mut t, 20)
+                assert seen_at(mut r, barkdown.view.scroll_id()).1 > 300.0
+            }
+        }
     }
 }
