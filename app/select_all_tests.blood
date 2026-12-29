@@ -460,3 +460,59 @@ test "copying many diagrams while reading does not draw them" {
         assert ms_since(start) < 40 && n > 60000
     }
 }
+test "reading mode stays where it is when blocks shared the first visible line in a selection" {
+    for text in ["a\r# Next\n\n", "\u{feff}# Head\n\n", "![pic](p.png)\r# Next\n\n", "word\n\n"] {
+        let d = open_in(in_folder("${text}${lines(390)}"), 800.0, 600.0)
+        d.app.files[0].pictures.push(picture(1200))
+        settle(mut d)
+        click_block(mut d, 0)
+        select_everything(mut d)
+        wheel(mut d, -1000000.0)
+        wheel(mut d, 64.0)
+        hit(mut d, .Char { ch: 'e' }, CMD)
+        assert d.app.is_reading() && (scrolled(d) - 64.0).abs() < 11.0
+    }
+}
+test "a long selection is painted at once when the window gets narrower or wider" {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("a\n\n${"word ".repeat(3100)}\n\n${lines(50)}")
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        app.files[0].doc.select_all()
+        r.invalidate(ui.app.MAIN)
+        run_turns(mut r, mut app)
+        post(mut r, mut app, ui.engine.EV_MOVE, 200 * 16, 300 * 16)
+        post(mut r, mut app, ui.engine.EV_SCROLL, 0, -3200 * 16)
+        run_turns(mut r, mut app)
+        let t = barkdown.app.Turn {}
+        for w in [380i32, 820] {
+            post(mut r, mut app, ui.engine.EV_RESIZE, w * 16, 640 * 16)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+            let page = seen_at(mut r, barkdown.view.scroll_id()).0
+            let around = barkdown.view.block_id(0)
+            let above = seen_at(mut r, barkdown.view.row_gap_id(around, false)).0
+            let below = seen_at(mut r, barkdown.view.row_gap_id(around, true)).0
+            assert above.h > 0.0 && above.y + above.h <= page.y && below.h > 0.0 && below.y >= page.y + page.h
+            run_turns(mut r, mut app)
+        }
+    }
+}
+test "selecting everything paints what is visible in the first draw, also below a tall picture" {
+    let d = open_in(in_folder("${lines(40)}![pic](p.png)\n\n${lines(60)}"), 800.0, 600.0)
+    d.app.files[0].pictures.push(picture(3000))
+    settle(mut d)
+    click_block(mut d, 1)
+    wheel(mut d, 2200.0)
+    wheel(mut d, 1700.0)
+    d.w.input_with(mut d.app, ui.Input.Key { key: .Char { ch: 'a' }, mods: CMD }, barkdown.view.draw, barkdown.app.on_cmd)
+    let before = scrolled(d)
+    draw_once(mut d)
+    // It was laid out before the page was scrolled to where that is now.
+    let moved = before - scrolled(d)
+    let page = page_rect(d)
+    let above = rect(d, barkdown.view.row_gap_id(editor_node(d), false))
+    let below = rect(d, barkdown.view.row_gap_id(editor_node(d), true))
+    assert above.h > 0.0 && above.y + above.h + moved <= page.y && below.h > 0.0 && below.y + moved >= page.y + page.h
+}

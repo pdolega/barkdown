@@ -355,7 +355,7 @@ priv fn Page.pin_visible(p: Page, at: Visible, editor: Option<Edited>, caret: Op
     }
     let (block, y) = place
     if block >= p.heights.len() { return Pin { block, above: offset - y } }
-    let share: Option<f64> = if resized && offset > y { .Some((offset - y) / std.num.max(p.step(block, was).1, 1.0)) } else { .None }
+    let share: Option<f64> = if resized && offset > y && p.step(block, was).1 > 0.0 { .Some((offset - y) / std.num.max(p.step(block, was).1, 1.0)) } else { .None }
     Pin { block, above: offset - y, share, within: true }
 }
 
@@ -421,12 +421,14 @@ priv fn Page.pinned_with(p: Page, at: Visible, editor: Option<(Edited, f64)>) ->
     let (block, y) = p.start_of(at.top, pin.block, editor)
     // It is somewhere in an editor over several blocks now.
     if block < pin.block && block < p.heights.len() { return at.offset }
-    let above = pin.above
-    if pin.within && block < p.heights.len() {
-        let h = if editor is .Some((e, tall)) && e.from == block { tall } else { p.heights[block].to_f64() }
-        above = if pin.share is .Some(share) { share * h } else { std.num.min(above, h) }
-    }
-    std.num.max((y + above).to_f32(), 0.0)
+    let h = if editor is .Some((e, tall)) && e.from == block { tall } else if block < p.heights.len() { p.heights[block].to_f64() } else { 0.0 }
+    std.num.max((y + if block < p.heights.len() { pin.above_in(h) } else { pin.above }).to_f32(), 0.0)
+}
+
+/// How far the edge is below the top of its block, which is `h` tall now.
+priv fn Pin.above_in(pin: Pin, h: f64) -> f64 {
+    if !pin.within { return pin.above }
+    if pin.share is .Some(share) { share * h } else { std.num.min(pin.above, h) }
 }
 
 // --- What is drawn ------------------------------------------------------------
@@ -504,9 +506,16 @@ priv fn Page.offset_with(p: Page, at: Visible, editor: Option<(Edited, f64)>) ->
 pub fn Page.part_in_reach(p: Page, e: Edited, height: f32, parts: Vec<Drawn>) -> (f32, f32) {
     if p.version == 0 { return (0.0, height) }
     let editor: Option<(Edited, f64)> = .Some((e, height.to_f64()))
-    let upper = if p.pin is .Some(pin) && pin.block > e.from && e.has(pin.block) {
-        parts.fold(pin.above) { sum, d => if d.ix < pin.block { sum + d.height.to_f64() } else { sum } }
-    } else { p.offset_with(p.seen, editor).to_f64() - p.start_of(p.seen.top, e.from, editor).1 }
+    let start = p.start_of(p.seen.top, e.from, editor).1
+    let offset = p.offset_with(p.seen, editor).to_f64()
+    if p.pin is .Some(pin) && !e.is_step() && e.has(pin.block) {
+        // Like `learn` will have it, which knows how tall each of them is.
+        let above: f64 = 0.0
+        for d in parts { if d.ix < pin.block { above += d.height.to_f64() } else if d.ix == pin.block { above += pin.above_in(d.height.to_f64()) } }
+        let last = p.start_of(p.seen.top, p.heights.len(), editor).1 + p.seen.beyond.to_f64()
+        offset = std.num.max(std.num.min(start + above, last), 0.0)
+    }
+    let upper = offset - start
     let view_h = p.seen.height.to_f64()
     ((upper - view_h * BEYOND).to_f32(), (upper + view_h * (1.0 + BEYOND)).to_f32())
 }
