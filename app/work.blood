@@ -136,8 +136,7 @@ priv fn edit_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
         return
     }
     try { app.settings_file.create(app.config)? } catch {
-        // Another program may have made one in the same moment.
-        std.sys.IoError { .. } => if !(std.sys.Fs.exists(app.settings_file.path) ?? false) {
+        std.sys.IoError { .. } => {
             app.status = "Could not create ${app.settings_file.path}"
             return
         }

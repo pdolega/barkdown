@@ -56,14 +56,22 @@ pub fn SettingsFile.create(f: SettingsFile, c: Config) needs { std.sys.Fs } fail
     let real = std.sys.Fs.resolve(f.path) ?? f.path.clone()
     if std.sys.Fs.exists(real)? { return }
     std.sys.Fs.make_dir_all(std.path.parent(real) ?? "/")?
-    // Fails when another program was faster.
-    let file = std.sys.Fs.open(real, .CreateNew)?
+    // Written beside it and put there when it is whole, which fails if another
+    // program was faster. So nothing at `real` is ever replaced or removed.
+    let (process, seed) = std.sys.Fs.temp_seed(real)
+    let draft = "${real}.${process}-${seed}"
+    let file = std.sys.Fs.open(draft, .CreateNew)?
     let written = try std.sys.Fs.write_all(file, std.bytes.of_str(template(c)))
     let closed = try std.sys.Fs.close(move file)
-    // Half a file is no use, and would pass for the user's own the next time.
-    if written is .Err(_) || closed is .Err(_) { std.sys.Fs.remove(real)? }
-    written?
-    closed?
+    if written is .Err(_) || closed is .Err(_) {
+        std.sys.Fs.remove(draft)?
+        written?
+        closed?
+    }
+    let placed = try std.sys.Fs.link_os(std.path.OsPath.from_str(draft), std.path.OsPath.from_str(real))
+    std.sys.Fs.remove(draft)?
+    if placed is .Err(_) && std.sys.Fs.exists(real)? { return }
+    placed?
 }
 
 /// What can be set, as comments, and below that the settings of `c` that are not

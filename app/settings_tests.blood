@@ -317,7 +317,15 @@ test "Settings… opens a config file that another program makes in the same mom
 layer Full: std.sys.Fs needs { std.sys.Fs } {
     fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
         std.sys.Fs.write_all(fd, bytes[0..4])?
-        std.sys.Fs.make_dir_all("${CONFIG}/no")?
+        fail std.sys.IoError { kind: .Other { code: 28 }, path: CONFIG }
+    }
+    ..
+}
+layer RivalWhenFull: std.sys.Fs needs { std.sys.Fs } {
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        std.sys.Fs.write_all(fd, bytes[0..4])?
+        std.sys.write_text(CONFIG, "zoom = 150\n")?
+        fail std.sys.IoError { kind: .Other { code: 28 }, path: CONFIG }
     }
     ..
 }
@@ -326,6 +334,13 @@ test "Settings… leaves no half of a config file on a full disk" {
         let d = next_session()
         choose(mut d, .EditSettings)
         assert !d.app.edit_settings && d.app.status.contains("Could not create") && config_text() == "none"
+        assert std.sys.Fs.list("/h/.config/barkdown")?.is_empty()
+    }
+    // Nor does it take away one that another program makes meanwhile.
+    provide { std.sys.MemFs, RivalWhenFull, ui.desktop.Host.Memory } {
+        let d = next_session()
+        choose(mut d, .EditSettings)
+        assert !d.app.edit_settings && config_text() == "zoom = 150\n"
     }
 }
 test "Reload Configuration resets nothing when the file was deleted, whoever is faster" {
