@@ -117,7 +117,6 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
     let goal = if first == 0 && head > new_to { head - new_to + old_to } else { old_to }
     // Reading much of the text once more would take longer than to go on a little.
     if old_to - start > little(new) { goal += little(new) }
-    let is_first = true
     loop {
         let last = first
         while last < blocks.len() && !(blocks[last].start >= goal && is_below(blocks, old, last, old_to)) { last += 1 }
@@ -128,7 +127,7 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         let lead = definitions(blocks, mut defs, old, part, start, end)
         defs.again += lead.len()
         // Rather once for all the places left than that often.
-        if below <= old.len() && defs.again + (if is_first { 0 } else { part.len() }) > little(new) { return .Below { to: old.len() } }
+        if below <= old.len() && defs.again + (if defs.is_retry { part.len() } else { 0 }) > little(new) { return .Below { to: old.len() } }
         if lead.len() > little(new) && part.len() + lead.len() > new.len() { return .Whole }
         let fresh = parse_from(part, if first == 0 { head } else { 0 }, lead)
         for b in mut fresh {
@@ -137,10 +136,11 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         }
         if meeting(blocks, fresh, old, first, last, old_to, new_to) is .Some((met, n)) {
             fresh.truncate(n)
+            defs.is_retry = false
             return .Done { piece: Piece { place, first, below: met, fresh } }
         }
         defs.again += part.len()
-        is_first = false
+        defs.is_retry = true
         goal = start + 4 * (end - start) + 1
         if goal > start + FAR_ON { goal = old.len() + 1 }
     }
@@ -296,6 +296,8 @@ priv struct Defs {
     asked: u64 = 0
     /// How much was read more than once for the places so far.
     again: u64 = 0
+    /// Whether some of the next part was read already, and did not do.
+    is_retry: bool = false
 }
 
 /// The source that may define a link in `part`, to be read before it. `part` was at
