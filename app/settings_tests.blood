@@ -313,6 +313,21 @@ test "Settings… opens a config file that another program makes in the same mom
         assert d.app.edit_settings && config_text() == "# theirs\n"
     }
 }
+/// A disk that is full after a few characters.
+layer Full: std.sys.Fs needs { std.sys.Fs } {
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        std.sys.Fs.write_all(fd, bytes[0..4])?
+        std.sys.Fs.make_dir_all("${CONFIG}/no")?
+    }
+    ..
+}
+test "Settings… leaves no half of a config file on a full disk" {
+    provide { std.sys.MemFs, Full, ui.desktop.Host.Memory } {
+        let d = next_session()
+        choose(mut d, .EditSettings)
+        assert !d.app.edit_settings && d.app.status.contains("Could not create") && config_text() == "none"
+    }
+}
 test "Reload Configuration resets nothing when the file was deleted, whoever is faster" {
     // The window loop saves about once a second: before the click, or after it.
     for saved_first in [true, false] {

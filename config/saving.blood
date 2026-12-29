@@ -59,8 +59,11 @@ pub fn SettingsFile.create(f: SettingsFile, c: Config) needs { std.sys.Fs } fail
     // Fails when another program was faster.
     let file = std.sys.Fs.open(real, .CreateNew)?
     let written = try std.sys.Fs.write_all(file, std.bytes.of_str(template(c)))
-    std.sys.Fs.close(move file)?
+    let closed = try std.sys.Fs.close(move file)
+    // Half a file is no use, and would pass for the user's own the next time.
+    if written is .Err(_) || closed is .Err(_) { std.sys.Fs.remove(real)? }
     written?
+    closed?
 }
 
 /// What can be set, as comments, and below that the settings of `c` that are not

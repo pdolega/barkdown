@@ -54,8 +54,10 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
         }
         let is_gone = pump(mut r, mut app, mut t)
         if !is_gone {
+            // First of all: the next key should find the settings reloaded.
+            take_menu(mut app)
             finish_turn(mut r, mut app, mut t)
-            if take_menu(mut app) || open_settings(mut app) || open_handed(mut app) {
+            if open_settings(mut app) || open_handed(mut app) {
                 t.laid_out = false
                 redraw(mut r)
             }
@@ -68,13 +70,10 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
     0
 }
 
-/// Queues what was chosen in the app menu, for the next turn. True when there
-/// was something.
-priv fn take_menu(mut app: barkdown.state.App) -> bool needs { Mac } {
-    let (edit, reload) = (Mac.settings_chosen(), Mac.reload_chosen())
-    if edit { app.queue(.EditSettings) }
-    if reload { app.queue(.ReloadSettings) }
-    edit || reload
+/// Queues what was chosen in the app menu.
+priv fn take_menu(mut app: barkdown.state.App) needs { Mac } {
+    if Mac.settings_chosen() { app.queue(.EditSettings) }
+    if Mac.reload_chosen() { app.queue(.ReloadSettings) }
 }
 
 /// Hands the config file to a text editor when that was asked for. True when
