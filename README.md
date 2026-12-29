@@ -17,10 +17,11 @@ This is an early version. It is tested, but young, so keep a backup of texts you
 ## What it does
 
 - **Renders while you type:** headings, lists, tasks, quotes, tables, code, links, pictures and emoji (GitHub-flavoured Markdown).
+- **Colours code** in Blood, C, Diff, JavaScript, JSON, Python, Rust, Shell, SQL and TypeScript.
 - **Draws Mermaid diagrams:** flowcharts, sequence and state diagrams, and pies. Double-click one to edit its source, press Esc to see it again.
 - **Several files in one window,** with a sidebar. Each keeps its place, selection and undo.
 - **Search** in all open files, find and replace in one.
-- **Reading mode:** only the finished page. Links open with a click, tasks can still be ticked. Files you open start in it; Cmd+E switches to editing and back. A new page starts in editing.
+- **Reading mode:** only the finished page. Links open with a click, tasks can still be ticked. Files you open start in it. Double-click to write there and press Esc to go back, or switch with Cmd+E. A new page starts in editing.
 - **Light and dark, mono and serif,** text size and column width.
 - **Careful with your text:** when another program changes the file, you decide whose version stays. Closing and quitting ask before unsaved text goes.
 
@@ -81,6 +82,7 @@ The prompt comes back at once. When Barkdown is running already, its window take
 | Cmd+R | Replace: Enter one match, Cmd+Enter all of them |
 | Cmd+B, Cmd+I | Bold, italic |
 | Cmd+E | Reading mode |
+| Double-click, Esc | Write where you clicked, back to reading |
 | Cmd+Shift+L, Cmd+Shift+F | Light or dark, mono or serif |
 | Cmd+=, Cmd+-, Cmd+0 | Text size |
 | Cmd+click | Follow a link while editing |
@@ -89,7 +91,8 @@ Good to know:
 
 - In the sidebar `●` marks unsaved edits, `!` a file that another program changed as well.
 - **Edits are saved by themselves when you move on** to another file or another app. `autosave = off` turns that off. Closing and quitting always ask.
-- Three backticks open a code block. Down leaves it.
+- Three backticks open a code block and ask for its language: type it, Tab takes the suggestion, Enter goes on to the code. Down leaves the block.
+- Click the strip over the code to pick another language. Any name can be typed there, also one without colours.
 - Links to Markdown files open beside the file they are in. Other files are shown in Finder, never run.
 
 ## Settings
@@ -115,7 +118,7 @@ zoom_reset = none          # no shortcut
 | `font` | `mono` | `serif` sets the text in Literata; code stays mono |
 | `width` | `auto` | of the text: `auto`, `narrow`, `wide` or `full` |
 | `zoom` | `100` | 70 to 200 percent |
-| `mode` | `read` | how a file you open starts: `read` or `edit`. A blank page always starts in edit. Cmd+E on an opened file remembers it |
+| `mode` | `read` | how a file you open starts: `read` or `edit`. A blank page always starts in edit. Switching an opened file, with Cmd+E or otherwise, is remembered |
 | `autosave` | `on` | `off` saves only with Cmd+S |
 | `next_file`, `previous_file` | `ctrl+tab`, `ctrl+shift+tab` | |
 | `new_file`, `open_file`, `close_file` | `cmd+n`, `cmd+o`, `cmd+w` | |
