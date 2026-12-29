@@ -22,6 +22,9 @@ fn post(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.
 /// A few turns of the whole loop.
 fn run_turns(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let t = barkdown.app.Turn {}
+    turns(mut r, mut app, mut t)
+}
+fn turns(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     for _ in 0..8 {
         barkdown.app.show_window(mut r, app)
         let _ = barkdown.app.pump(mut r, mut app, mut t)
@@ -161,17 +164,34 @@ test "a count is written the way each locale writes numbers" {
         assert barkdown.app.format_count(std.u64.MAX, "ar_EG").len() == 52
     }
 }
-test "the window shows the word count as macOS writes numbers, also after a change there" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+test "the window shows the word count as the user has numbers set in macOS" {
+    provide { barkdown.app.Mac, ui.WindowHost } {
         let app = showing("word ".repeat(12345).trim_end())
         let r = windowed(mut app)
         defer r.close()
-        let want = "${barkdown.app.format_count(12345, "")} words"
-        assert count_in(mut r) == want
-        // As if it had been written under other settings.
-        app.counted = .Some((12345, "1_2_3_4_5"))
-        run_turns(mut r, mut app)
-        assert count_in(mut r) == want
-        assert app.file().doc.words() == 12345
+        assert count_in(mut r) == "${barkdown.app.format_count(12345, "")} words"
+    }
+}
+test "an idle window takes up another number format, also when the pointer moved in between" {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for moves in [false, true] {
+            let app = showing("word ".repeat(1607).trim_end())
+            let r = windowed(mut app)
+            defer r.close()
+            let t = barkdown.app.Turn { locale: "en_US" }
+            turns(mut r, mut app, mut t)
+            assert count_in(mut r) == "1,607 words"
+            t.locale = "de_DE"
+            if moves {
+                for x in 400i32..404 {
+                    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_MOVE, 0, x * 16, 95 * 16) } }
+                    let _ = barkdown.app.pump(mut r, mut app, mut t)
+                }
+            }
+            // A second later.
+            t.looked_at = 0
+            turns(mut r, mut app, mut t)
+            assert count_in(mut r) == "1.607 words" && app.file().doc.words() == 1607
+        }
     }
 }

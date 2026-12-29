@@ -15,6 +15,8 @@ struct Turn {
     /// The window has the keyboard.
     focused: bool = false
     looked_at: u64 = 0
+    /// Whose way of writing numbers to use; the user's when empty.
+    locale: str = ""
     /// What the pictures were last gathered for: a file, its text and its place.
     pictured: (u64, u64, str) = NOTHING
     /// Those still to load, the next one last.
@@ -97,9 +99,10 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.
                 step = r.poll_and_begin_route()
             }
             .Draw { slot } => {
-                let _ = write_count(mut app)
                 if move r.take_slot(slot) is .Some(lease) {
                     defer r.restore_slot(slot, move lease)
+                    // A probe is thrown away: the change would never be shown.
+                    if !lease.session.scene.draft.is_probe { let _ = write_count(mut app, t.locale) }
                     draw_page(mut lease.session.scene, mut app)
                 }
                 t.laid_out = true
@@ -144,7 +147,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
     let changed = look && check_files(mut app)
     if look && save_settings(mut app) { changed = true }
     // The number format may be changed in System Settings at any time.
-    if look && write_count(mut app) { changed = true }
+    if look && write_count(mut app, t.locale) { changed = true }
     for job in move std.mem.take(mut app.work) {
         changed = true
         use_clipboard(r.window_handle(ui.app.MAIN), mut app, job)
@@ -158,9 +161,9 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
 
 /// Writes the word count of the file being shown the way macOS writes numbers
 /// now. True when that is not what it was.
-priv fn write_count(mut app: barkdown.state.App) -> bool needs { Mac } {
+priv fn write_count(mut app: barkdown.state.App, locale: str) -> bool needs { Mac } {
     let n = app.file().doc.words()
-    let now = Option.Some((n, format_count(n, "")))
+    let now = Option.Some((n, format_count(n, locale)))
     if app.counted == now { return false }
     app.counted = move now
     true
