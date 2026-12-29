@@ -29,6 +29,12 @@ pub struct App {
     overruled_at: Option<u64> = .None
     /// The search box over the page.
     pub switcher: Option<Switcher> = .None
+    /// The panel that tells which build this is, and what it tells.
+    pub about: bool = false
+    pub build: Build = Build {}
+    /// The picture in it, an empty one when it cannot be read; `.None` until
+    /// the panel first opens.
+    pub icon: Option<ui.ImageId> = .None
     /// The list has to scroll to the file being shown.
     pub reveal: bool = false
     /// Pictures of closed files that the window still holds.

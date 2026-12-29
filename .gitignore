@@ -7,5 +7,6 @@
 *.o
 *.obj
 /Barkdown
+/app/build_info.h
 Barkdown.app/
 /Barkdown-*.zip

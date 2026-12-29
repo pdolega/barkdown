@@ -113,6 +113,7 @@ priv fn page_changed(mut app: App) {
     app.hover = ""
     app.status = ""
     app.switcher = .None
+    app.about = false
     app.reveal = true
     app.files[app.active].scroll.wait_for_focus()
 }

@@ -147,6 +147,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
         use_clipboard(r.window_handle(ui.app.MAIN), mut app, job)
         perform(mut app, job)
     }
+    if load_icon(mut r, mut app) { changed = true }
     if load_pictures(mut r, mut app, mut t, look) || changed {
         t.laid_out = false
         redraw(mut r)
@@ -183,6 +184,18 @@ priv fn use_clipboard(host: u64, mut app: barkdown.state.App, job: barkdown.stat
             .None => app.status = "Clipboard unavailable"
         }
     }
+}
+
+/// The picture for the About panel, once that is open. True when it is new.
+priv fn load_icon(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) -> bool needs { ui.WindowHost, std.sys.Fs } {
+    if !app.about || app.icon is .Some(_) { return false }
+    let id = ui.ImageId.none()
+    if barkdown.pictures.read("assets/icon.png") is .Some(decoded) {
+        let px = decoded.pixels
+        let _ = r.with_window(ui.app.MAIN) { mut sh => id = sh.upload_image(px.pixels.view_of(), px.w.to_u64(), px.h.to_u64()) }
+    }
+    app.icon = .Some(id)
+    true
 }
 
 /// Brings the window's pictures in line with the file being shown, loading one

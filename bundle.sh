@@ -4,15 +4,21 @@
 set -eu
 cd "$(dirname "$0")"
 version=$(sed -n 's/^ *version: "\(.*\)".*/\1/p' package.blood)
-blood=$(command -v blood || echo "$HOME/.blood/bin/blood")
+number=$(git rev-list --count HEAD 2>/dev/null || echo 0)
 
 # Put together aside, so that a failed build leaves the old app alone.
 new=$(mktemp -d)
 trap 'rm -rf "$new"' EXIT
 app="$new/Barkdown.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources/assets"
-"$blood" build --release -o "$app/MacOS/Barkdown"
+# Only what is packed for others can be a released build.
+if [ "${1:-}" = zip ]; then
+    ./build.sh released --release -o "$app/MacOS/Barkdown"
+else
+    ./build.sh --release -o "$app/MacOS/Barkdown"
+fi
 cp -R assets/fonts "$app/Resources/assets/"
+cp assets/icon.png "$app/Resources/assets/"
 cp assets/Barkdown.icns LICENSE "$app/Resources/"
 cp -R assets/licenses "$app/Resources/"
 cat > "$app/Info.plist" <<PLIST
@@ -25,6 +31,7 @@ cat > "$app/Info.plist" <<PLIST
   <key>CFBundleName</key><string>Barkdown</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$number</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleDocumentTypes</key><array><dict>

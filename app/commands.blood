@@ -22,6 +22,7 @@ priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Comman
             // There is nothing to replace while reading, and one box at a time.
             if command is .Replace { app.set_reading(false) }
             app.switcher = .None
+            app.about = false
             open_find(mut app.files[app.active], command is .Replace, mut cmds)
         }
         .ToggleReading => {
@@ -34,6 +35,10 @@ priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Comman
         .ToggleFont => {
             app.config.font = app.config.font.other()
             app.check_font()
+        }
+        .About => {
+            app.show_about(!app.about)
+            if app.about { cmds.focus(barkdown.view.about_id()) }
         }
         .CycleWidth => app.config.width = app.config.width.next()
         .ZoomIn => app.config.zoom_by(ZOOM_STEP)

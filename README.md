@@ -89,6 +89,7 @@ The prompt comes back at once. When Barkdown is running already, its window take
 
 Good to know:
 
+- **about** at the bottom of the window tells which Barkdown you are running.
 - In the sidebar `●` marks unsaved edits, `!` a file that another program changed as well.
 - **Edits are saved by themselves when you move on** to another file or another app. `autosave = off` turns that off. Closing and quitting always ask.
 - Three backticks open a code block and ask for its language: type it, Tab takes the suggestion, Enter goes on to the code. Down leaves the block.

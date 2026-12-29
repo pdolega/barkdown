@@ -8,6 +8,19 @@
 #include <string.h>
 #include <unistd.h>
 
+// `build.sh` writes this for as long as it builds. Without it nothing is known.
+#if __has_include("build_info.h")
+#include "build_info.h"
+#else
+#define BARKDOWN_BUILD ""
+#endif
+
+size_t barkdown_build_info(uint8_t *out, size_t len) {
+    size_t n = MIN(strlen(BARKDOWN_BUILD), len);
+    memcpy(out, BARKDOWN_BUILD, n);
+    return n;
+}
+
 // Started from a terminal, the app goes on in a process of its own, so the
 // prompt comes back and closing the terminal does not close the window. AppKit
 // cannot live in a fork: the program is started anew, with the same arguments

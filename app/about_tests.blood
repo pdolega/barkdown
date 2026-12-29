@@ -1,0 +1,122 @@
+// The About panel: what it tells, and that it leaves the text alone.
+namespace barkdown.tests
+
+fn about_button() -> ui.Id { ui.key("root").child("footer").child("about") }
+
+/// What the panel says about the build; "closed" without one.
+fn about(d: Desk) -> str {
+    if !is_drawn(d, barkdown.view.about_id()) { return "closed" }
+    std.text.join([text_of(d, barkdown.view.about_id().child("line${i}")) for i in 0..3u64], " | ")
+}
+
+test "a released build tells its version, number and date" {
+    let d = open("one")
+    d.app.build = barkdown.state.Build.from_text("yes|0.2.0|57|0123456789ab|2026-12-29")
+    assert about(d) == "closed"
+    click(mut d, about_button())
+    assert about(d) == "Version 0.2.0 | Build 57 | Date 2026-12-29"
+    assert text_of(d, barkdown.view.about_id().child("name")) == "Barkdown"
+}
+test "a source build tells its commit and date, and says so when it does not know them" {
+    let d = open("one")
+    click(mut d, about_button())
+    for (info, says) in [
+        ("no|0.2.0|57|0123456789ab|2026-12-29", "Source build | Commit 0123456789ab | Date 2026-12-29")
+        ("no|0.2.0|57|0123456789ab + changes|2026-12-29", "Source build | Commit 0123456789ab + changes | Date 2026-12-29")
+        ("no|0.2.0|||2026-12-29", "Source build | Commit not recorded | Date 2026-12-29")
+        ("", "Source build | Commit not recorded | Date not recorded")
+        ("yes|0.2.0", "Source build | Commit not recorded | Date not recorded")
+    ] {
+        d.app.build = barkdown.state.Build.from_text(info)
+        redraw(mut d)
+        assert about(d) == says
+    }
+}
+test "the panel closes in every way and gives the keyboard back" {
+    for way in ["escape", "button", "close", "outside"] {
+        let d = open("one")
+        click_block(mut d, 0)
+        click(mut d, about_button())
+        assert about(d) != "closed" && d.w.focused() == barkdown.view.about_id()
+        // Not into the text behind it.
+        say(mut d, "x")
+        hit(mut d, .Backspace, PLAIN)
+        hit(mut d, .Enter, PLAIN)
+        click(mut d, barkdown.view.about_id().child("name"))
+        assert about(d) != "closed" && shown_text(d) == "one"
+        if way == "escape" { hit(mut d, .Escape, PLAIN) }
+        if way == "button" { click(mut d, about_button()) }
+        if way == "close" { click(mut d, barkdown.view.about_id().child("close")) }
+        if way == "outside" {
+            let page = rect(d, barkdown.view.scroll_id())
+            send(mut d, ui.Input.Down { x: page.x + 5.0, y: page.y + page.h - 5.0 })
+            send(mut d, ui.Input.Up { x: page.x + 5.0, y: page.y + page.h - 5.0 })
+        }
+        assert about(d) == "closed" && shown_text(d) == "one" && !d.app.is_reading()
+        say(mut d, "!")
+        assert shown_text(d) == "!one"
+    }
+}
+test "while reading, keys do not move the page behind the panel" {
+    let app = showing(lines(80))
+    app.set_reading(true)
+    let d = open_in(move app, 800.0, 600.0)
+    click(mut d, about_button())
+    for key in [ui.KeyIn.Space, .Down, .End] { hit(mut d, key, PLAIN) }
+    assert scrolled(d) == 0.0 && about(d) != "closed"
+    hit(mut d, .Escape, PLAIN)
+    hit(mut d, .End, PLAIN)
+    assert about(d) == "closed" && scrolled(d) > 0.0
+}
+test "one box at a time: searching, finding, another file and quitting put the panel away" {
+    provide { std.sys.MemFs } {
+        for way in ["search", "find", "file", "quit", "write"] {
+            let d = with_texts([("a.md", "one"), ("b.md", "two")])?
+            click_block(mut d, 0)
+            click(mut d, about_button())
+            assert about(d) != "closed"
+            if way == "search" { hit(mut d, .Char { ch: 'p' }, CMD) }
+            if way == "find" { hit(mut d, .Char { ch: 'f' }, CMD) }
+            if way == "file" { next(mut d) }
+            if way == "quit" { barkdown.app.on(mut d.app, .Queue(.Quit), mut ui.Cmds.new<barkdown.view.Msg>()); settle(mut d) }
+            if way == "write" { hit(mut d, .Down, OPT) }
+            assert about(d) == "closed" && !d.app.about
+            click(mut d, about_button())
+            assert about(d) != "closed" && d.app.switcher is .None
+        }
+    }
+}
+test "the panel stays open while the look changes, and inside a narrow page" {
+    for w in [300.0f32, 700.0, 1600.0] {
+        let d = open_in(showing("one"), w, 600.0)
+        d.app.build = barkdown.state.Build.from_text("no|0.2.0|57|0123456789ab + changes|2026-12-29")
+        barkdown.app.on(mut d.app, .Do(.About), mut ui.Cmds.new<barkdown.view.Msg>())
+        settle(mut d)
+        hit(mut d, .Char { ch: 'l' }, CMD_SHIFT)
+        let (page, panel) = (rect(d, barkdown.view.scroll_id()), rect(d, barkdown.view.about_id()))
+        assert d.app.config.light && about(d) != "closed"
+        assert panel.w > 100.0 && panel.x >= page.x && panel.x + panel.w <= page.x + page.w && panel.y + panel.h <= page.y + page.h
+        for i in 0..3u64 {
+            let line = rect(d, barkdown.view.about_id().child("line${i}"))
+            assert line.x >= panel.x && line.x + line.w <= panel.x + panel.w
+            assert (line.x + line.w / 2.0 - panel.x - panel.w / 2.0).abs() < 1.0
+        }
+    }
+}
+test "the picture is read when the panel first opens, and a missing one is not tried again" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("one")
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        assert app.icon is .None
+        app.show_about(true)
+        run_turns(mut r, mut app)
+        assert app.icon == .Some(ui.ImageId.none())
+        app.icon = .None
+        png("assets/icon.png", 128, 128)?
+        run_turns(mut r, mut app)
+        assert app.icon is .Some(_)
+        assert focused_in(mut r) == barkdown.view.about_id()
+    }
+}

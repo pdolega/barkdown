@@ -7,7 +7,7 @@ priv const TITLE_H: f32 = 30.0
 /// title stays centered.
 priv const TITLE_SIDE: f32 = 84.0
 /// Footer width taken by its controls, gaps and padding.
-priv const FOOTER_FIXED: f32 = 478.0
+priv const FOOTER_FIXED: f32 = 533.0
 /// A shortened text says nothing below this many characters.
 priv const MIN_CELLS: u64 = 6
 
@@ -54,15 +54,17 @@ priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
         button("zoom_out", "−", Msg.Do(.ZoomOut), sign, mut v)
         button("zoom", "${app.config.zoom}%", Msg.Do(.ZoomReset), control, mut v)
         button("zoom_in", "+", Msg.Do(.ZoomIn), sign, mut v)
+        button("about", "about", Msg.Do(.About), control, mut v)
         v.space()
         let words = "${app.file().doc.words()} words"
         let message = if app.hover.is_empty() { app.status.clone() } else if app.is_reading() { app.hover.clone() } else { "Cmd+click: ${app.hover}" }
         let meta = v.style(ui.Style { color: .Some(muted(light)), font, pad: ui.Insets.xy(10.0, 0.0) })
-        // The message gets what the controls and the word count leave.
+        // The message gets what the controls leave. The word count can wait when
+        // there is no room for both.
         let cells = cells_in(v.vp().w - FOOTER_FIXED, font, mut v)
-        let left = cells - std.num.min(cells, words.len())
-        if !message.is_empty() && left >= MIN_CELLS { v.text("status", ui.tokens.fit(message, left, .Middle), meta) }
-        v.text("words", words, meta)
+        let both = message.str_width() + words.len() <= cells
+        if !message.is_empty() && cells >= MIN_CELLS { v.text("status", ui.tokens.fit(message, cells, .Middle), meta) }
+        if message.is_empty() || both || cells < MIN_CELLS { v.text("words", words, meta) }
     }
 }
 

@@ -37,6 +37,7 @@ pub fn caret_id(around: ui.Id) -> ui.Id { around.child("ed").child("caret").chil
 pub fn focus_target(app: barkdown.state.App) -> ui.Id {
     let f = app.file()
     if app.switcher is .Some(_) { return switcher_field() }
+    if app.about { return about_id() }
     if f.in_find && f.find is .Some(find) { return find_field(find) }
     if app.is_reading() { return column_id() }
     if f.doc.focus() is .Some(block) { block_id(block) } else { ui.Id.none() }
@@ -97,7 +98,7 @@ pub fn draw_noting(app: barkdown.state.App, mut v: ui.View<Msg>) -> Vec<barkdown
                     let below = if app.is_reading() { Msg.Read(.Nothing) } else { Msg.Edit(.FocusEnd) }
                     v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(below) } else { .Pass })
                 }
-                if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
+                if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.about { draw_about(app, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
             }
         }
         if !app.config.problems.is_empty() { draw_problem(app, mut v) }
@@ -118,7 +119,7 @@ priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
     v.key(.Down, ui.Mods { opt: true }, Msg.Edit(.NextBlock))
     v.key(.PageUp, ui.Mods {}, Msg.Travel(barkdown.state.Travel { by: .Page, down: false }))
     v.key(.PageDown, ui.Mods {}, Msg.Travel(barkdown.state.Travel { by: .Page, down: true }))
-    let in_field = app.switcher is .Some(_) || app.file().in_find && app.file().find is .Some(_)
+    let in_field = app.switcher is .Some(_) || app.about || app.file().in_find && app.file().find is .Some(_)
     if app.is_reading() && !in_field {
         // Without a caret these are free, as in a browser. Here they would win
         // over a field with the keyboard.
@@ -131,7 +132,7 @@ priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
     }
     // A page that is not on disk is for writing: there Escape only leaves the block.
     let leave = if app.is_reading() { Msg.Read(.Nothing) } else if app.file().doc.file.path is .Some(_) { Msg.Do(.ToggleReading) } else { Msg.Edit(.Blur) }
-    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.file().language_field() is .Some(_) { Msg.Language(.Close) } else if app.file().find is .Some(_) { Msg.Find(.Close) } else { leave })
+    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.about { Msg.Do(.About) } else if app.file().language_field() is .Some(_) { Msg.Language(.Close) } else if app.file().find is .Some(_) { Msg.Find(.Close) } else { leave })
     if app.file().find is .Some(_) {
         v.key(.Char { ch: 'g' }, cmd, Msg.Find(.Step { forward: true }))
         v.key(.Char { ch: 'g' }, cmd_shift, Msg.Find(.Step { forward: false }))
