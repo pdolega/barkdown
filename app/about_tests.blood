@@ -131,7 +131,7 @@ test "the picture is read when the panel first opens, and a missing one is not t
 test "the picture is drawn, but not where the page is too low for it" {
     for (h, pictures) in [(600.0f32, 1u64), (300.0, 0)] {
         let d = open_in(showing("one"), 800.0, h)
-        barkdown.app.note_shown(d.w, mut d.app)
+        let _ = barkdown.app.note_shown(d.w, mut d.app)
         d.app.icon = .Some(ui.ImageId { raw: 7 })
         click(mut d, about_button())
         assert d.w.slab.v.decl.images.len() == pictures
@@ -147,6 +147,9 @@ test "beside a sidebar in a small window the commit and the date still show" {
     barkdown.app.on(mut d.app, .Do(.About), mut ui.Cmds.new<barkdown.view.Msg>())
     settle(mut d)
     assert about(d) == "Source build | 0123456789ab | 2026-12-29"
+    d.app.build = barkdown.state.Build.from_text("no|0.2.0|57|0123456789ab + changes|2026-12-29")
+    redraw(mut d)
+    assert about(d) == "Source build | 0123456789ab+ | 2026-12-29"
 }
 test "the footer stays one line, and the word count waits for a long message" {
     let words = ui.key("root").child("footer").child("words")
@@ -194,5 +197,98 @@ test "Find goes on in sight after the panel, and a clicked field gets the keyboa
             run_turns(mut r, mut app)
             assert focused_in(mut r) == field
         }
+    }
+}
+test "a question about unsaved text comes before the panel" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open("one")
+        click_block(mut d, 0)
+        say(mut d, "x")
+        click(mut d, about_button())
+        press_and_work(mut d, .Char { ch: 'w' }, CMD)
+        assert d.app.leaving is .Some(_) && about(d) == "closed"
+        click(mut d, about_button())
+        assert about(d) == "closed"
+    }
+}
+/// Presses and lets go in the window at a point.
+fn tap(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, x: f32, y: f32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    post(mut r, mut app, ui.engine.EV_DOWN, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    post(mut r, mut app, ui.engine.EV_UP, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    run_turns(mut r, mut app)
+}
+test "the next match behind the search box over all files is shown, not hidden" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("needle\n\n${lines(80)}needle last")
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        post(mut r, mut app, ui.engine.EV_KEY, 114, 0, 1)
+        run_turns(mut r, mut app)
+        barkdown.app.on(mut app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<barkdown.view.Msg>())
+        run_turns(mut r, mut app)
+        let (field, _) = seen_at(mut r, barkdown.view.replace_id())
+        tap(mut r, mut app, field.x + 20.0, field.y + 10.0)
+        // Cmd+P, then Cmd+G.
+        post(mut r, mut app, ui.engine.EV_KEY, 112, 0, 1)
+        run_turns(mut r, mut app)
+        assert app.switcher is .Some(_)
+        post(mut r, mut app, ui.engine.EV_KEY, 103, 0, 1)
+        run_turns(mut r, mut app)
+        assert app.switcher is .None && seen_at(mut r, barkdown.view.scroll_id()).1 > 1000.0
+    }
+}
+test "a click back on the blank line of the caret takes the keyboard from Find for good" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("one")
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        // Cmd+F, a new line below, the field, that line again.
+        post(mut r, mut app, ui.engine.EV_KEY, 102, 0, 1)
+        run_turns(mut r, mut app)
+        tap(mut r, mut app, 400.0, 400.0)
+        let (field, _) = seen_at(mut r, barkdown.view.find_id())
+        tap(mut r, mut app, field.x + 20.0, field.y + 10.0)
+        assert app.file().in_find && focused_in(mut r) == barkdown.view.find_id()
+        let (line, _) = seen_at(mut r, barkdown.view.gap_editor_id())
+        assert line.h > 0.0
+        tap(mut r, mut app, line.x + 5.0, line.y + 8.0)
+        assert !app.file().in_find
+        app.show_about(true)
+        run_turns(mut r, mut app)
+        app.show_about(false)
+        run_turns(mut r, mut app)
+        assert focused_in(mut r) != barkdown.view.find_id()
+    }
+}
+test "while reading, the first key after a click back into Find is the field's" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(lines(80))
+        app.set_reading(true)
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        post(mut r, mut app, ui.engine.EV_KEY, 102, 0, 1)
+        run_turns(mut r, mut app)
+        tap(mut r, mut app, 400.0, 300.0)
+        assert !app.file().in_find
+        let (field, _) = seen_at(mut r, barkdown.view.find_id())
+        // One loop that goes on, as in the app: a new one draws again by itself.
+        let t = barkdown.app.Turn {}
+        for i in 0..12u64 {
+            if i == 8 {
+                post(mut r, mut app, ui.engine.EV_DOWN, ((field.x + 20.0) * 16.0).to_i32(), ((field.y + 10.0) * 16.0).to_i32())
+                post(mut r, mut app, ui.engine.EV_UP, ((field.x + 20.0) * 16.0).to_i32(), ((field.y + 10.0) * 16.0).to_i32())
+            }
+            barkdown.app.show_window(mut r, app)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
+        }
+        assert app.file().in_find
+        // The End key.
+        post(mut r, mut app, ui.engine.EV_KEY, 63275, 0)
+        run_turns(mut r, mut app)
+        assert seen_at(mut r, barkdown.view.scroll_id()).1 == 0.0
     }
 }

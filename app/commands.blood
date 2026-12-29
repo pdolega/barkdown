@@ -36,7 +36,8 @@ priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Comman
             app.config.font = app.config.font.other()
             app.check_font()
         }
-        .About => {
+        // A question about unsaved text comes first; it may lie in the way.
+        .About => if app.leaving is .None {
             app.show_about(!app.about)
             if app.about { cmds.focus(barkdown.view.about_id()) }
         }

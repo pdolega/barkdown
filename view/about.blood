@@ -29,7 +29,7 @@ priv fn draw_about(app: barkdown.state.App, page_w: f32, mut v: ui.View<Msg>) {
             for i in 0..lines.len() {
                 // The value says enough where there is no room for both.
                 let whole = "${lines[i].0}${lines[i].1}"
-                let line = if whole.len() > cells && !lines[i].1.is_empty() { lines[i].1.clone() } else { whole }
+                let line = if whole.len() > cells && !lines[i].1.is_empty() { lines[i].1.replace(" + changes", "+") } else { whole }
                 v.text("line${i}", ui.tokens.fit(line, cells, .Right), v.style(ui.Style { color: .Some(paper(look.light)), font }))
             }
             v.spacer("gap", .Fixed(1.0), .Fixed(4.0))
