@@ -229,3 +229,28 @@ test "a line that moved in a paste takes nothing else along" {
         assert d.text == b && held(d) == 318
     }
 }
+test "text too long for one patch comes and goes, and typing on is the same step" {
+    // Characters of several bytes, so that parts end inside one.
+    let old = "żółw 👍🏽\n\n".repeat(160_000)
+    let new = "日本 é\n\n".repeat(150_000)
+    let d = barkdown.document.Document.new(old)
+    let _ = d.enter(0, 0)
+    d.select_all()
+    let _ = d.type_text("x")
+    let _ = d.type_text("y")
+    assert d.text == "xy" && d.history.undo.len() == 1
+    d.select_all()
+    let _ = d.paste(new)
+    let pasted = d.text.clone()
+    for _ in 0..2 {
+        let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+        assert d.text == "xy"
+        let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+        assert d.text == old
+        let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true })
+        assert d.text == "xy"
+        let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true })
+        assert d.text == pasted
+        assert d.blocks == barkdown.blocks.parse_blocks(d.text)
+    }
+}

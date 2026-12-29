@@ -122,6 +122,25 @@ test "in the window a long selection scrolled with the wheel is painted in time"
             assert below.h > 0.0 && below.y >= page.y + page.h
         }
         assert seen_at(mut r, barkdown.view.row_gap_id(around, false)).0.h > 0.0
+        // And back up.
+        for _ in 0..30 {
+            post(mut r, mut app, ui.engine.EV_SCROLL, 0, 100 * 16)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+            let page = seen_at(mut r, barkdown.view.scroll_id()).0
+            let above = seen_at(mut r, barkdown.view.row_gap_id(around, false)).0
+            assert above.y + above.h <= page.y
+        }
+        // `ui` lays out one frame for another window size before it is drawn anew.
+        for h in [250i32, 1000] {
+            post(mut r, mut app, ui.engine.EV_RESIZE, 800 * 16, h * 16)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+            let page = seen_at(mut r, barkdown.view.scroll_id()).0
+            let below = seen_at(mut r, barkdown.view.row_gap_id(around, true)).0
+            assert below.h > 0.0 && below.y >= page.y + page.h
+            run_turns(mut r, mut app)
+        }
     }
 }
 test "a selection far shorter than what it covers has its rows in sight at once" {
@@ -139,4 +158,19 @@ test "a selection far shorter than what it covers has its rows in sight at once"
     assert unpainted(d, whole) == ""
     draw_once(mut d)
     assert unpainted(d, whole) == ""
+}
+test "a paragraph with a tall picture has its rows in sight at another size at once" {
+    let d = open_in(in_folder("${"some text\n".repeat(200)}![pic](p.png)"), 800.0, 600.0)
+    d.app.files[0].pictures.push(picture(3000))
+    settle(mut d)
+    click_block(mut d, 0)
+    wheel(mut d, 3500.0)
+    d.w.input_with(mut d.app, ui.Input.Key { key: .Char { ch: '=' }, mods: CMD }, barkdown.view.draw, barkdown.app.on_cmd)
+    let was = d.app.look().scale
+    draw_once(mut d)
+    let shown = scrolled(d) + rect(d, barkdown.view.column_id()).y
+    let below = rect(d, barkdown.view.row_gap_id(editor_node(d), true))
+    // Measured from where the page is scrolled to by now.
+    let y = below.y - rect(d, barkdown.view.column_id()).y - scrolled(d)
+    assert was > 1.0 && shown > 0.0 && (below.h <= 0.0 || y >= rect(d, barkdown.view.scroll_id()).h)
 }

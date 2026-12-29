@@ -93,6 +93,7 @@ priv fn step_history(mut d: Document, back: bool) -> Outcome {
 /// Makes `change` and notes it for undo.
 priv fn change(mut d: Document, move change: Vec<Patch>) {
     if change.is_empty() { return }
+    change = in_parts(move change)
     apply(mut d, change)
     if std.mem.replace(mut d.history.open, .None) is .Some(step) {
         add_change(mut step.changes, move change)
@@ -108,6 +109,33 @@ priv fn change(mut d: Document, move change: Vec<Patch>) {
         d.history.redo[redo - 1].changes = move all
     }
     if undo > 0 { add_change(mut d.history.undo[undo - 1].changes, move change) }
+}
+
+/// A long string takes the room of the next power of two, up to twice its length, and
+/// steps are kept for long. In parts of this size little of that is left empty.
+priv const PART: u64 = 1_000_000
+
+/// The same change without a patch that holds more than `PART` in one string.
+priv fn in_parts(move change: Vec<Patch>) -> Vec<Patch> {
+    if !change.any({ p => p.old.len() > PART || p.new.len() > PART }) { return change }
+    let out: Vec<Patch> = []
+    for p in move change {
+        let (old, new) = (0u64, 0u64)
+        // What comes goes with the last part of what goes, where typing carries on.
+        while p.old.len() - old > PART {
+            let to = p.old.floor_char_boundary(old + PART)
+            out.push(Patch { at: p.at + old, old: p.old[old..to].clone(), new: "" })
+            old = to
+        }
+        while p.new.len() - new > PART {
+            let to = p.new.floor_char_boundary(new + PART)
+            out.push(Patch { at: p.at + old, old: p.old[old..].clone(), new: p.new[new..to].clone() })
+            old = p.old.len()
+            new = to
+        }
+        out.push(Patch { at: p.at + old, old: p.old[old..].clone(), new: p.new[new..].clone() })
+    }
+    out
 }
 
 /// Puts `new` in place of `start..end`. Only what differs counts as changed.

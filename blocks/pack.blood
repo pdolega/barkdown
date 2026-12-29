@@ -18,7 +18,7 @@ priv fn Origin.has(o: Origin, at: u64, text: str) -> bool {
     let source: [u8] = o.text
     let body: [u8] = text
     let from = o.block + at
-    from + body.len() <= o.end && source[from..from + body.len()] == body
+    from + body.len() <= o.end && o.text.is_char_boundary(from) && source[from..from + body.len()] == body
 }
 
 // --- Putting in ----------------------------------------------------------------

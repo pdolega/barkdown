@@ -78,3 +78,7 @@ test "what is after a block may change without it" {
         assert b[0].node("${text}\r\nmore") == node && b[0].node("${text}ż") == node
     }
 }
+test "a run with no text may stand inside a character" {
+    let node = barkdown.blocks.Node.Para { runs: [barkdown.blocks.Run { text: "", src: md.Span { start: 1, end: 1 }, style: barkdown.blocks.RunStyle {} }] }
+    assert barkdown.blocks.Block.new("é", 0, 2, node, mut std.bytes.Bytes.new()).node("é") == node
+}

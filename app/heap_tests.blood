@@ -22,11 +22,16 @@ test "a file takes at most fifteen times its size, also after all of it was sele
         barkdown.app.open_all(mut d.app, ["/d/big.md"])
         settle(mut d)
         assert d.app.file().doc.text.len() > TEN_MB - 1000
-        for down in [true, false] {
-            for _ in 0..40 { hit(mut d, if down { .PageDown } else { .PageUp }, PLAIN) }
-            hit(mut d, if down { .Down } else { .Up }, CMD)
+        // From end to end, by strides: page by page would take minutes.
+        for _ in 0..100 {
+            wheel(mut d, column_height(d) / 100.0)
+            assert Memory.live() < live + 15 * TEN_MB
         }
-        assert Memory.used() - used < 15 * TEN_MB
+        wheel(mut d, column_height(d))
+        assert is_visible(d, block_count(d) - 1) && d.app.file().page.measured[block_count(d) / 2]
+        wheel(mut d, -2.0 * column_height(d))
+        assert scrolled(d) == 0.0
+        assert Memory.used() < used + 15 * TEN_MB
         let fresh = Memory.live() - live
         assert fresh < 15 * TEN_MB
 
@@ -44,6 +49,8 @@ test "a file takes at most fifteen times its size, also after all of it was sele
         redraw(mut d)
         let after = Memory.live() - live
         assert after < fresh + fresh / 5
+        // That is the replaced text, which redo needs, without much room around it.
+        assert after < fresh + TEN_MB * 5 / 4
         // All of it is there until here.
         assert d.app.files.len() > 0
     } }
