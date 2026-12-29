@@ -111,7 +111,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.
             .Draw { slot } => {
                 if move r.take_slot(slot) is .Some(lease) {
                     defer r.restore_slot(slot, move lease)
-                    if lease.session.scene.draft.is_probe && lease.session.scene.focused() != barkdown.view.scrollbar_id() { t.typing = typing_in(lease.session.scene) }
+                    if lease.session.scene.draft.is_probe && lease.session.scene.focused() != barkdown.view.scrollbar_id() { t.typing = typing_in(lease.session.scene, app) }
                     draw_page(mut lease.session.scene, mut app)
                 }
                 t.laid_out = true
@@ -123,7 +123,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.
                 on(mut app, move msg, mut cmds)
                 if is_press && t.typing is .Some(typing) && slot is .Some(ix) && move r.take_slot(ix) is .Some(lease) {
                     defer r.restore_slot(ix, move lease)
-                    give_back(mut lease.session.scene, typing)
+                    give_back(mut lease.session.scene, mut app, typing)
                 }
                 t.laid_out = false
                 step = r.end_on_any(slot, move cmds)

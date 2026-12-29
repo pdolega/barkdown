@@ -999,9 +999,94 @@ test "in the window loop the scrollbar stays under a pointer that does not move"
                 pass(mut app)
                 run_turns(mut r, mut app)
             }
-            assert app.scrollbar.showing is .Hidden
+            assert app.scrollbar.showing is .Hidden && !is_hovered(mut r)
             batch(mut r, mut app, [(ui.engine.EV_RESIZE, 0, 820 * 16, 640 * 16)])
-            assert app.scrollbar.showing is .Shown
+            // As wide as under any pointer, too.
+            assert app.scrollbar.showing is .Shown && is_hovered(mut r)
+            batch(mut r, mut app, [(ui.engine.EV_RESIZE, 0, 900 * 16, 640 * 16)])
+            assert !is_hovered(mut r)
+            for _ in 0..4 { run_turns(mut r, mut app) }
+            assert !is_busy(mut r)
         }
+    }
+}
+fn is_hovered(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> bool {
+    let out = false
+    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
+    if move r.take_slot(slot) is .Some(lease) {
+        defer r.restore_slot(slot, move lease)
+        out = lease.session.scene.hovered() == barkdown.view.scrollbar_id()
+    }
+    out
+}
+fn click_in(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, x: i32, y: i32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, x * 16, y * 16), (ui.engine.EV_DOWN, 0, x * 16, y * 16), (ui.engine.EV_UP, 0, x * 16, y * 16)])
+}
+/// Opens the find box with `key` held with Cmd, and leaves the caret after `li`.
+fn find_line(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, key: i32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    click_in(mut r, mut app, 400, 95)
+    batch(mut r, mut app, [(ui.engine.EV_KEY, 1, key, 0)])
+    for c in [108i32, 105, 110, 101] { batch(mut r, mut app, [(ui.engine.EV_TEXT, 0, 0, c)]) }
+    for _ in 0..2 { batch(mut r, mut app, [(ui.engine.EV_KEY, 0, 63234, 0)]) }
+}
+fn type_x(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    batch(mut r, mut app, [(ui.engine.EV_TEXT, 0, 0, 120)])
+}
+
+test "in the window loop a press on the scrollbar leaves the keyboard in the field that was clicked last" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for replacing in [false, true] {
+            let app = showing(lines(40))
+            let r = windowed(mut app)
+            defer r.close()
+            run_turns(mut r, mut app)
+            find_line(mut r, mut app, if replacing { 114 } else { 102 })
+            if replacing { click_in(mut r, mut app, 163, 111) } else {
+                click_in(mut r, mut app, 400, 245)
+                click_in(mut r, mut app, 163, 76)
+            }
+            let text = app.files[0].doc.text.clone()
+            hide_bar(mut r, mut app)
+            click_in(mut r, mut app, 813, 500)
+            type_x(mut r, mut app)
+            assert app.files[0].doc.text == text
+            assert app.files[0].find is .Some(find) && (if replacing { find.query == "line" && find.with == "x" } else { find.query.len() == 5 })
+        }
+    }
+}
+test "in the window loop a press right behind a switch to another file types into neither text" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(lines(40))
+        app.files.push(barkdown.state.OpenFile { id: 7, doc: barkdown.document.Document.new(lines(45)) })
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        find_line(mut r, mut app, 102)
+        batch(mut r, mut app, [(ui.engine.EV_KEY, 8, 9, 0)])
+        assert app.active == 1
+        click_in(mut r, mut app, 400, 95)
+        hide_bar(mut r, mut app)
+        let texts = [f.doc.text.clone() for f in app.files]
+        batch(mut r, mut app, [(ui.engine.EV_KEY, 8, 9, 0), (ui.engine.EV_MOVE, 0, 813 * 16, 80 * 16), (ui.engine.EV_DOWN, 0, 813 * 16, 80 * 16), (ui.engine.EV_UP, 0, 813 * 16, 80 * 16), (ui.engine.EV_TEXT, 0, 0, 120)])
+        assert app.active == 0 && [f.doc.text.clone() for f in app.files] == texts
+        type_x(mut r, mut app)
+        assert app.files[0].doc.text == texts[0] && app.files[0].find is .Some(find) && find.query.contains("x")
+    }
+}
+test "in the window loop a press on the scrollbar while text is composed keeps the caret" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(lines(40))
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        find_line(mut r, mut app, 102)
+        let slot = r.find_slot(ui.app.MAIN) ?? 0
+        if move r.take_slot(slot) is .Some(lease) {
+            defer r.restore_slot(slot, move lease)
+            lease.session.scene.input_with(mut app, ui.Input.Preedit { text: "あ", cursor_start: 3, cursor_end: 3 }, barkdown.view.draw, barkdown.app.on_cmd)
+        }
+        click_in(mut r, mut app, 813, 500)
+        type_x(mut r, mut app)
+        assert app.files[0].find is .Some(find) && find.query == "lixne"
     }
 }
