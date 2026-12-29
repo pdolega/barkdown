@@ -67,10 +67,15 @@ priv fn lay_out_blocks(f: barkdown.state.OpenFile, e: barkdown.document.Editor, 
         let (from, to) = f.doc.part_of_editor(first, last)
         let part = barkdown.layout.rows_of_part(e.text, from, to, y, width, look.scale, tight(look)) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
         let bottom = part[part.len() - 1].y + part[part.len() - 1].h
-        // The last block stands for all on its line. The others start where it does,
-        // so whichever the page is held by, it stays at the top of them.
-        for k in first..last { parts.push(barkdown.state.Drawn { ix: k, height: 0.0, is_source: true }) }
-        parts.push(barkdown.state.Drawn { ix: last, height: bottom - y + if last + 1 == end { space } else { 0.0 }, is_source: true })
+        // Of blocks that share a line, each reaches to the row the next starts on.
+        let (top, j) = (y, 0u64)
+        for k in first..last {
+            let next = f.doc.blocks[k + 1].start - e.start
+            while j + 1 < part.len() && part[j + 1].start <= next { j += 1 }
+            parts.push(barkdown.state.Drawn { ix: k, height: part[j].y - top, is_source: true })
+            top = part[j].y
+        }
+        parts.push(barkdown.state.Drawn { ix: last, height: bottom - top + if last + 1 == end { space } else { 0.0 }, is_source: true })
         rows.append_move(move part)
         y = bottom
         i = last + 1

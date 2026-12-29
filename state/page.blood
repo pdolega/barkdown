@@ -122,6 +122,12 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, editor: Option<Edit
     } else { page.to_end = .None }
     // At the very top the page starts with what comes first, new or not.
     if at.offset <= 0.0 { page.pin = .None }
+    if editor is .Some(e) && !e.is_one() && !(page.has_shared_line is .Some((version, was, _)) && version == f.doc.version && was == e) {
+        page.has_shared_line = .Some((f.doc.version, e, f.doc.has_shared_line()))
+        // Blocks that were apart run together on one line now, so holding on to
+        // one would move all the others under the pointer.
+        if page.has_shared_line is .Some((_, _, true)) && page.version == f.doc.version && !resized { page.pin = .None }
+    }
     page.put_back(editor)
     let offset = page.pinned(at, editor)
     let is_dragged = f.dragging && editor is .Some(e) && !e.is_one()
@@ -364,7 +370,6 @@ priv fn Page.choose(mut p: Page, doc: barkdown.document.Document, at: Visible, e
     let to = p.reach(block, upper + view_h + beyond - y, true, editor)
     let ranges: Vec<(u64, u64)> = []
     if editor is .Some(e) && !e.is_one() && e.last < n {
-        if !(p.has_shared_line is .Some((version, was, _)) && version == doc.version && was == e) { p.has_shared_line = .Some((doc.version, e, doc.has_shared_line())) }
         // Any number of blocks may be on one line then, so what is near cannot be
         // told by their number: all of the editor is drawn.
         if p.has_shared_line is .Some((_, _, true)) { ranges.push((e.from, e.last + 1)) }

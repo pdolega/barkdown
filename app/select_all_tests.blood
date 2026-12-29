@@ -256,6 +256,23 @@ test "a selection scrolls the same with a byte order mark as without" {
     }
     assert ends[0] > 0.0 && ends[0] == ends[1]
 }
+test "a paragraph that shares its line stays in sight when a selection begins and ends" {
+    let d = open("${"word ".repeat(480)}\r# Next\n\n${lines(30)}")
+    click_block(mut d, 0)
+    wheel(mut d, 576.0)
+    send(mut d, ui.Input.Down { x: 83.0, y: 448.0 })
+    let (from, _) = d.app.file().doc.selection() ?? (0, 0)
+    for y in [548.0f32, 550.0] { send(mut d, ui.Input.Move { x: 83.0, y }) }
+    let (anchor, to) = d.app.file().doc.selection() ?? (0, 0)
+    assert scrolled(d) == 576.0 && anchor == from && to > from
+    let r = open("${"word ".repeat(120)}\r# Next\n\n${lines(30)}")
+    click_block(mut r, 0)
+    select_everything(mut r)
+    wheel(mut r, -1000000.0)
+    wheel(mut r, 54.0)
+    hit(mut r, .Char { ch: 'e' }, CMD)
+    assert r.app.is_reading() && scrolled(r) == 54.0
+}
 test "blocks share a line only after a lone carriage return" {
     for (text, want) in [("# T\n[r]: /x\n\nb", false), ("a\r\n\r\n  b\n- c", false), ("\u{feff}# T\n\nb", false), ("a\nb\r\rc\n\nd", false), ("a\r\rb", true), ("a\r\r  b", true), ("# T\r[r]: /x\n\nb", true)] {
         let d = barkdown.document.Document.new(text)
