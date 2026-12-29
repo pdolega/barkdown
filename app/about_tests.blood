@@ -318,11 +318,26 @@ test "at the top of the page, a next match or Page Down right after typing in th
 }
 test "About Barkdown is first in the application menu, and only choosing that one asks for the panel" {
     provide { barkdown.app.Mac } {
-        let raw = std.bytes.Bytes.zeroed(200)
-        let out: [u8] = raw.slice_mut(0, 200)
+        let raw = std.bytes.Bytes.zeroed(400)
+        let out: [u8] = raw.slice_mut(0, 400)
         let len = barkdown.app.Mac.try_menu(0, mut out)
-        assert (std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "") == "About Barkdown\n-\nHide Barkdown\nHide Others\nShow All\n-\nQuit Barkdown"
+        assert (std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "") == "About Barkdown chooseAbout: \n-\nHide Barkdown hide: h\nHide Others hideOtherApplications: opt+h\nShow All unhideAllApplications: \n-\nQuit Barkdown terminate: q"
         assert barkdown.app.Mac.about_chosen()
         assert !barkdown.app.Mac.about_chosen()
+    }
+}
+test "the panel is there in the turn after About Barkdown is chosen, without another event" {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("one")
+        let r = windowed(mut app)
+        defer r.close()
+        let t = barkdown.app.Turn {}
+        go_on(mut r, mut app, mut t, 12)
+        let raw = std.bytes.Bytes.zeroed(1)
+        let out: [u8] = raw.slice_mut(0, 1)
+        let _ = barkdown.app.Mac.try_menu(0, mut out)
+        barkdown.app.take_about(mut r, mut app)
+        go_on(mut r, mut app, mut t, 1)
+        assert seen_at(mut r, barkdown.view.about_id()).0.h > 0.0
     }
 }

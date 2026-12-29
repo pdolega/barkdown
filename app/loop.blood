@@ -34,7 +34,7 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
     defer { if !whole { r.abort_turn() } }
     while !r.should_exit() && !app.quit {
         whole = false
-        if Mac.about_chosen() && open_about(mut app) { redraw(mut r) }
+        take_about(mut r, mut app)
         let wish = barkdown.state.Wish.of_bits(Mac.scrollbar_wish())
         if wish != app.scrollbar.wish {
             app.scrollbar.wish = wish
@@ -232,6 +232,11 @@ priv fn use_clipboard(host: u64, mut app: barkdown.state.App, job: barkdown.stat
             .None => app.status = "Clipboard unavailable"
         }
     }
+}
+
+/// Does what was chosen in the menu bar since the last turn, if it was About.
+fn take_about(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { Mac } {
+    if Mac.about_chosen() && open_about(mut app) { redraw(mut r) }
 }
 
 /// About Barkdown in the menu bar: opens the panel, or leaves it open. True when

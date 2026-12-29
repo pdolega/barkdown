@@ -327,13 +327,16 @@ size_t barkdown_try_menu(uint64_t at, uint8_t *out, size_t cap) {
         [NSApplication sharedApplication];
         NSMenu *menu = [NSMenu new];
         [menu addItemWithTitle:@"Hide a.md" action:@selector(hide:) keyEquivalent:@"h"];
-        [menu addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"];
+        [menu addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"].keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
         [menu addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""];
         [menu addItem:NSMenuItem.separatorItem];
         [menu addItemWithTitle:@"Quit a.md" action:@selector(terminate:) keyEquivalent:@"q"];
         add_about(menu);
         NSMutableArray<NSString *> *titles = [NSMutableArray array];
-        for (NSMenuItem *item in menu.itemArray) [titles addObject:item.separatorItem ? @"-" : item.title];
+        for (NSMenuItem *item in menu.itemArray) {
+            bool opt = item.keyEquivalentModifierMask & NSEventModifierFlagOption;
+            [titles addObject:item.separatorItem ? @"-" : [NSString stringWithFormat:@"%@ %@ %@%@", item.title, NSStringFromSelector(item.action), opt ? @"opt+" : @"", item.keyEquivalent]];
+        }
         NSMenuItem *chosen = menu.itemArray[at];
         [NSApp sendAction:chosen.action to:chosen.target from:chosen];
         NSData *text = [[titles componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
