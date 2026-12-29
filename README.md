@@ -97,7 +97,7 @@ Good to know:
 
 ## Settings
 
-They are in `~/.config/barkdown/config`, or `$XDG_CONFIG_HOME/barkdown/config`, which is read when Barkdown starts. **Settings…** at the bottom of the window opens the file in your text editor, and makes one that lists every setting if there is none. Save it there and click **Reload Configuration** (just **Reload** on a narrow window): the new settings apply at once, and open files stay as they are.
+They are in `~/.config/barkdown/config`, or `$XDG_CONFIG_HOME/barkdown/config`, which is read when Barkdown starts. **Settings…** at the bottom of the window opens the file in your text editor, and makes one that lists the general settings if there is none. Save it there and click **Reload Configuration** (just **Reload** on a narrow window): the new settings apply at once, and open files stay as they are.
 
 What you change in the window is written there too; your own lines and comments stay as they are. One `name = value` a line, `#` starts a comment:
 

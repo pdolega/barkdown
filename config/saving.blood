@@ -31,11 +31,14 @@ pub fn SettingsFile.keep(mut f: SettingsFile, c: Config, leaving: bool) -> bool 
 }
 
 priv fn SettingsFile.write(f: SettingsFile, now: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let old = if std.sys.Fs.exists(f.path)? { std.sys.Fs.read_text(f.path)? } else { "" }
+    // A file that is gone is made again with everything that was in it: with just
+    // the change, reading it would reset the rest.
+    let is_gone = !(std.sys.Fs.exists(f.path)?)
+    let old = if is_gone { "" } else { std.sys.Fs.read_text(f.path)? }
     let new = old.clone()
     let standard = values(Config {})
     for i in 0..now.len() {
-        if now[i] != f.saved[i] { new = with_setting(new, (SETTINGS[i].0.clone(), now[i].clone()), standard[i]) }
+        if is_gone || now[i] != f.saved[i] { new = with_setting(new, (SETTINGS[i].0.clone(), now[i].clone()), standard[i]) }
     }
     if new == old { return }
     std.sys.Fs.make_dir_all(std.path.parent(f.path) ?? "/")?
@@ -48,14 +51,18 @@ priv fn values(c: Config) -> Vec<str> { [c.value(SETTINGS[i].0) for i in 0..SETT
 priv const HEADER: str = "# Barkdown keeps the settings here that you change in its window. Lines and\n# comments of your own stay as they are.\n\n"
 
 /// Makes a config file for the user to write in, unless one is there: that one is
-/// never touched. All its lines are comments, so it changes no setting.
-pub fn create(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let real = std.sys.Fs.resolve(path) ?? path.clone()
+/// never touched. It names every setting in a comment and has those of `c` that
+/// are not the default.
+pub fn SettingsFile.create(f: SettingsFile, c: Config) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let real = std.sys.Fs.resolve(f.path) ?? f.path.clone()
     if std.sys.Fs.exists(real)? { return }
     std.sys.Fs.make_dir_all(std.path.parent(real) ?? "/")?
+    let text = template()
+    let (now, standard) = (values(c), values(Config {}))
+    for i in 0..now.len() { text = with_setting(text, (SETTINGS[i].0.clone(), now[i].clone()), standard[i]) }
     // Fails when another program was faster.
     let file = std.sys.Fs.open(real, .CreateNew)?
-    let written = try std.sys.Fs.write_all(file, std.bytes.of_str(template()))
+    let written = try std.sys.Fs.write_all(file, std.bytes.of_str(text))
     std.sys.Fs.close(move file)?
     written?
 }

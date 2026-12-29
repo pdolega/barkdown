@@ -337,7 +337,7 @@ test "Save As never lands on a file that is open here" {
         ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/d/b.md"))
         press_and_work(mut d, .Char { ch: 's' }, CMD_SHIFT)
         assert read("/d/b.md").starts_with("/d/b.md")
-        assert title(d) == "● a.md" && sidebar(d) == "● a.md | b.md" && footer(d).contains("b.md")
+        assert title(d) == "● a.md" && sidebar(d) == "● a.md | b.md" && footer(d).contains("b.md") && footer(d).contains("Not saved")
         // Its own name and a new one are fine.
         ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/d/c.md"))
         press_and_work(mut d, .Char { ch: 's' }, CMD_SHIFT)

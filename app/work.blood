@@ -135,16 +135,16 @@ priv fn edit_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
         app.status = NO_SETTINGS
         return
     }
-    // It should say what was just changed in the window. If it cannot, the user
-    // has all the more reason to look into it.
-    let _ = save_settings(mut app)
-    try { barkdown.config.create(app.settings_file.path)? } catch {
+    try { app.settings_file.create(app.config)? } catch {
         // Another program may have made one in the same moment.
         std.sys.IoError { .. } => if !(std.sys.Fs.exists(app.settings_file.path) ?? false) {
             app.status = "Could not create ${app.settings_file.path}"
             return
         }
     }
+    // It should say what was just changed in the window. If it cannot, the user
+    // has all the more reason to look into it.
+    let _ = save_settings(mut app, true)
     app.edit_settings = true
 }
 
@@ -156,9 +156,9 @@ priv fn reload_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
         app.status = NO_SETTINGS
         return
     }
-    // What was just changed in the window is not in the file yet. A file that is
-    // gone is not made again for that: it would lack all other settings.
-    let lost = (std.sys.Fs.exists(path) ?? true) && save_settings(mut app)
+    // What was just changed in the window may not be in the file yet, or could not
+    // be written before. A file that is gone is not made again here.
+    let lost = (std.sys.Fs.exists(path) ?? true) && save_settings(mut app, true)
     match move barkdown.config.read(path) {
         .Missing => {
             app.config.problems = []
@@ -170,9 +170,13 @@ priv fn reload_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
         }
         .Settings(c) => {
             let wrong = c.problems.len()
+            if lost {
+                let all: Vec<str> = ["Your last change was undone: the config file cannot be written"]
+                for p in c.problems { all.push(p.clone()) }
+                c.problems = move all
+            }
             app.configure(move c, path)
             app.status = match wrong {
-                _ if lost => "Reloaded, without your last change: the file cannot be written"
                 0 => "Reloaded"
                 1 => "Reloaded, but 1 line is wrong"
                 n => "Reloaded, but ${n} lines are wrong"
@@ -209,7 +213,7 @@ priv fn save_as(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, ui.des
     let .Some(path) = picked else { return }
     // Two entries on one file would overwrite each other.
     if already_open(app, path) is .Some(other) && other != ix {
-        app.status = "${app.files[other].name()} is open here, not saved: close it first, or pick another name"
+        app.status = "Not saved: ${app.files[other].name()} is open"
         return
     }
     let done = try {

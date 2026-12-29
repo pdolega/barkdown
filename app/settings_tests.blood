@@ -321,15 +321,34 @@ test "Settings… opens a config file that another program makes in the same mom
         assert d.app.edit_settings && config_text() == "# theirs\n"
     }
 }
-test "Reload Configuration does not make a deleted file again for one change" {
+test "Reload Configuration resets nothing when the file was deleted, whoever is faster" {
+    // The window loop saves about once a second: before the click, or after it.
+    for saved_first in [true, false] {
+        provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+            write_config("theme = light\nzoom = 130\nautosave = off\nnonsense\n")?
+            let d = next_session()
+            foot(mut d, "measure")
+            std.sys.Fs.remove(CONFIG)?
+            if saved_first { let _ = barkdown.app.save_settings(mut d.app) }
+            foot_work(mut d, "reload")
+            assert (footer_status(d) == "Reloaded") == saved_first && d.app.config.problems.is_empty()
+            let _ = barkdown.app.save_settings(mut d.app)
+            foot_work(mut d, "reload")
+            assert footer_status(d) == "Reloaded"
+            for app in [d, next_session()] { assert footer_says(app) == "edit light mono narrow 130%" && !app.app.config.autosave }
+        }
+    }
+}
+test "Settings… makes the whole file also after a change, with the settings as they are" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
-        write_config("theme = light\nzoom = 130\nautosave = off\nnonsense\n")?
         let d = next_session()
-        foot(mut d, "measure")
+        foot(mut d, "theme")
+        foot_work(mut d, "settings")
+        assert config_text().contains("\n# zoom = 100  # a number") && config_text().ends_with("\ntheme = light\n")
         std.sys.Fs.remove(CONFIG)?
+        foot_work(mut d, "settings")
         foot_work(mut d, "reload")
-        assert footer_says(d) == "edit light mono narrow 130%" && !d.app.config.autosave && config_text() == "none"
-        assert footer_status(d).contains("No configuration file") && d.app.config.problems.is_empty()
+        assert footer_says(d) == "edit light mono auto 100%"
     }
 }
 /// A disk where the config file can only be read.
@@ -343,12 +362,19 @@ layer ReadOnly: std.sys.Fs needs { std.sys.Fs } {
 test "Reload Configuration says when a change made in the window is lost" {
     provide { std.sys.MemFs } {
         write_config("theme = dark\n")?
-        provide { ReadOnly, ui.desktop.Host.Memory } {
-            let d = next_session()
-            foot(mut d, "theme")
-            foot_work(mut d, "reload")
-            assert footer_says(d) == "edit dark mono auto 100%" && d.app.status.contains("without your last change")
-            assert config_text() == "theme = dark\n"
+        // The loop may have tried to save before the click.
+        for tried in [true, false] {
+            provide { ReadOnly, ui.desktop.Host.Memory } {
+                let app = showing("text")
+                app.configure(barkdown.config.load(CONFIG), CONFIG)
+                let d = open_in(move app, 740.0, 700.0)
+                foot(mut d, "theme")
+                if tried { assert barkdown.app.save_settings(mut d.app) }
+                foot_work(mut d, "reload")
+                assert footer_says(d) == "edit dark mono auto 100%" && footer_status(d) == "Reloaded"
+                assert text_of(d, ui.key("root").child("problem").child("what")).contains("last change was undone")
+                assert config_text() == "theme = dark\n"
+            }
         }
     }
 }
