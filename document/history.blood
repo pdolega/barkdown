@@ -116,11 +116,16 @@ priv fn change(mut d: Document, move change: Vec<Patch>) {
 priv fn replace_text(mut d: Document, start: u64, end: u64, new: str, caret: u64 = 0, most: u64 = FEW_LINES) {
     let patch = difference(d.text[start..end], new, start, caret)
     if patch.old == patch.new { return }
-    change(mut d, if patch.old.len() + patch.new.len() > LONG { by_lines(move patch, most) } else { [move patch] })
+    // What stays is in both, so next to a short text there is little to find.
+    let is_worth = patch.old.len() + patch.new.len() > LONG && std.num.min(patch.old.len(), patch.new.len()) >= SHORT
+    change(mut d, if is_worth { by_lines(move patch, most) } else { [move patch] })
 }
 
 /// A longer patch is taken apart: much of it may be as it was.
 priv const LONG: u64 = 1000
+/// Unless what went or what came is shorter than this, as when typing over a
+/// selection.
+priv const SHORT: u64 = 100
 
 /// `new` in place of `old`, which is at `at`, less what they begin and end alike
 /// with. Of equal letters the one at `caret` came or went, so that the next edit

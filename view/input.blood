@@ -47,8 +47,7 @@ priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layou
             .Send(if e.is_gap() { Msg.Edit(.Caret { at, extend: false }) } else { Msg.Edit(.Focus { block: e.block, at: e.start + at }) })
         }
         .Move if app.file().dragging => {
-            let last = rows[rows.len() - 1]
-            if !e.is_gap() && ev.y > last.y + last.h + 6.0 { return .Send(Msg.Edit(.ExtendSpan { down: true })) }
+            if !e.is_gap() && ev.y > layout.height + 6.0 { return .Send(Msg.Edit(.ExtendSpan { down: true })) }
             if !e.is_gap() && ev.y < -6.0 { return .Send(Msg.Edit(.ExtendSpan { down: false })) }
             .Send(Msg.Edit(.Caret { at, extend: true }))
         }

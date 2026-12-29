@@ -1,0 +1,141 @@
+// A selection over a long document: only what is near the window and the caret is
+// laid out, copying does not draw, and what is typed over it is one step.
+namespace barkdown.tests
+
+/// Text with blocks of many kinds, `n` times.
+fn varied(n: u64) -> str {
+    std.text.join(["## Part ${i}\n\nSome **bold** words and [a link](https://x.y/${i}) in line ${i}.\n\n- one\n- *two*\n\n> quote\n\n```\ncode ${i}\n\n```\n\n" for i in 0..n], "")
+}
+
+/// How many blocks of source the editor over several blocks draws now.
+fn source_blocks(d: Desk) -> u64 {
+    let n: u64 = 0
+    let .Some(e) = barkdown.view.edited_blocks(d.app.file()) else { return n }
+    for (a, b) in d.app.file().page.drawn { for i in a..b { if i >= e.from && i <= e.last { n += 1 } } }
+    n
+}
+
+fn select_everything(mut d: Desk) { hit(mut d, .Char { ch: 'a' }, CMD) }
+
+test "of a selection over everything only what is near is drawn" {
+    let d = open(varied(400))
+    click_block(mut d, 0)
+    select_everything(mut d)
+    assert d.app.file().doc.selection() == .Some((0, d.app.file().doc.text.len()))
+    let most = source_blocks(d)
+    let nodes = d.w.slab.v.decl.id.len()
+    for dy in [0.0f32, -3000.0, -20000.0, -1000000.0, 700.0, 30000.0] {
+        wheel(mut d, dy)
+        most = std.num.max(most, source_blocks(d))
+        assert is_filled(d) && is_at_rest(mut d)
+    }
+    // Of 2,000 blocks, and few nodes for what is not drawn.
+    assert most > 5
+    assert most < 120
+    assert nodes < 2000
+}
+test "keys and typing after selecting everything are quick in a long document" {
+    provide { ui.WindowHost } {
+        let d = open(varied(8000))
+        click_block(mut d, 2)
+        let start = ui.WindowHost.now_ns()
+        select_everything(mut d)
+        hit(mut d, .Left, SHIFT)
+        hit(mut d, .Up, SHIFT)
+        wheel(mut d, -500.0)
+        hit(mut d, .Left, PLAIN)
+        say(mut d, "x")
+        let ms = (ui.WindowHost.now_ns() - start) / 1_000_000
+        assert d.app.file().doc.text.starts_with("x## Part 0")
+        // It took many seconds when all of it was laid out each time.
+        assert ms < 1500
+    }
+}
+test "typing over everything is one step and counts the words" {
+    for (key, left) in [(ui.KeyIn.Backspace, ""), (.Char { ch: 'x' }, "x")] {
+        let text = varied(60)
+        let d = open(text)
+        let words = d.app.file().doc.words()
+        click_block(mut d, 0)
+        select_everything(mut d)
+        hit(mut d, key, PLAIN)
+        assert d.app.file().doc.text == left && d.app.file().doc.words() == left.len()
+        hit(mut d, .Char { ch: 'z' }, CMD)
+        assert d.app.file().doc.text == text && d.app.file().doc.words() == words && is_filled(d)
+        hit(mut d, .Char { ch: 'z' }, CMD_SHIFT)
+        assert d.app.file().doc.text == left
+    }
+}
+test "rows laid out block by block are those of the whole text" {
+    let text = "\n# Head\ntext right below that wraps over rows\n- a\n- b\n\n  more\n\n\n\n> q\n>\n> r\n\n```\nx\n\ny\n```\n1. one\n\nlast\n\n"
+    let d = barkdown.document.Document.new(text)
+    d.select_all()
+    let whole = barkdown.layout.source_rows(text, 100.0, 1.0, 1.0, false) { t, _style, size => t.len().to_f32() * size * 0.5 }
+    let rows: Vec<barkdown.layout.SourceRow> = []
+    let y: f32 = 0.0
+    for k in 0..d.blocks.len() {
+        let (from, to) = d.part_of_editor(k)
+        rows.append_move(barkdown.layout.rows_of_part(text, from, to, y, 100.0, 1.0, 1.0) { t, _style, size => t.len().to_f32() * size * 0.5 })
+        y = rows[rows.len() - 1].y + rows[rows.len() - 1].h
+    }
+    assert d.blocks.len() > 6 && told_rows(rows) == told_rows(whole)
+}
+fn told_rows(rows: Vec<barkdown.layout.SourceRow>) -> str { std.text.join(["${r.start}-${r.end} ${r.x} ${r.y} ${r.h}" for r in rows], "\n") }
+test "blocks are as tall as before once a selection over them is gone" {
+    let d = open_in(in_folder("${lines(10)}![pic](p.png)\n\n![pic](p.png)\n\n${lines(60)}"), 800.0, 600.0)
+    d.app.files[0].pictures.push(picture(500))
+    settle(mut d)
+    let before = column_height(d)
+    d.app.files[0].doc.select_all()
+    settle(mut d)
+    // Their source is one line.
+    let selected = column_height(d)
+    d.app.files[0].doc.leave()
+    settle(mut d)
+    assert selected < before - 800.0 && (column_height(d) - before).abs() < 1.0 && is_filled(d)
+}
+test "Shift with an arrow goes on from a caret that is far out of sight" {
+    let d = open("${lines(299)}line 299")
+    click_block(mut d, 0)
+    select_everything(mut d)
+    wheel(mut d, -100000.0)
+    assert scrolled(d) == 0.0 && is_filled(d)
+    hit(mut d, .Up, SHIFT)
+    let (from, to) = d.app.file().doc.selection() ?? (1, 0)
+    assert from == 0 && d.app.file().doc.text[..to].ends_with("line 298") && is_visible_caret(d)
+    hit(mut d, .Up, SHIFT)
+    let (_, up) = d.app.file().doc.selection() ?? (1, 0)
+    assert d.app.file().doc.text[..up].ends_with("line 297")
+}
+fn is_visible_caret(d: Desk) -> bool {
+    let .Some(e) = d.app.file().doc.editor else { return false }
+    let (r, page) = (rect(d, barkdown.view.caret_id(barkdown.view.editor_id(e))), rect(d, barkdown.view.scroll_id()))
+    r.h > 0.0 && r.y >= page.y && r.y + r.h <= page.y + page.h
+}
+test "while editing the source is copied, while reading what is seen" {
+    let text = varied(30)
+    let d = open(text)
+    click_block(mut d, 0)
+    select_everything(mut d)
+    assert copied(mut d) == text
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    select_everything(mut d)
+    assert copied(mut d) == std.text.join(["Part ${i}\n\nSome bold words and a link in line ${i}.\n\none\ntwo\n\nquote\n\ncode ${i}\n" for i in 0..30], "\n\n")
+}
+test "what is copied while reading is what is drawn, in blocks of every kind" {
+    for (text, want) in [
+        ("a  \nb &amp; *c*\nd", "a\nb & c d"),
+        ("| a | b |\n|---|---|\n| | `d` |", "a\tb\n\td"),
+        ("- [ ] t\n  1. u\n\n     > v\n- w", "t\nu\nv\nw"),
+        ("x ![al *t*](none.png) y", "x al t y"),
+        ("    in\n      dent\n\nz", "in\n  dent\n\nz"),
+        ("<b>\nq\n</b>\n\n---\n\nz", "<b>\nq\n</b>\n\nz"),
+        ("```mermaid\nnot one\n```\n\nz", "not one\n\nz"),
+        ("```mermaid\ngraph TD\nA-->B\n```\n\nz", "graph TD\nA-->B\n\nz")
+    ] {
+        let d = reading(text)
+        select_everything(mut d)
+        let got = copied(mut d)
+        assert got == want
+    }
+}

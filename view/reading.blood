@@ -78,20 +78,126 @@ priv fn selected_in(doc: barkdown.document.Document, ix: u64) -> Option<(u64, u6
 priv const ENDLESS: f32 = 1000000.0
 
 /// What is selected, as it is drawn; blocks are a blank line apart. It may reach
-/// past what is drawn, so its blocks are laid out aside, where no line wraps.
-priv fn selected_text(app: barkdown.state.App) -> str {
+/// past what is drawn, so it is put together from the blocks themselves.
+pub fn selected_text(app: barkdown.state.App) -> str {
     let doc = app.file().doc
-    let parts: Vec<str> = []
-    let aside = ui.View.new<Msg>(256, ENDLESS, ENDLESS)
+    let out = ""
     for ix in 0..doc.blocks.len() {
         let .Some((lo, hi)) = selected_in(doc, ix) else { continue }
-        aside.begin()
-        let ink = Pen { app, block: ix }
-        aside.col("aside", ui.Box { w: .Fill }) { mut v => { let _ = ink.render(doc.blocks[ix].node, Spot { width: ENDLESS }, mut v) } }
-        let text = barkdown.layout.drawn_text(ink.rows, lo, hi)
-        if !text.is_empty() { parts.push(text) }
+        let c = Copying { pen: Pen { app, block: ix }, lo, hi }
+        c.add(doc.blocks[ix].node)
+        if c.out.is_empty() { continue }
+        if !out.is_empty() { out.push("\n\n") }
+        out.push(c.out)
     }
-    std.text.join(parts, "\n\n")
+    out
+}
+
+/// Puts together what `lo..hi` of the document is drawn as in one block, with the
+/// same result as `barkdown.layout.drawn_text` of its rows where no line wraps.
+priv struct Copying {
+    pen: Pen
+    lo: u64
+    hi: u64
+    out: str = ""
+    any: bool = false
+    /// The line being added: what sets it apart from the one before, and whether
+    /// anything of it was taken or, taken or not, is drawn on it yet.
+    apart: str = "\n"
+    taken: bool = false
+    begun: bool = false
+}
+
+priv fn Copying.new_line(mut c: Copying, apart: str) {
+    c.apart = apart.clone()
+    c.taken = false
+    c.begun = false
+}
+
+priv fn Copying.take(mut c: Copying, text: str) {
+    if !c.taken && c.any {
+        let apart = c.apart.clone()
+        c.out.push(apart)
+    }
+    c.taken = true
+    c.any = true
+    c.out.push(text)
+}
+
+/// Takes what is selected of `text`, which is just so in the document at `at`.
+priv fn Copying.take_plain(mut c: Copying, text: str, at: u64) {
+    let (from, to) = (std.num.max(c.lo, at), std.num.min(c.hi, at + text.len()))
+    // As long as in the source need not mean the same letters.
+    if from < to { c.take(text[text.floor_char_boundary(from - at)..text.floor_char_boundary(to - at)]) }
+}
+
+priv fn Copying.add(mut c: Copying, node: barkdown.blocks.Node) {
+    match node {
+        .Heading { runs, .. } | .Para { runs } => c.add_runs(runs, "\n")
+        .Code { text, lines, .. } => c.add_lines(if text.ends_with("\n") { text[0..text.len() - 1] } else { text }, lines)
+        .Raw { text, lines } => c.add_lines(text.trim_end(), lines)
+        // Whether it can be drawn shows only then. If not, it is code.
+        .Diagram { text, lines, .. } => {
+            let aside = ui.View.new<Msg>(256, ENDLESS, ENDLESS)
+            aside.begin()
+            let ink = Pen { app: c.pen.app, block: c.pen.block }
+            aside.col("aside", ui.Box { w: .Fill }) { mut v => { let _ = ink.render(node, Spot { width: ENDLESS }, mut v) } }
+            if !ink.rows.any({ r => r.pieces.any({ piece => piece.whole }) }) { return c.add_lines(if text.ends_with("\n") { text[0..text.len() - 1] } else { text }, lines) }
+            let whole = barkdown.layout.drawn_text(ink.rows, c.lo, c.hi)
+            c.new_line("\n")
+            if !whole.is_empty() { c.take(whole) }
+        }
+        .Rule => ()
+        .Quote { children } => for child in children { c.add(child) }
+        .List { items, .. } => for item in items { for child in item.children { c.add(child) } }
+        .Table { rows, .. } => {
+            let columns = rows.fold(0u64) { most, row => std.num.max(most, row.len()) }
+            for row in rows { for ci in 0..columns {
+                let apart = if ci > 0 { "\t" } else { "\n" }
+                if ci < row.len() && !row[ci].runs.is_empty() {
+                    c.add_runs(row[ci].runs, apart)
+                    continue
+                }
+                c.new_line(apart)
+                let at = c.pen.block_start() + row[std.num.min(ci, row.len() - 1)].start
+                if at >= c.lo && at < c.hi { c.take("") }
+            } }
+        }
+    }
+}
+
+/// Lines of code, each at its place in the source.
+priv fn Copying.add_lines(mut c: Copying, text: str, lines: Vec<u64>) {
+    let (k, from) = (0u64, 0u64)
+    while from <= text.len() {
+        let end = barkdown.source.line_end(text, from)
+        let at = c.pen.line_at(lines, k)
+        c.new_line("\n")
+        if end > from { c.take_plain(text[from..end], at) } else if at >= c.lo && at < c.hi { c.take("") }
+        from = end + 1
+        k += 1
+    }
+}
+
+priv fn Copying.add_runs(mut c: Copying, runs: Vec<barkdown.blocks.Run>, apart: str) {
+    c.new_line(apart)
+    for run in runs {
+        // Its alt text stands for a picture that is not loaded.
+        if run.image is .Some(target) && c.pen.picture(target) is .None { for r in run.alt { c.add_run(r) } } else { c.add_run(run) }
+    }
+}
+
+priv fn Copying.add_run(mut c: Copying, run: barkdown.blocks.Run) {
+    if run.hard { return c.new_line("\n") }
+    // A line does not begin with spaces.
+    let skip = if c.begun || run.image is .Some(_) { 0 } else { std.text.skip_bytes(run.text, 0) { b => b == ' ' || b == '\t' } }
+    if skip == run.text.len() && run.image is .None { return }
+    c.begun = true
+    if run.image is .Some(target) && c.pen.picture(target) is .Some(p) && !p.id.is_none() { return }
+    let at = c.pen.block_start() + run.src.start
+    if run.is_plain() { return c.take_plain(run.text[skip..], at + skip) }
+    // Written in another way than it reads: all or nothing.
+    if at < c.hi && c.pen.block_start() + run.src.end > c.lo { c.take(run.text[skip..]) }
 }
 
 /// Whether block `ix` has something to mark.

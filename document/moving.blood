@@ -57,6 +57,27 @@ priv fn select_in(mut d: Document, move e: Editor, anchor: u64, caret: u64) {
 /// An editor over the source `from..to` of blocks `first..=last`.
 priv fn editor_over(d: Document, first: u64, last: u64, from: u64, to: u64) -> Editor { Editor.new(first, from, d.text[from..to].clone(), 0, .Blocks { more: last - first }) }
 
+/// The block the caret is in; an editor over several has it in one of them.
+pub fn Document.caret_block(d: Document) -> Option<u64> {
+    let .Some(e) = d.editor else { return .None }
+    if e.last_block() == e.block { return .Some(e.block) }
+    let k = std.num.clamp(block_at(d, e.start + e.sel.caret), e.block, e.last_block())
+    while k < e.last_block() && d.part_of_editor(k + 1).0 <= e.sel.caret { k += 1 }
+    .Some(k)
+}
+
+/// Which part of the editor's text is block `k` of those it covers, with the
+/// blank lines after it. The parts are whole lines and leave nothing out.
+pub fn Document.part_of_editor(d: Document, k: u64) -> (u64, u64) {
+    let .Some(e) = d.editor else { return (0, 0) }
+    (part_start(d, e, k), if k >= e.last_block() { e.text.len() } else { part_start(d, e, k + 1) })
+}
+
+priv fn part_start(d: Document, e: Editor, k: u64) -> u64 {
+    if k <= e.block { return 0 }
+    std.num.max(barkdown.source.line_start(d.text, d.blocks[k].start), e.start) - e.start
+}
+
 /// The line of source just below or above the editor: the first one of the next
 /// block, or the last one of the block before.
 pub fn Document.line_beside(d: Document, down: bool) -> Option<(u64, u64)> {
@@ -232,8 +253,7 @@ priv fn paragraph_edge(d: Document, anchor: u64, at: u64, down: bool) -> u64 {
 }
 
 priv fn is_on_edge_line(e: Editor, down: bool) -> bool {
-    let line = barkdown.source.line_index(e.text, e.sel.caret)
-    if down { line + 1 >= barkdown.source.line_count(e.text) } else { line == 0 }
+    if down { barkdown.source.line_end(e.text, e.sel.caret) == e.text.len() } else { barkdown.source.line_start(e.text, e.sel.caret) == 0 }
 }
 
 /// Up and Down that leave the editor: at its first or last line they step to

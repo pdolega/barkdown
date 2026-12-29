@@ -22,9 +22,35 @@ pub struct SourceRow {
 /// `code` lays out plain code lines.
 /// `measure` gives a text's width in a style at a size.
 pub fn source_rows(text: str, max_w: f32, scale: f32, tight: f32, code: bool, measure: (str, barkdown.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
+    rows_after(text, true, max_w, scale, tight, code, measure)
+}
+
+/// The rows of `from..to` of `text`, whole lines of Markdown, on their own: laid
+/// out as with all of it, the first at `y`. What comes before is over there, a
+/// fence or a list, too.
+pub fn rows_of_part(text: str, from: u64, to: u64, y: f32, max_w: f32, scale: f32, tight: f32, measure: (str, barkdown.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
+    let rows = rows_after(text[from..to], from == 0 || ends_blank(text, from - 1), max_w, scale, tight, false, measure)
+    // What follows the last line feed is the first row of the next part.
+    if to < text.len() && !rows.is_empty() { rows.truncate(rows.len() - 1) }
+    for r in mut rows {
+        r.start += from
+        r.end += from
+        r.y += y
+    }
+    rows
+}
+
+/// Whether the line that ends at `end` is blank.
+priv fn ends_blank(text: str, end: u64) -> bool {
+    let lines = source_lines(text[barkdown.source.line_start(text, end)..end], false)
+    lines[lines.len() - 1].is_blank
+}
+
+/// `starts_apart` when the line before `text` is blank, or there is none.
+priv fn rows_after(text: str, starts_apart: bool, max_w: f32, scale: f32, tight: f32, code: bool, measure: (str, barkdown.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
     let rows: Vec<SourceRow> = []
     let y: f32 = 0.0
-    let after_blank = true
+    let after_blank = starts_apart
     for line in move source_lines(text, code) {
         let size = if code { CODE_PT * scale } else { text_size(line.level, scale) }
         let h = if code { CODE_LINE_H * scale } else { line_height(size, scale, tight) }

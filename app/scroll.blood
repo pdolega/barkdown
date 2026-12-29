@@ -62,10 +62,13 @@ pub fn has_run_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> b
     let .Some(column) = w.rect_of(barkdown.view.column_id()) else { return false }
     let offset = w.scroll_of(barkdown.view.scroll_id())
     let view_h = view_height(w, app, w.vp().h)
-    for k in 0..barkdown.view.MAX_GAPS {
-        let .Some(gap) = w.rect_of(barkdown.view.gap_id(k)) else { break }
-        let y = gap.y - column.y - offset
-        if y < view_h * (1.0 + LEAST) && y + gap.h > -view_h * LEAST { return true }
+    let around = if !app.is_reading() && app.file().doc.editor is .Some(e) { barkdown.view.editor_id(e) } else { ui.Id.none() }
+    for is_inside in [false, true] {
+        for k in 0..barkdown.view.MAX_GAPS {
+            let .Some(gap) = w.rect_of(if is_inside { barkdown.view.editor_gap_id(around, k) } else { barkdown.view.gap_id(k) }) else { break }
+            let y = gap.y - column.y - offset
+            if y < view_h * (1.0 + LEAST) && y + gap.h > -view_h * LEAST { return true }
+        }
     }
     false
 }
@@ -214,7 +217,7 @@ priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     // Far away: be there at once instead of rushing past everything.
     if dy.abs() > view.h { scroll_to(mut w, barkdown.view.scroll_id(), w.scroll_of(barkdown.view.scroll_id())) }
     // What is around it may turn out taller or shorter once it is drawn.
-    if app.file().doc.focus() is .Some(block) { app.files[app.active].page.to_caret = .Some((w.scroll_of(barkdown.view.scroll_id()), block)) }
+    if app.file().caret_block() is .Some(block) { app.files[app.active].page.to_caret = .Some((w.scroll_of(barkdown.view.scroll_id()), block)) }
 }
 
 /// Scrolls the sidebar to the file being shown.
