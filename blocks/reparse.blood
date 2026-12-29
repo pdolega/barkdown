@@ -50,10 +50,12 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     let defs = Defs { blocks: [i for i in 0..blocks.len() if blocks[i].defines] }
     let place = places[0]
     let next: u64 = 1
-    if places.len() > 1 && !defs.find(blocks, old, 2 * little(new)) {
-        // Definitions would take long to read for one place after the other.
-        let last = places[places.len() - 1]
-        if last.old_to - place.from > little(new) || last.new_to - place.new_from > little(new) {
+    let last = places[places.len() - 1]
+    let is_long = last.old_to - place.from > little(new) || last.new_to - place.new_from > little(new)
+    // With other definitions than before, links anywhere may need all of the text. And
+    // many definitions would take long to read for one place after the other.
+    if (is_long || places.len() > 1) && (any_defines(blocks, places) || places.len() > 1 && !defs.find(blocks, old, 2 * little(new))) {
+        if is_long {
             blocks = parse_blocks(new)
             return Kept { head: 0, tail: 0 }
         }
@@ -100,6 +102,18 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     if changed.is_empty() || redefine(mut blocks, new, labels(changed, "]:")) { return kept }
     blocks = parse_blocks(new)
     Kept { head: 0, tail: 0 }
+}
+
+/// Whether an edit is in a block that may define links, or next to a list or quote
+/// that may.
+priv fn any_defines(blocks: Vec<Block>, places: Vec<Place>) -> bool {
+    for p in places {
+        let (from, to) = (block_at(blocks, p.from), block_at(blocks, p.old_to))
+        for i in std.num.max(from, 1) - 1..std.num.min(to + 2, blocks.len()) {
+            if blocks[i].defines && (i >= from && i <= to || blocks[i].node is .Quote { .. } | .List { .. }) { return true }
+        }
+    }
+    false
 }
 
 /// Parses `new` around `place`. That may begin at block `least`, and not go on to

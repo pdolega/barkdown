@@ -429,3 +429,17 @@ test "definitions that are long are not read for one place after the other" {
         assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
     }
 }
+test "a definition that changes along with places far away is not read piece by piece" {
+    // Whether all of the text is parsed is known by what is kept.
+    for (tail, gap, is_whole) in [("> mark\n>\n> [a]: /1\n", 3000u64, true), ("[a]: /1 \"mark\"\n", 3000, true), ("> [a]: /1\n\nmark\n", 3000, true), ("[a]: /1\n\nmark\n", 3000, false), ("> mark\n>\n> [a]: /1\n", 1, false), ("> mark\n", 3000, false)] {
+        let filler = "x\n\n```\ncode\n```\n\n${"Some [a] text.\n\n".repeat(gap)}"
+        let text = "${filler}mark\n\n${filler}***\n\n${tail}\n***\n\n${filler}"
+        let a = text.find_from("mark", 0) ?? 0
+        let b = text.find_from("mark", a + 4) ?? 0
+        let now = text.replace("mark", "entry")
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let kept = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: a, old_to: a + 4, new_from: a, new_to: a + 5 }, barkdown.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
+        assert (kept.head == 0 && kept.tail == 0) == is_whole
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+    }
+}
