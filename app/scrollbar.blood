@@ -71,15 +71,13 @@ pub fn place_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
 pub fn show_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, now: u64) {
     let seen = (app.file().id, w.scroll_of(barkdown.view.scroll_id()))
     let id = barkdown.view.thumb_id()
-    // Not `hovered`: the bar may have moved to the pointer, or away from it.
-    let over = w.rect_of(barkdown.view.scrollbar_id()) is .Some(bar) && bar.contains(w.eph.pointer_x, w.eph.pointer_y)
-    // `ui` only finds out once the pointer moves.
-    if app.scrollbar.held is .None {
-        let at_bar = w.hovered() == barkdown.view.scrollbar_id()
-        if over && w.hovered().is_none() || !over && at_bar {
-            let _ = w.eph.hover_to(if over { barkdown.view.scrollbar_id() } else { ui.Id.none() })
-            w.pending = w.pending.join(.Paint)
-        }
+    // Not `hovered`, which waits for the pointer to move: the bar may have come to
+    // it, or gone, or something may lie over it by now.
+    let bar = barkdown.view.scrollbar_id()
+    let over = w.pick(.Control, w.eph.pointer_x, w.eph.pointer_y) is .Some(top) && top.target.owner.key == bar.bits
+    if app.scrollbar.held is .None && over != (w.hovered() == bar) {
+        let _ = w.eph.hover_to(if over { bar } else { ui.Id.none() })
+        w.pending = w.pending.join(.Paint)
     }
     let changed = app.scrollbar.look_again(now, seen, over)
     let is_drawn = w.slab.shown.find(id) is .Some(_)
@@ -119,9 +117,9 @@ struct Typing {
 }
 
 /// Comes before `ui` acts on an input. None while the app is about to move the
-/// keyboard itself, such as after a switch to another file.
+/// keyboard elsewhere, such as after a switch to another file.
 fn typing_in(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> Option<Typing> {
-    if w.focused().is_none() || app.on_page != app.file().id || app.file().scroll.focus_turns > 0 { return .None }
+    if w.focused().is_none() || app.on_page != app.file().id || app.file().scroll.focus_turns > 0 && w.focused() != barkdown.view.focus_target(app) { return .None }
     .Some(Typing { focus: w.eph.focus, owner: w.eph.focus_owner, caret: w.eph.caret, selection: w.eph.selection, by_pointer: w.eph.pointer_focus })
 }
 

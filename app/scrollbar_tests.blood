@@ -1090,3 +1090,56 @@ test "in the window loop a press on the scrollbar while text is composed keeps t
         assert app.files[0].find is .Some(find) && find.query == "lixne"
     }
 }
+test "in the window loop something laid over the scrollbar takes the pointer, and the window comes to rest" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for reading in [false, true] {
+            let app = showing(lines(40))
+            app.files[0].reading = reading
+            let r = windowed(mut app)
+            defer r.close()
+            run_turns(mut r, mut app)
+            hide_bar(mut r, mut app)
+            batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, 813 * 16, 220 * 16)])
+            assert is_hovered(mut r)
+            batch(mut r, mut app, [(ui.engine.EV_KEY, 1, 112, 0)])
+            assert app.switcher is .Some(_) && !is_hovered(mut r)
+            let t = barkdown.app.Turn {}
+            for _ in 0..4 { one_turn(mut r, mut app, mut t) }
+            for _ in 0..8 {
+                one_turn(mut r, mut app, mut t)
+                assert !is_busy(mut r)
+            }
+            for _ in 0..2 {
+                pass(mut app)
+                run_turns(mut r, mut app)
+            }
+            assert app.scrollbar.showing is .Hidden
+        }
+    }
+}
+test "in the window loop the thumb is wide when the window shrinks to a pointer that was over the text" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(lines(40))
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        hide_bar(mut r, mut app)
+        batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, 600 * 16, 220 * 16)])
+        batch(mut r, mut app, [(ui.engine.EV_RESIZE, 0, 607 * 16, 640 * 16)])
+        assert app.scrollbar.showing is .Shown && is_hovered(mut r)
+    }
+}
+test "in the window loop a press right behind a mode change keeps the caret of the find field" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(lines(40))
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        find_line(mut r, mut app, 102)
+        batch(mut r, mut app, [(ui.engine.EV_KEY, 1, 101, 0)])
+        assert app.is_reading()
+        batch(mut r, mut app, [(ui.engine.EV_KEY, 1, 101, 0), (ui.engine.EV_MOVE, 0, 813 * 16, 500 * 16), (ui.engine.EV_DOWN, 0, 813 * 16, 500 * 16), (ui.engine.EV_UP, 0, 813 * 16, 500 * 16)])
+        type_x(mut r, mut app)
+        assert !app.is_reading() && app.files[0].find is .Some(find) && find.query == "lixne"
+    }
+}
