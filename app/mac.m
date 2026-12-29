@@ -300,6 +300,23 @@ void barkdown_place_window(const uint8_t *name, size_t len) {
     }
 }
 
+// --- Numbers ------------------------------------------------------------------
+
+// Writes `n` as `locale` does, or as the user has it set in System Settings when
+// that is empty. The formatter is made anew each time, which takes microseconds:
+// one that is kept would keep the settings it was made with.
+uint64_t barkdown_format_count(uint64_t n, const uint8_t *locale, size_t locale_len, uint8_t *out, size_t cap) {
+    @autoreleasepool {
+        NSNumberFormatter *format = [NSNumberFormatter new];
+        format.numberStyle = NSNumberFormatterDecimalStyle;
+        if (locale_len) format.locale = [NSLocale localeWithLocaleIdentifier:[[NSString alloc] initWithBytes:locale length:locale_len encoding:NSUTF8StringEncoding]];
+        NSData *text = [[format stringFromNumber:@(n)] dataUsingEncoding:NSUTF8StringEncoding];
+        if (text.length > cap) return 0;
+        [text getBytes:out length:text.length];
+        return text.length;
+    }
+}
+
 // For the tests: what is allocated now, and the memory of this process as Activity
 // Monitor shows it. That has also what was freed and is kept for later.
 uint64_t barkdown_heap_live(void) {
