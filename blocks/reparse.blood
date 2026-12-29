@@ -116,7 +116,7 @@ priv fn uses(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> u64 
     for p in places {
         let (from, to) = (block_at(blocks, p.from), block_at(blocks, p.old_to))
         for i in std.num.max(from, read + 1) - 1..std.num.min(to + 2, blocks.len()) {
-            if !blocks[i].defines || !(i >= from && i <= to || blocks[i].node is .Quote { .. } | .List { .. }) { continue }
+            if !blocks[i].defines || !(i >= from && i <= to || blocks[i].kind is .Quote | .List) { continue }
             names.add(old[blocks[i].start..blocks[i].end], "]:")
             read = i + 1
         }
@@ -137,7 +137,7 @@ priv fn uses(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> u64 
 priv fn cost(b: Block) -> u64 {
     let size = b.end - b.start
     // Tabs may be more in there than in the source.
-    size - std.num.min(code_len(b.node), size) / 5 * 4 + 50 + 60 * parts(b.node)
+    size - std.num.min(b.code.to_u64(), size) / 5 * 4 + 50 + 60 * b.parts.to_u64()
 }
 
 /// The `cost` of blocks `from..to`.
@@ -301,14 +301,14 @@ priv fn can_begin(blocks: Vec<Block>, text: str, i: u64, from: u64) -> bool {
     if stands_alone(text, blocks[i]) { return true }
     // Hidden source is one block up to the next that shows, so that one may join it.
     if !blocks[i - 1].hidden && blank_line_above(text, blocks[i]) is .Some(_) { return true }
-    starts_line(text, blocks[i]) && (!blocks[i - 1].hidden || blocks[i].node is .Quote { .. } | .List { .. })
+    starts_line(text, blocks[i]) && (!blocks[i - 1].hidden || blocks[i].kind is .Quote | .List)
 }
 
 /// Whether `b` shows and begins a line that starts the same block with no text above.
 priv fn starts_line(text: str, b: Block) -> bool {
     let line = row_start(text, b.start)
     // What starts a table right below text would be a list or code without that.
-    !b.hidden && !(b.node is .Table { .. }) && is_blank_in(text, line, b.start) && !text[line..].starts_with(BYTE_ORDER_MARK)
+    !b.hidden && !(b.kind is .Table) && is_blank_in(text, line, b.start) && !text[line..].starts_with(BYTE_ORDER_MARK)
 }
 
 /// Whether block `i` starts after an edit up to `to` and all that matters for it.
@@ -337,14 +337,14 @@ priv fn stands_alone(text: str, b: Block) -> bool {
     let at = row_start(text, b.start)
     let i = std.text.skip_bytes(text, at) { c => c == ' ' }
     if b.hidden || i > at + 3 || i < b.start || i >= text.len() { return false }
-    match b.node {
+    match b.kind {
         .Heading { .. } => {
             let end = std.text.skip_bytes(text, i) { c => c == '#' }
             end > i && end <= i + 6 && (end == text.len() || std.text.is_ascii_space(text.byte(end)))
         }
-        .Code { .. } | .Diagram { .. } => text.byte(i) == '`' || text.byte(i) == '~'
+        .Code | .Diagram => text.byte(i) == '`' || text.byte(i) == '~'
         .Rule => text.byte(i) == '*' || text.byte(i) == '_'
-        .Raw { .. } => text[i..].starts_with("<!--")
+        .Raw => text[i..].starts_with("<!--")
         _ => false
     }
 }
@@ -400,10 +400,10 @@ priv fn meeting(blocks: Vec<Block>, fresh: Vec<Block>, old: str, first: u64, las
         if fresh[n].hidden != blocks[i].hidden { continue }
         let apart = blank_line_above(old, blocks[i]) is .Some(blank) && blank > old_to
         // Text right above can make a table of what was a list.
-        if fresh[n].node is .Table { .. } && !apart { continue }
+        if fresh[n].kind is .Table && !apart { continue }
         // Below a definition without a blank line, a `---` is no rule but text.
         let below_hidden = i > 0 && blocks[i - 1].hidden || n > 0 && fresh[n - 1].hidden || n == 0 && first > 0 && blocks[first - 1].hidden
-        if !below_hidden || apart || stands_alone(old, blocks[i]) || blocks[i].node is .Quote { .. } { return .Some((i, n)) }
+        if !below_hidden || apart || stands_alone(old, blocks[i]) || blocks[i].kind is .Quote { return .Some((i, n)) }
     }
     if last == blocks.len() { .Some((last, fresh.len())) } else { .None }
 }
@@ -733,7 +733,7 @@ priv fn redefine(mut blocks: Vec<Block>, text: str, names: Labels) -> bool {
     for i in 0..blocks.len() {
         if !blocks[i].refers || !names.any_in(text[blocks[i].start..blocks[i].end], "]") { continue }
         // A list may go on in hidden source, which can make it a loose one.
-        if blocks[i].node is .List { .. } && i + 1 < blocks.len() && blocks[i + 1].hidden && is_indented(text, blocks[i + 1]) { return false }
+        if blocks[i].kind is .List && i + 1 < blocks.len() && blocks[i + 1].hidden && is_indented(text, blocks[i + 1]) { return false }
         let line = row_start(text, blocks[i].start)
         found.push((i, part.len() + blocks[i].start - line))
         part.push(text[line..blocks[i].end])
@@ -749,7 +749,7 @@ priv fn redefine(mut blocks: Vec<Block>, text: str, names: Labels) -> bool {
     for k in 0..found.len() {
         let (i, at) = found[k]
         let (b, was) = (fresh[2 * k].clone(), blocks[i].clone())
-        if b.start != at || b.end - b.start != was.end - was.start || b.hidden || !same_kind(b.node, was.node) { return false }
+        if b.start != at || b.end - b.start != was.end - was.start || b.hidden || !same_kind(b.kind, was.kind) { return false }
         b.start = was.start
         b.end = was.end
         blocks[i] = move b
@@ -757,13 +757,10 @@ priv fn redefine(mut blocks: Vec<Block>, text: str, names: Labels) -> bool {
     true
 }
 
-priv fn same_kind(a: Node, b: Node) -> bool {
+priv fn same_kind(a: Kind, b: Kind) -> bool {
     match a {
         .Heading { .. } => b is .Heading { .. }
-        .Para { .. } => b is .Para { .. }
-        .Quote { .. } => b is .Quote { .. }
-        .List { .. } => b is .List { .. }
-        .Table { .. } => b is .Table { .. }
+        .Para | .Quote | .List | .Table => a == b
         _ => false
     }
 }
@@ -774,7 +771,7 @@ priv fn definition(blocks: Vec<Block>, text: str, i: u64) -> str { text[definiti
 priv fn definition_start(blocks: Vec<Block>, text: str, i: u64) -> u64 {
     let start = blocks[i].start
     // Hidden source that is indented may belong to the list above it.
-    if i > 0 && blocks[i].hidden && is_indented(text, blocks[i]) && blocks[i - 1].node is .List { .. } { start = blocks[i - 1].start }
+    if i > 0 && blocks[i].hidden && is_indented(text, blocks[i]) && blocks[i - 1].kind is .List { start = blocks[i - 1].start }
     // How far it is indented matters for the lines after it.
     while start > 0 && is_blank_in(text, start - 1, start) { start -= 1 }
     // Only here the parser drops this mark by itself.
@@ -817,7 +814,7 @@ priv fn put_in(mut blocks: Vec<Block>, move pieces: Vec<Piece>) {
             }
         }
     } else {
-        let all = Vec.with_capacity<Block>(blocks.len() + pieces.len())
+        let all = Vec.with_capacity<Block>(at)
         let i: u64 = 0
         let k: u64 = 0
         for b in move std.mem.take(mut blocks) {

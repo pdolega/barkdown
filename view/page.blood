@@ -54,6 +54,9 @@ pub fn gap_id(k: u64) -> ui.Id { column_id().child("skipped${k}") }
 /// Around the visible blocks, the editor and the block with the keyboard.
 pub const MAX_GAPS: u64 = 4
 
+/// Rows that are not drawn at the upper or lower end of the editor inside `around`.
+pub fn row_gap_id(around: ui.Id, below: bool) -> ui.Id { around.child("ed").child(if below { "below" } else { "above" }).child("skipped") }
+
 /// What there is under the last block, in a window `window_h` tall.
 pub fn page_tail(window_h: f32) -> f32 { TOP_PAD + window_h * EMPTY }
 
@@ -203,7 +206,7 @@ priv fn space_after(app: barkdown.state.App, ix: u64) -> f32 {
     if ix + 1 >= app.file().doc.blocks.len() { return usual }
     // The caret stands on an empty line there.
     if !app.is_reading() && app.file().doc.editor is .Some(e) && e.is_gap() && e.block == ix { return usual }
-    barkdown.layout.space_between(app.file().doc.blocks[ix].node, app.file().doc.blocks[ix + 1].node, look.scale)
+    barkdown.layout.space_between(app.file().doc.blocks[ix].kind, app.file().doc.blocks[ix + 1].kind, look.scale)
 }
 
 /// Block `ix` rendered; a click focuses it at the character under the pointer.
@@ -211,15 +214,16 @@ priv fn space_after(app: barkdown.state.App, ix: u64) -> f32 {
 priv fn draw_rendered(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) -> (Vec<barkdown.layout.RenderedRow>, f32) {
     let ink = Pen { app, block: ix }
     let space = space_after(app, ix)
+    let node = app.file().doc.node(ix)
     let h: f32 = 0.0
     // The space between blocks is the block's own bottom padding, so a click
     // there lands in the block above instead of in a dead strip.
     v.col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(space) }) { mut v =>
         if !is_marked(app, ix) {
-            h = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v)
+            h = ink.render(node, Spot { width }, mut v)
         } else {
             v.stack("marked", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                v.col("body", ui.Box { w: .Fill }) { mut v => h = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v) }
+                v.col("body", ui.Box { w: .Fill }) { mut v => h = ink.render(node, Spot { width }, mut v) }
                 draw_marks(app, ix, ink.rows, mut v)
             }
         }
@@ -236,38 +240,41 @@ priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width:
     let h = space_after(app, last)
     let area = ui.Box { w: .Fill, pad: bottom_pad(h) }
     // HTML, and code that is only indented, whose area is not a code editor.
-    let plain = e.is_code() || !e.is_gap() && e.block == last && last < app.file().doc.blocks.len() && (app.file().doc.blocks[last].node.is_code() || app.file().doc.blocks[last].node is .Raw { .. })
+    let plain = e.is_code() || !e.is_gap() && e.block == last && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].kind is .Code | .Diagram | .Raw
     let language = app.file().doc.language(e.block)
     let field = app.file().language_field()
     let layout = lay_out(e, language, look, width, plain, mut v)
     layout.goal_x = app.file().goal_x ?? layout.caret_x
     if layout.caret_row + 1 == layout.rows.len() { layout.below = offset_beside(app.file().doc, true, layout.goal_x, look, width, mut v) }
     if layout.caret_row == 0 { layout.above = offset_beside(app.file().doc, false, layout.goal_x, look, width, mut v) }
+    let pictures = if last == e.block && !e.is_gap() { own_pictures(app, last, width) } else { [] }
+    // A selection may be the whole of a long document.
+    let part = if e.is_gap() { (0.0f32, layout.height) } else { app.file().page.part_in_reach(barkdown.state.Edited { from: e.block, last }, layout.height + h + pictures.fold(0.0f32) { sum, p => sum + p.1.h }) }
     if e.is_gap() {
-        v.col("gap", area) { mut v => h += paint_editor(e, layout, language, .None, look, width, mut v) }
+        v.col("gap", area) { mut v => h += paint_editor(e, layout, part, language, .None, look, width, mut v) }
     } else {
         v.col_ix(e.block, area) { mut v =>
-            h += paint_editor(e, layout, language, field, look, width, mut v)
-            if last == e.block && last < app.file().doc.blocks.len() { h += draw_own_pictures(app, last, width, mut v) }
+            h += paint_editor(e, layout, part, language, field, look, width, mut v)
+            for (i, size, id) in pictures {
+                v.image("pic${i}", size, id)
+                h += size.h
+            }
         }
     }
     v.on_input(|move ev| editor_reply(app, e, layout, move ev))
     h
 }
 
-/// The pictures of the paragraph being edited, under its source: they stay in
-/// sight and what follows them does not jump. Answers how tall they are.
-priv fn draw_own_pictures(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) -> f32 {
-    let h: f32 = 0.0
-    let .Para { runs, .. } = app.file().doc.blocks[ix].node else { return h }
+/// The pictures of the paragraph being edited, which go under its source: they stay
+/// in sight and what follows them does not jump. Which run each is, and how big.
+priv fn own_pictures(app: barkdown.state.App, ix: u64, width: f32) -> Vec<(u64, ui.Size, ui.ImageId)> {
+    let out: Vec<(u64, ui.Size, ui.ImageId)> = []
+    if ix >= app.file().doc.blocks.len() { return out }
+    let .Para { runs, .. } = app.file().doc.node(ix) else { return out }
     for i in 0..runs.len() {
-        if runs[i].image is .Some(target) && barkdown.pictures.find_loaded(app.file().pictures, app.file().doc.file.path, target) is .Some(p) {
-            let size = p.fit(width, app.look().scale)
-            v.image("pic${i}", size, p.id)
-            h += size.h
-        }
+        if runs[i].image is .Some(target) && barkdown.pictures.find_loaded(app.file().pictures, app.file().doc.file.path, target) is .Some(p) { out.push((i, p.fit(width, app.look().scale), p.id)) }
     }
-    h
+    out
 }
 
 priv fn bottom_pad(h: f32) -> ui.Insets { ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: h, specified: true } }

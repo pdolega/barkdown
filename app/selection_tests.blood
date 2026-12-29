@@ -1,0 +1,176 @@
+// A selection over blocks is one editor over all of them, which may be the whole of
+// a long file. Only its rows near the visible part are painted; nobody may notice.
+namespace barkdown.tests
+
+/// The texts and boxes the editor paints, but for its caret, and where they are in it.
+fn painted_rows(d: Desk) -> Vec<(str, ui.Rect)> {
+    let decl = d.w.slab.v.decl
+    let own = editor_node(d)
+    let out: Vec<(str, ui.Rect)> = []
+    for p in decl.paint_texts {
+        if decl.id[p.node.to_u64()] != own { continue }
+        let from = p.byte_off.to_u64()
+        out.push((std.text.from_utf8_slice(decl.bytes[from..from + p.byte_len.to_u64()]) ?? "", ui.Rect.new(p.x, p.y, p.w, p.h)))
+    }
+    for p in decl.paints { if decl.id[p.node.to_u64()] == own && p.mark.at.w != 1.5 { out.push(("", p.mark.at)) } }
+    out
+}
+fn editor_node(d: Desk) -> ui.Id { if d.app.file().doc.editor is .Some(e) { barkdown.view.editor_id(e) } else { ui.Id.none() } }
+
+/// What a window that shows the whole page paints in the part that `d` shows, but
+/// `d` does not; "" when there is nothing.
+fn unpainted(d: Desk, whole: Desk) -> str {
+    let page = rect(d, barkdown.view.scroll_id())
+    // The page may have been scrolled since it was laid out, as after its first draw.
+    let upper = scrolled(d) - (rect(d, editor_node(d)).y - rect(d, barkdown.view.column_id()).y)
+    let here = painted_rows(d)
+    for (text, at) in painted_rows(whole) {
+        if at.y + at.h <= upper || at.y >= upper + page.h { continue }
+        if !here.any({ x => x.0 == text && x.1 == at }) { return "'${text}' at ${at.y} of ${upper}" }
+    }
+    ""
+}
+/// The same document and selection in a window as tall as the page.
+fn all_of(d: Desk) -> Desk {
+    let whole = open_in(showing(d.app.file().doc.text), 800.0, 60000.0)
+    let (from, to) = d.app.file().doc.selection() ?? (0, 0)
+    whole.app.files[0].doc.select(from, to)
+    settle(mut whole)
+    whole
+}
+test "of a selection over a long page only what is near is painted" {
+    let d = open(mixed(300))
+    click_block(mut d, 0)
+    d.app.files[0].doc.select_all()
+    settle(mut d)
+    let whole = all_of(d)
+    let rows = painted_rows(whole).len()
+    assert rows > 5000 && painted_rows(d).len() < rows / 20
+    // Also far down, and one letter in place of it all.
+    for _ in 0..5 { wheel(mut d, 5000.0) }
+    assert scrolled(d) > 20000.0 && painted_rows(d).len() < rows / 20 && unpainted(d, whole) == ""
+}
+test "scrolling over a long selection never shows a hole" {
+    for part in 0..3u64 {
+        let d = open(mixed(40))
+        click_block(mut d, 0)
+        let n = block_count(d)
+        let (first, last) = [(0u64, n - 1), (n / 3, n - 1), (n / 4, n / 2)][part]
+        let (from, to) = (d.app.file().doc.blocks[first].start, d.app.file().doc.blocks[last].end)
+        d.app.files[0].doc.select(from, to)
+        settle(mut d)
+        let whole = all_of(d)
+        let r = part + 1
+        for step in 0..90 {
+            let dy = [70.0f32, 330.0, 900.0, 4000.0][roll(mut r) % 4]
+            wheel(mut d, if step / 30 % 2 == 0 { dy } else { -dy })
+            assert unpainted(d, whole) == ""
+            // Under a selection up to the end there is nothing else to fill it.
+            assert last + 1 == n || is_filled(d)
+        }
+    }
+}
+test "the first draw of a selection has the rows in sight" {
+    let r: u64 = 3
+    for _ in 0..60 {
+        let d = open(mixed(12))
+        click_block(mut d, 0)
+        for _ in 0..roll(mut r) % 5 { wheel(mut d, 900.0) }
+        let n = block_count(d)
+        let (a, b) = (roll(mut r) % n, roll(mut r) % n)
+        let doc = d.app.file().doc
+        let (from, to) = (doc.blocks[std.num.min(a, b)].start, doc.blocks[std.num.max(a, b)].end)
+        d.app.files[0].doc.select(if a < b { from } else { to }, if a < b { to } else { from })
+        draw_once(mut d)
+        let whole = all_of(d)
+        assert unpainted(d, whole) == ""
+        draw_once(mut d)
+        assert unpainted(d, whole) == ""
+    }
+}
+test "Shift with the arrows goes on beyond the rows that are painted" {
+    let d = open(mixed(20))
+    click_block(mut d, 0)
+    for _ in 0..80 { hit(mut d, .Down, ui.Mods { shift: true }) }
+    assert unpainted(d, all_of(d)) == ""
+    hit(mut d, .Down, ui.Mods { cmd: true, shift: true })
+    let (_, to) = d.app.file().doc.selection() ?? (0, 0)
+    assert to == d.app.file().doc.blocks[block_count(d) - 1].end
+    assert unpainted(d, all_of(d)) == ""
+    for _ in 0..80 { hit(mut d, .Up, ui.Mods { shift: true }) }
+    assert unpainted(d, all_of(d)) == ""
+}
+test "in the window a long selection scrolled with the wheel is painted in time" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(lines(400))
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        app.files[0].doc.select_all()
+        r.invalidate(ui.app.MAIN)
+        run_turns(mut r, mut app)
+        post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+        let t = barkdown.app.Turn {}
+        barkdown.app.finish_turn(mut r, mut app, mut t)
+        let around = barkdown.view.block_id(0)
+        for _ in 0..40 {
+            post(mut r, mut app, ui.engine.EV_SCROLL, 0, -100 * 16)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+            let page = seen_at(mut r, barkdown.view.scroll_id()).0
+            let below = seen_at(mut r, barkdown.view.row_gap_id(around, true)).0
+            assert below.h > 0.0 && below.y >= page.y + page.h
+        }
+        assert seen_at(mut r, barkdown.view.row_gap_id(around, false)).0.h > 0.0
+        // And back up.
+        for _ in 0..30 {
+            post(mut r, mut app, ui.engine.EV_SCROLL, 0, 100 * 16)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+            let page = seen_at(mut r, barkdown.view.scroll_id()).0
+            let above = seen_at(mut r, barkdown.view.row_gap_id(around, false)).0
+            assert above.y + above.h <= page.y
+        }
+        // `ui` lays out one frame for another window size before it is drawn anew.
+        for h in [250i32, 1000] {
+            post(mut r, mut app, ui.engine.EV_RESIZE, 800 * 16, h * 16)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+            let page = seen_at(mut r, barkdown.view.scroll_id()).0
+            let below = seen_at(mut r, barkdown.view.row_gap_id(around, true)).0
+            assert below.h > 0.0 && below.y >= page.y + page.h
+            run_turns(mut r, mut app)
+        }
+    }
+}
+test "a selection far shorter than what it covers has its rows in sight at once" {
+    // At the end of the page, which its source moves up by more than a window.
+    let d = open_in(in_folder("start\n\n${"![pic](p.png)\n\n".repeat(4)}${lines(60)}"), 800.0, 600.0)
+    d.app.files[0].pictures.push(picture(1400))
+    settle(mut d)
+    for _ in 0..5 { wheel(mut d, 5000.0) }
+    let before = scrolled(d)
+    click_block(mut d, block_count(d) - 1)
+    d.app.files[0].doc.select_all()
+    draw_once(mut d)
+    assert scrolled(d) < before - 2000.0
+    let whole = all_of(d)
+    assert unpainted(d, whole) == ""
+    draw_once(mut d)
+    assert unpainted(d, whole) == ""
+}
+test "a paragraph with a tall picture has its rows in sight at another size at once" {
+    let d = open_in(in_folder("${"some text\n".repeat(200)}![pic](p.png)"), 800.0, 600.0)
+    d.app.files[0].pictures.push(picture(3000))
+    settle(mut d)
+    click_block(mut d, 0)
+    wheel(mut d, 3500.0)
+    d.w.input_with(mut d.app, ui.Input.Key { key: .Char { ch: '=' }, mods: CMD }, barkdown.view.draw, barkdown.app.on_cmd)
+    let was = d.app.look().scale
+    draw_once(mut d)
+    let shown = scrolled(d) + rect(d, barkdown.view.column_id()).y
+    let below = rect(d, barkdown.view.row_gap_id(editor_node(d), true))
+    // Measured from where the page is scrolled to by now.
+    let y = below.y - rect(d, barkdown.view.column_id()).y - scrolled(d)
+    assert was > 1.0 && shown > 0.0 && (below.h <= 0.0 || y >= rect(d, barkdown.view.scroll_id()).h)
+}

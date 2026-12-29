@@ -7,7 +7,8 @@ pub fn Document.takes_language(d: Document, ix: u64) -> bool { ix < d.blocks.len
 /// The language of block `ix`, "" for none.
 pub fn Document.language(d: Document, ix: u64) -> str {
     if ix >= d.blocks.len() { return "" }
-    match d.blocks[ix].node {
+    if !d.blocks[ix].kind.is_code() { return "" }
+    match d.node(ix) {
         .Code { language, .. } | .Diagram { language, .. } => language.clone()
         _ => ""
     }

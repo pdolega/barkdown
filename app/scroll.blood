@@ -64,8 +64,10 @@ pub fn has_run_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> b
     let .Some(column) = w.rect_of(barkdown.view.column_id()) else { return false }
     let offset = w.scroll_of(barkdown.view.scroll_id())
     let view_h = view_height(w, app, w.vp().h)
-    for k in 0..barkdown.view.MAX_GAPS {
-        let .Some(gap) = w.rect_of(barkdown.view.gap_id(k)) else { break }
+    let gaps = [barkdown.view.gap_id(k) for k in 0..barkdown.view.MAX_GAPS]
+    if app.file().doc.editor is .Some(e) { for below in [false, true] { gaps.push(barkdown.view.row_gap_id(barkdown.view.editor_id(e), below)) } }
+    for id in gaps {
+        let .Some(gap) = w.rect_of(id) else { continue }
         let y = gap.y - column.y - offset
         if y < view_h * (1.0 + LEAST) && y + gap.h > -view_h * LEAST { return true }
     }

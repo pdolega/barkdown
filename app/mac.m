@@ -1,4 +1,6 @@
 #import <AppKit/AppKit.h>
+#include <mach/mach.h>
+#include <malloc/malloc.h>
 #include <crt_externs.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -296,4 +298,19 @@ void barkdown_place_window(const uint8_t *name, size_t len) {
             }];
         }
     }
+}
+
+// For the tests: what is allocated now, and the memory of this process as Activity
+// Monitor shows it. That has also what was freed and is kept for later.
+uint64_t barkdown_heap_live(void) {
+    malloc_statistics_t s;
+    malloc_zone_statistics(NULL, &s);
+    return s.size_in_use;
+}
+
+uint64_t barkdown_memory_used(void) {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &n) != KERN_SUCCESS) return 0;
+    return info.phys_footprint;
 }

@@ -2,8 +2,8 @@
 // goes through the same texts, though both only look at what changed.
 namespace barkdown.tests
 
-/// All there is to know of `blocks`.
-fn told(blocks: Vec<barkdown.blocks.Block>) -> str { std.text.join(["${b.start}..${b.end}${if b.hidden { " hidden" } else { "" }}${if b.defines { " defines" } else { "" }}${if b.pictures { " pictures" } else { "" }} ${told_node(b.node)}" for b in blocks], "\n") }
+/// All there is to know of the `blocks` of `text`.
+fn told(blocks: Vec<barkdown.blocks.Block>, text: str) -> str { std.text.join(["${b.start}..${b.end}${if b.hidden { " hidden" } else { "" }}${if b.defines { " defines" } else { "" }}${if b.pictures { " pictures" } else { "" }} ${told_node(b.node(text))}" for b in blocks], "\n") }
 
 fn told_node(node: barkdown.blocks.Node) -> str {
     match node {
@@ -30,11 +30,11 @@ fn update_fault(mut blocks: Vec<barkdown.blocks.Block>, text: str, from: u64, to
     let now = "${text[0..from]}${new}${text[to..]}"
     let kept = update_blocks(mut blocks, text, now, from, to, from + new.len())
     let whole = barkdown.blocks.parse_blocks(now)
-    if told(blocks) == told(whole) && kept.head + kept.tail <= whole.len() { return "" }
+    if told(blocks, now) == told(whole, now) && kept.head + kept.tail <= whole.len() { return "" }
     let i: u64 = 0
-    while i < blocks.len() && i < whole.len() && told([blocks[i].clone()]) == told([whole[i].clone()]) { i += 1 }
-    let here = if i < blocks.len() { told([blocks[i].clone()]) } else { "nothing" }
-    let there = if i < whole.len() { told([whole[i].clone()]) } else { "nothing" }
+    while i < blocks.len() && i < whole.len() && told([blocks[i].clone()], now) == told([whole[i].clone()], now) { i += 1 }
+    let here = if i < blocks.len() { told([blocks[i].clone()], now) } else { "nothing" }
+    let there = if i < whole.len() { told([whole[i].clone()], now) } else { "nothing" }
     "${here} not ${there} after ${from}..${to} -> ${std.text.show(new)} of ${std.text.show(text)}"
 }
 
@@ -223,7 +223,7 @@ test "a definition elsewhere does not change how the text is taken apart" {
 }
 
 test "pictures are found in every kind of block" {
-    for text in ["# ![a](p.png)", "![a](p.png)", "> ![a](p.png)", "- ![a](p.png)", "| ![a](p.png) |\n|---|", "![a][r]\n\n[r]: p.png"] { assert barkdown.blocks.picture_targets(barkdown.blocks.parse_blocks(text)) == ["p.png"] }
+    for text in ["# ![a](p.png)", "![a](p.png)", "> ![a](p.png)", "- ![a](p.png)", "| ![a](p.png) |\n|---|", "![a][r]\n\n[r]: p.png"] { assert barkdown.blocks.picture_targets(barkdown.blocks.parse_blocks(text), text) == ["p.png"] }
 }
 test "names of links that fold to several letters" {
     let known = [("\u{df}", "sS"), ("\u{1e9e}", "ss"), ("\u{130}", "i\u{307}"), ("O\u{fb03}ce", "office"), ("\u{1fc6}", "\u{3b7}\u{342}"), ("\u{1f80}", "\u{1f00}\u{3b9}"), ("\u{587}", "\u{565}\u{582}"), ("\u{149}", "\u{2bc}N")]
@@ -231,7 +231,7 @@ test "names of links that fold to several letters" {
         let text = "[s]: /u\n\n[x][${used}]\n\nb\n\n[${def}]: /x\n"
         let blocks = barkdown.blocks.parse_blocks(text)
         // It is one name to the parser, and to an edit of either.
-        assert told(blocks).contains("/x|")
+        assert told(blocks, text).contains("/x|")
         for find in ["[x]", "/x"] { assert update_fault(mut blocks.clone(), text, text.find(find) ?? 0, (text.find(find) ?? 0) + 1, "y") == "" }
     } }
 }
@@ -260,7 +260,7 @@ fn places_run(from: u64, to: u64) -> str {
             if places.is_empty() { continue }
             let kept = barkdown.blocks.update_places(mut blocks, text, now, places)
             let whole = barkdown.blocks.parse_blocks(now)
-            if told(blocks) != told(whole) || kept.head + kept.tail > whole.len() { return "seed ${seed}: ${told(blocks)} not ${told(whole)} for ${std.text.show(now)} of ${std.text.show(text)}" }
+            if told(blocks, now) != told(whole, now) || kept.head + kept.tail > whole.len() { return "seed ${seed}: ${told(blocks, now)} not ${told(whole, now)} for ${std.text.show(now)} of ${std.text.show(text)}" }
             text = move now
         }
     }
@@ -276,7 +276,7 @@ test "places far apart are updated on their own" {
         let now = text.replace("here", new)
         let many = blocks.clone()
         let _ = barkdown.blocks.update_places(mut many, text, now, places)
-        assert told(many) == told(barkdown.blocks.parse_blocks(now))
+        assert told(many, now) == told(barkdown.blocks.parse_blocks(now), now)
     }
 }
 
@@ -303,7 +303,7 @@ test "places next to links far from their definitions" {
         }
         let blocks = barkdown.blocks.parse_blocks(text)
         let _ = barkdown.blocks.update_places(mut blocks, text, now, places)
-        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+        assert told(blocks, now) == told(barkdown.blocks.parse_blocks(now), now)
     }
 }
 test "a definition behind a byte order mark is looked up more than once" {
@@ -334,7 +334,7 @@ fn shared_run(from: u64, to: u64) -> str {
         let at = end + b - a_to
         let _ = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: a, old_to: a_to, new_from: a, new_to: end }, barkdown.blocks.Place { from: b, old_to: b_to, new_from: at, new_to: at + two.len() }])
         let whole = barkdown.blocks.parse_blocks(now)
-        if told(blocks) != told(whole) { return "seed ${seed}: ${told(blocks)} not ${told(whole)} for ${std.text.show(now)} of ${std.text.show(text)}" }
+        if told(blocks, now) != told(whole, now) { return "seed ${seed}: ${told(blocks, now)} not ${told(whole, now)} for ${std.text.show(now)} of ${std.text.show(text)}" }
     }
     ""
 }
@@ -344,7 +344,7 @@ test "a hidden block reaches up into what the edit above left blank" {
     let now = "a\n\n   \r[x]:\n-a\n\n"
     let blocks = barkdown.blocks.parse_blocks(text)
     let _ = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: 3, old_to: 5, new_from: 3, new_to: 6 }, barkdown.blocks.Place { from: 11, old_to: 15, new_from: 12, new_to: 13 }])
-    assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+    assert told(blocks, now) == told(barkdown.blocks.parse_blocks(now), now)
 }
 test "a place that is read further than most takes the next one along" { assert places_run(2100322154, 2100322155) == "" }
 test "a definition below a list that is read with it counts as one below" {
@@ -363,7 +363,7 @@ test "definitions of one name in and below what is read, for several places" {
         let shift = b - 4 + new.len()
         let blocks = barkdown.blocks.parse_blocks(text)
         let _ = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: 0, old_to: 4, new_from: 0, new_to: new.len() }, barkdown.blocks.Place { from: b, old_to: b + 4, new_from: shift, new_to: shift + new.len() }])
-        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+        assert told(blocks, now) == told(barkdown.blocks.parse_blocks(now), now)
     } } }
 }
 test "a source with more than one name does not bring another one in front" {
@@ -379,7 +379,7 @@ test "names that come along with one defined in and below what is read" {
         let now = text.replace("mark", "entry")
         let blocks = barkdown.blocks.parse_blocks(text)
         let _ = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: 0, old_to: 4, new_from: 0, new_to: 5 }, barkdown.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
-        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+        assert told(blocks, now) == told(barkdown.blocks.parse_blocks(now), now)
     } } }
 }
 test "a list with definitions and an indented one below it are two sources" { assert places_run(3400458714, 3400458715) == "" && places_run(3400841433, 3400841434) == "" }
@@ -397,7 +397,7 @@ test "all of the text is parsed when a part and the definitions for it are longe
     }
     let kept = barkdown.blocks.update_places(mut blocks, text, now, places)
     assert kept.head == 0 && kept.tail == 0
-    assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+    assert told(blocks, now) == told(barkdown.blocks.parse_blocks(now), now)
 }
 
 test "a definition is found after any marks in its line" {
@@ -410,7 +410,7 @@ test "a definition is found after any marks in its line" {
             let now = t.replace("mark", "entry")
             let blocks = barkdown.blocks.parse_blocks(t)
             let _ = barkdown.blocks.update_places(mut blocks, t, now, [barkdown.blocks.Place { from: a, old_to: a + 4, new_from: a, new_to: a + 5 }, barkdown.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
-            assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+            assert told(blocks, now) == told(barkdown.blocks.parse_blocks(now), now)
         }
     }
 }
@@ -433,7 +433,7 @@ test "definitions that are long are not read for one place after the other" {
         let blocks = barkdown.blocks.parse_blocks(text)
         let kept = barkdown.blocks.update_places(mut blocks, text, now, places)
         assert (kept.head == 0 && kept.tail == 0) == is_whole
-        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+        assert told(blocks, now) == told(barkdown.blocks.parse_blocks(now), now)
     }
 }
 test "all of the text is parsed when much of it may link to what changes" {
@@ -450,10 +450,10 @@ test "all of the text is parsed when much of it may link to what changes" {
         let blocks = barkdown.blocks.parse_blocks(text)
         let kept = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: a, old_to: a + 4, new_from: a, new_to: a + 5 }, barkdown.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
         assert (kept.head == 0 && kept.tail == 0) == is_whole
-        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+        assert told(blocks, now) == told(barkdown.blocks.parse_blocks(now), now)
         // And back.
         let _ = barkdown.blocks.update_places(mut blocks, now, text, [barkdown.blocks.Place { from: a, old_to: a + 5, new_from: a, new_to: a + 4 }, barkdown.blocks.Place { from: b + 1, old_to: b + 6, new_from: b, new_to: b + 4 }])
-        assert told(blocks) == told(barkdown.blocks.parse_blocks(text))
+        assert told(blocks, text) == told(barkdown.blocks.parse_blocks(text), text)
     }
 }
 test "all of the text is parsed when what is left and what links to a change are more" {
@@ -471,7 +471,7 @@ test "all of the text is parsed when what is left and what links to a change are
         let blocks = barkdown.blocks.parse_blocks(old)
         let kept = barkdown.blocks.update_places(mut blocks, old, text, [barkdown.blocks.Place { from: a, old_to: a + 5, new_from: a, new_to: a + 6 }, barkdown.blocks.Place { from: b, old_to: b + 5, new_from: b + 1, new_to: b + 5 }])
         assert (kept.head == 0 && kept.tail == 0) == is_whole
-        assert told(blocks) == told(barkdown.blocks.parse_blocks(text))
+        assert told(blocks, text) == told(barkdown.blocks.parse_blocks(text), text)
     }
 }
 
@@ -491,5 +491,5 @@ test "many small places are read one by one after code that takes two attempts" 
     let blocks = barkdown.blocks.parse_blocks(old)
     let kept = barkdown.blocks.update_places(mut blocks, old, text, places)
     assert kept.head > 0 && kept.tail > 0
-    assert told(blocks) == told(barkdown.blocks.parse_blocks(text))
+    assert told(blocks, text) == told(barkdown.blocks.parse_blocks(text), text)
 }
