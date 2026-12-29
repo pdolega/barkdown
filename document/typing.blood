@@ -28,7 +28,7 @@ pub fn Document.paste(mut d: Document, text: str) -> bool {
 priv fn edit(mut d: Document, streak: Streak, change: |Document, mut Editor| -> bool) -> bool {
     begin(mut d)
     let .Some(e) = std.mem.replace(mut d.editor, .None) else {
-        d.history.open = .None
+        record(mut d, streak)
         return false
     }
     let changed = change(d, mut e)

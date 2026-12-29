@@ -215,6 +215,13 @@ test "random edits of random source leave the blocks of a whole parse (b)" { ass
 test "random edits of random source leave the blocks of a whole parse (c)" { assert update_run(3000, 4500) == "" }
 test "random edits of random source leave the blocks of a whole parse (d)" { assert update_run(4500, 6000) == "" }
 
+test "a definition elsewhere does not change how the text is taken apart" {
+    for last in ["a@b.c>[x]", "![![]()]()[hello]"] {
+        let text = "[z] /u\n\nb\n\nc\n\n${last}"
+        assert update_fault(mut barkdown.blocks.parse_blocks(text), text, 3, 3, ":") == ""
+    }
+}
+
 test "pictures are found in every kind of block" {
     for text in ["# ![a](p.png)", "![a](p.png)", "> ![a](p.png)", "- ![a](p.png)", "| ![a](p.png) |\n|---|", "![a][r]\n\n[r]: p.png"] { assert barkdown.blocks.picture_targets(barkdown.blocks.parse_blocks(text)) == ["p.png"] }
 }
