@@ -267,18 +267,62 @@ test "letting go somewhere else than the last move goes there" {
     let_go(mut d, 3000.0)
     assert (scrolled(d) - most(d)).abs() < 1.0 && d.app.scrollbar.held is .None && is_in_step(d)
 }
-test "the wheel takes the held thumb along, and the drag goes on from there" {
+test "the wheel takes the held thumb along, and the next move brings it back under the pointer" {
     let d = open(lines(200))
     press_bar(mut d, thumb(d).y + 8.0)
     drag_bar(mut d, 200.0)
     let (top, offset) = (thumb(d).y, scrolled(d))
     wheel(mut d, 900.0)
     assert scrolled(d) > offset + 800.0 && thumb(d).y > top + 10.0 && is_in_step(d)
-    let (top, offset) = (thumb(d).y, scrolled(d))
     drag_bar(mut d, 205.0)
-    assert (thumb(d).y - top - 5.0).abs() < 0.5 && scrolled(d) > offset && scrolled(d) < offset + 600.0
-    let_go(mut d, 205.0)
-    assert is_in_step(d)
+    assert (thumb(d).y - top - 5.0).abs() < 0.1
+    // Both ends can still be reached.
+    drag_bar(mut d, page_rect(d).y)
+    assert scrolled(d) == 0.0
+    wheel(mut d, 900.0)
+    drag_bar(mut d, page_rect(d).y + page_rect(d).h)
+    let_go(mut d, page_rect(d).y + page_rect(d).h)
+    assert (scrolled(d) - most(d)).abs() < 1.0 && is_in_step(d)
+}
+test "a drag back to the same place comes to the same text, however often" {
+    for with_picture in [false, true] {
+        let d = if with_picture { open_in(in_folder("${lines(32)}![pic](p.png)\n\n${lines(32)}"), 800.0, 600.0) } else { open_reading("${odd(240)}\n\n".repeat(38)) }
+        if with_picture { d.app.files[0].pictures.push(picture(2500)) }
+        settle(mut d)
+        press_bar(mut d, thumb(d).y + 6.0)
+        drag_bar(mut d, 264.0)
+        // Until every block on the way was drawn once.
+        for y in [274.0f32, 264.0, 274.0, 264.0] { drag_bar(mut d, y) }
+        let there = scrolled(d)
+        for _ in 0..20 {
+            drag_bar(mut d, 274.0)
+            assert scrolled(d) > there
+            drag_bar(mut d, 264.0)
+            assert (scrolled(d) - there).abs() < 0.6
+        }
+    }
+}
+test "opening the find box leaves the held thumb under the pointer" {
+    let d = open("${odd(240)}\n\n".repeat(38))
+    click_block(mut d, 0)
+    press_bar(mut d, thumb(d).y + 6.0)
+    drag_bar(mut d, 264.0)
+    let top = thumb(d).y
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    assert (thumb(d).y - top).abs() < 0.1
+    drag_bar(mut d, page_rect(d).y)
+    assert scrolled(d) == 0.0
+}
+test "typing while the thumb is held shows the caret, and the ends can still be reached" {
+    let d = open(lines(200))
+    click_block(mut d, 1)
+    press_bar(mut d, thumb(d).y + 6.0)
+    drag_bar(mut d, 330.0)
+    say(mut d, "x")
+    assert is_visible(d, 1) && is_in_step(d)
+    drag_bar(mut d, page_rect(d).y + page_rect(d).h)
+    let_go(mut d, page_rect(d).y + page_rect(d).h)
+    assert (scrolled(d) - most(d)).abs() < 1.0
 }
 test "a thumb of more than half the track shows the real share" {
     let d = open_in(showing(lines(21)), 800.0, 1270.0)
@@ -430,5 +474,68 @@ test "in the window loop another button on the scrollbar scrolls nothing and lea
         assert seen_at(mut r, barkdown.view.scroll_id()).1 == 0.0 && app.scrollbar.held is .None
         post(mut r, mut app, ui.engine.EV_KEY, 120, 0)
         assert app.file().doc.text.len() == lines(100).len() + 1
+    }
+}
+
+/// One turn of the loop, with the same `t` throughout, unlike `run_turns`.
+fn one_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    barkdown.app.show_window(mut r, app)
+    let _ = barkdown.app.pump(mut r, mut app, mut t)
+    barkdown.app.finish_turn(mut r, mut app, mut t)
+}
+/// Whether the window still has something to draw.
+fn is_busy(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> bool {
+    let out = false
+    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
+    if move r.take_slot(slot) is .Some(lease) {
+        defer r.restore_slot(slot, move lease)
+        out = lease.session.has_work()
+    }
+    out
+}
+test "in the window loop a held thumb comes to rest after better guesses, and follows a wheel without a move" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for text in ["${odd(240)}\n\n".repeat(38), lines(200)] {
+            let app = showing(text)
+            let r = windowed(mut app)
+            defer r.close()
+            let t = barkdown.app.Turn {}
+            for _ in 0..12 { one_turn(mut r, mut app, mut t) }
+            let start = seen_at(mut r, thumb_id()).0
+            let x = ((start.x + 3.0) * 16.0).to_i32()
+            for (kind, y) in [(ui.engine.EV_DOWN, start.y + 6.0), (ui.engine.EV_MOVE, 264.0)] {
+                post(mut r, mut app, kind, x, (y * 16.0).to_i32())
+                for _ in 0..8 { one_turn(mut r, mut app, mut t) }
+            }
+            assert app.scrollbar.held is .Some(_) && !is_busy(mut r)
+            let held_at = seen_at(mut r, thumb_id()).0.y
+            post(mut r, mut app, ui.engine.EV_SCROLL, 0, -300 * 16, ui.engine.WHEEL_PRECISE)
+            for _ in 0..5 { one_turn(mut r, mut app, mut t) }
+            let (thumb, wanted) = thumb_seen(mut r)
+            assert thumb.y > held_at + 5.0 && !is_busy(mut r)
+            // It stays as tall as it was, so only the place counts.
+            assert (thumb.y - wanted).abs() < 1.0
+        }
+    }
+}
+test "in the window loop another window height ends the drag where the page is" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (n, y, h) in [(200u64, 380.0f32, 420i32), (12, 220.0, 300)] {
+            let app = showing(lines(n))
+            let r = windowed(mut app)
+            defer r.close()
+            run_turns(mut r, mut app)
+            point(mut r, mut app, ui.engine.EV_DOWN, seen_at(mut r, thumb_id()).0.y + 6.0)
+            point(mut r, mut app, ui.engine.EV_MOVE, y)
+            post(mut r, mut app, ui.engine.EV_RESIZE, 820 * 16, h * 16)
+            run_turns(mut r, mut app)
+            assert app.scrollbar.held is .None
+            let there = seen_at(mut r, barkdown.view.scroll_id()).1
+            point(mut r, mut app, ui.engine.EV_MOVE, y - 1.0)
+            assert there > 0.0 && seen_at(mut r, barkdown.view.scroll_id()).1 == there
+            point(mut r, mut app, ui.engine.EV_UP, y - 1.0)
+            let (thumb, wanted) = thumb_seen(mut r)
+            assert (thumb.y - wanted).abs() < 1.0
+        }
     }
 }

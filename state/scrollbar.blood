@@ -8,11 +8,27 @@ pub const THUMB_INSET: f32 = 3.0
 /// However long the text is, the thumb stays easy to take hold of.
 priv const THUMB_LEAST: f32 = 36.0
 
-@derive(Copy)
 pub struct Scrollbar {
     /// How tall the thumb is drawn; 0 while there is no scrollbar.
     pub thumb: f32 = 0.0
+    /// Where the page was when the thumb was last put in its place.
+    pub range: Range = Range {}
     pub held: Option<Held> = .None
+}
+
+/// Takes hold of the thumb with a press at `y`. Beside it, its middle comes to the
+/// pointer; just taking hold of it moves nothing.
+pub fn Scrollbar.take_hold(mut s: Scrollbar, file: u64, y: f32) {
+    let r = s.range
+    let top = r.thumb_top(s.thumb)
+    let is_on_thumb = y >= top && y <= top + s.thumb
+    s.held = .Some(Held {
+        file, y
+        followed: if is_on_thumb { y } else { std.f32.INFINITY }
+        grip: if is_on_thumb { y - top } else { s.thumb / 2.0 }
+        anchor: if is_on_thumb { .Some(Anchor { top, offset: r.offset, most: r.most }) } else { .None }
+        offset: r.offset, height: r.height
+    })
 }
 
 /// Takes over how tall the thumb should be. A held one stays as it is: it could
@@ -21,46 +37,67 @@ pub fn Scrollbar.resize(mut s: Scrollbar, thumb: f32) {
     if s.held is .None || s.thumb <= 0.0 || thumb <= 0.0 { s.thumb = thumb }
 }
 
-/// The page went to `offset` with the thumb held where it is.
-pub fn Scrollbar.note_offset(mut s: Scrollbar, offset: f32) {
-    if s.held is .Some(held) && held.grip is .Some(_) { s.held = .Some(Held { offset: .Some(offset), ..held }) }
+/// The page is at `r.offset` for another reason than a scroll: better guesses about
+/// the heights, or room made above the text. The held thumb stays, and stands for
+/// this place from now on.
+pub fn Scrollbar.settle(mut s: Scrollbar, r: Range) {
+    let .Some(held) = s.held else { return }
+    let .Some(anchor) = held.anchor else {
+        s.held = .Some(Held { offset: r.offset, ..held })
+        return
+    }
+    let top = r.within(held.y - held.grip, s.thumb)
+    // Only for a real change: a new anchor each time would let the page drift.
+    let slack = std.num.max(0.5, r.most * 0.0000005)
+    let is_same = (r.most - anchor.most).abs() <= slack && (r.offset - r.offset_from(anchor, top, s.thumb)).abs() <= slack
+    s.held = .Some(Held { offset: r.offset, anchor: .Some(if is_same { anchor } else { Anchor { top, offset: r.offset, most: r.most } }), ..held })
 }
 
-/// When something else than the held thumb scrolled the page, such as the wheel,
-/// the thumb goes along and is held from there.
-pub fn Scrollbar.take_hold_again(mut s: Scrollbar, r: Range) {
-    if s.held is .Some(held) && held.offset is .Some(was) && was != r.offset {
-        s.held = .Some(Held { grip: .Some((held.followed ?? held.y) - r.thumb_top(s.thumb)), offset: .Some(r.offset), ..held })
-    }
+/// Something else scrolled the page, such as the wheel: until the next move the
+/// thumb is where the page is, not where it is held.
+pub fn Scrollbar.notice_scroll(mut s: Scrollbar, offset: f32) {
+    if s.held is .Some(held) && held.offset != offset { s.held = .Some(Held { offset, anchor: .None, ..held }) }
 }
 
 /// A press on the scrollbar that goes on, in points from its upper end.
 @derive(Copy)
 pub struct Held {
     pub file: u64
-    pub pressed: f32
     /// Where the pointer is now.
     pub y: f32
-    /// How far below the top of the thumb it holds it, once that is known.
-    pub grip: Option<f32> = .None
-    /// Where the pointer was when the page was last put there.
-    pub followed: Option<f32> = .None
-    /// The offset of the page then.
-    pub offset: Option<f32> = .None
+    /// Where it was when the page was last put there.
+    pub followed: f32
+    /// How far below the top of the thumb it holds it.
+    pub grip: f32
+    /// Which place on the page the thumb stands for, while it is where it is held.
+    pub anchor: Option<Anchor> = .None
+    /// The offset and the height of the visible part, as last seen.
+    pub offset: f32
+    pub height: f32
     /// The button is up: the page still has to go there.
     pub released: bool = false
+}
+
+/// With the thumb at `top` the page is at `offset`. Between there and the ends it
+/// moves evenly, so the same place of the thumb always is the same place on the
+/// page, though the guesses about the heights were corrected on the way.
+@derive(Copy)
+pub struct Anchor {
+    pub top: f32
+    pub offset: f32
+    pub most: f32
 }
 
 /// How far the page can be scrolled.
 @derive(Copy)
 pub struct Range {
-    pub offset: f32
-    pub most: f32
+    pub offset: f32 = 0.0
+    pub most: f32 = 0.0
     /// The height of the visible part.
-    pub height: f32
+    pub height: f32 = 0.0
     /// The text itself goes on below the visible part, not only the empty space
     /// under it.
-    pub overflows: bool
+    pub overflows: bool = false
 }
 
 pub fn Page.range(p: Page, at: Visible) -> Range {
@@ -91,16 +128,14 @@ pub fn Range.thumb_top(r: Range, thumb: f32) -> f32 {
 /// The nearest place to `top` that the thumb can be at.
 pub fn Range.within(r: Range, top: f32, thumb: f32) -> f32 { std.num.clamp(top, THUMB_INSET, THUMB_INSET + r.travel(thumb)) }
 
-/// Where the page is scrolled to once the thumb went from `from` to `to`: on from
-/// where it is now, by the share of what is left that way. The guesses about the
-/// page get better all the time, and with `offset_at` a small move down could take
-/// it up by as much as they were wrong.
-pub fn Range.offset_after(r: Range, from: f32, to: f32, thumb: f32) -> f32 {
+/// Where the page is scrolled to with the held thumb at `top`.
+pub fn Range.offset_from(r: Range, a: Anchor, top: f32, thumb: f32) -> f32 {
     let last = THUMB_INSET + r.travel(thumb)
-    let offset = std.num.clamp(r.offset, 0.0, r.most)
-    if to <= THUMB_INSET { return 0.0 }
-    if to >= last { return r.most }
-    if to > from { offset + (r.most - offset) * (to - from) / (last - from) } else if to < from { offset * (to - THUMB_INSET) / (from - THUMB_INSET) } else { offset }
+    let offset = std.num.clamp(a.offset, 0.0, r.most)
+    if top == a.top { return offset }
+    if top <= THUMB_INSET { return 0.0 }
+    if top >= last { return r.most }
+    if top > a.top { offset + (r.most - offset) * (top - a.top) / (last - a.top) } else { offset * (top - THUMB_INSET) / (a.top - THUMB_INSET) }
 }
 
 /// Where the page is scrolled to with the thumb at `top`.

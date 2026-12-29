@@ -5,7 +5,7 @@ namespace barkdown.app
 /// `follow_thumb`.
 priv fn on_scrollbar(mut app: barkdown.state.App, msg: barkdown.view.ScrollbarMsg) {
     match msg {
-        .Press { y } => app.scrollbar.held = .Some(barkdown.state.Held { file: app.file().id, pressed: y, y })
+        .Press { y } => app.scrollbar.take_hold(app.file().id, y)
         .Drag { y } => if app.scrollbar.held is .Some(held) { app.scrollbar.held = .Some(barkdown.state.Held { y, ..held }) }
         .Release { y } => if app.scrollbar.held is .Some(held) { app.scrollbar.held = .Some(barkdown.state.Held { y: y ?? held.y, released: true, ..held }) }
         .Other => ()
@@ -17,30 +17,27 @@ priv fn on_scrollbar(mut app: barkdown.state.App, msg: barkdown.view.ScrollbarMs
 /// Scrolls the page to where the held thumb is. Comes before the draw, so the
 /// first frame after a drag shows the new place.
 priv fn follow_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
-    let .Some(held) = app.scrollbar.held else { return }
+    if app.scrollbar.held is .None { return }
     let thumb = app.scrollbar.thumb
-    // The page it was on is gone, or fits by now.
-    if held.file != app.file().id || thumb <= 0.0 {
+    let range = app.file().page.range(visible(w, app, w.draft.vp()))
+    app.scrollbar.notice_scroll(range.offset)
+    let .Some(held) = app.scrollbar.held else { return }
+    // The page it was on is gone, or fits by now, or the track is another one.
+    if held.file != app.file().id || thumb <= 0.0 || (held.height - range.height).abs() > 0.5 {
         app.scrollbar.held = .None
         return
     }
-    let range = app.file().page.range(visible(w, app, w.draft.vp()))
-    app.scrollbar.take_hold_again(range)
-    let held = app.scrollbar.held ?? held
-    let top = range.thumb_top(thumb)
-    let is_on_thumb = held.pressed >= top && held.pressed <= top + thumb
-    // Beside the thumb, its middle comes to the pointer.
-    let grip = held.grip ?? if is_on_thumb { held.pressed - top } else { thumb / 2.0 }
-    // Just taking hold of the thumb moves nothing.
-    let followed = held.followed ?? if is_on_thumb { held.pressed } else { std.f32.INFINITY }
-    app.scrollbar.held = if held.released { .None } else { .Some(barkdown.state.Held { grip: .Some(grip), followed: .Some(held.y), ..held }) }
     // Without a move the page stays, though the guesses about it get better.
-    if held.y == followed { return }
-    let to = range.within(held.y - grip, thumb)
-    let offset = if followed == std.f32.INFINITY { range.offset_at(to, thumb) } else { range.offset_after(range.within(followed - grip, thumb), to, thumb) }
-    scroll_to(mut w, barkdown.view.scroll_id(), offset)
-    // The end may turn out to be elsewhere once it is drawn.
-    if offset >= range.most { app.files[app.active].page.to_end = .Some(offset) }
+    if held.y != held.followed {
+        let top = range.within(held.y - held.grip, thumb)
+        let offset = if held.anchor is .Some(anchor) { range.offset_from(anchor, top, thumb) } else { range.offset_at(top, thumb) }
+        let anchor = held.anchor ?? barkdown.state.Anchor { top, offset, most: range.most }
+        app.scrollbar.held = .Some(barkdown.state.Held { followed: held.y, anchor: .Some(anchor), offset, ..held })
+        scroll_to(mut w, barkdown.view.scroll_id(), offset)
+        // The end may turn out to be elsewhere once it is drawn.
+        if offset >= range.most { app.files[app.active].page.to_end = .Some(offset) }
+    }
+    if held.released { app.scrollbar.held = .None }
 }
 
 /// Puts the thumb where the page is, which needs no drawing, or keeps it under the
@@ -48,13 +45,12 @@ priv fn follow_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state
 /// for. True when it has to be drawn with another height.
 pub fn place_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, drawing: bool = false) -> bool {
     let range = app.file().page.range(visible(w, app, w.vp()))
-    // What a draw changed is better guesses, and the thumb stays through those.
-    if drawing { app.scrollbar.note_offset(range.offset) } else { app.scrollbar.take_hold_again(range) }
+    app.scrollbar.range = range
+    if drawing { app.scrollbar.settle(range) } else { app.scrollbar.notice_scroll(range.offset) }
     let thumb = app.scrollbar.thumb
     let wanted = range.thumb()
     if thumb > 0.0 {
-        let top = range.thumb_top(thumb)
-        if app.scrollbar.held is .Some(held) && held.grip is .Some(grip) { top = range.within(held.y - grip, thumb) }
+        let top = if app.scrollbar.held is .Some(held) && held.anchor is .Some(_) { range.within(held.y - held.grip, thumb) } else { range.thumb_top(thumb) }
         let area = barkdown.view.thumb_area_id()
         // Not `scroll_to`: that has everything drawn again.
         if w.scroll_of(area) != -top {

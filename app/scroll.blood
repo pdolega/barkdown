@@ -97,6 +97,7 @@ priv fn make_room(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
     app.files[app.active].inset = room
     let page = barkdown.view.scroll_id()
     scroll_to(mut w, page, std.num.max(w.scroll_of(page) + more, 0.0))
+    app.scrollbar.settle(app.file().page.range(visible(w, app, w.draft.vp())))
 }
 
 /// Does what the file's `scroll` asks for.
