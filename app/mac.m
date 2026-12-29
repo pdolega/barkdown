@@ -1,6 +1,8 @@
 #import <AppKit/AppKit.h>
 #import <CoreServices/CoreServices.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <mach/mach.h>
+#include <malloc/malloc.h>
 #include <crt_externs.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -81,13 +83,17 @@ void barkdown_show_icon(void) {
 static NSMutableData *handed;
 static bool was_called;
 
+// The loop sleeps until something happens in the window.
+static void wake_loop(void) {
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
+        timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+}
+
 static void take_in(NSData *paths) {
     if (!handed) handed = [NSMutableData data];
     if (paths) [handed appendData:paths];
     was_called = true;
-    // The loop sleeps until something happens in the window.
-    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
-        timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+    wake_loop();
 }
 
 static NSData *packed(NSArray<NSURL *> *files) {
@@ -259,6 +265,60 @@ bool barkdown_edit_text(const uint8_t *path, size_t len) {
     }
 }
 
+// --- The config file in the app menu --------------------------------------------
+
+static bool settings_chosen, reload_chosen;
+
+@interface BarkdownSettings : NSObject <NSMenuItemValidation>
+@end
+@implementation BarkdownSettings
+- (void)edit:(id)sender { (void)sender; settings_chosen = true; wake_loop(); }
+- (void)reload:(id)sender { (void)sender; reload_chosen = true; wake_loop(); }
+// While a file dialog is open the loop waits for that.
+- (BOOL)validateMenuItem:(NSMenuItem *)item { (void)item; return !NSApp.modalWindow; }
+@end
+
+// The menu is the one `ui` makes, so these go into it, right above Hide, with a
+// divider below them. Whatever else is in the menu stays as it is.
+void barkdown_add_settings_menu(void) {
+    static BarkdownSettings *target;
+    NSMenu *menu = [NSApp.mainMenu itemAtIndex:0].submenu;
+    if (target || !menu) return;
+    target = [BarkdownSettings new];
+    NSUInteger hide = [menu.itemArray indexOfObjectPassingTest:^BOOL(NSMenuItem *item, NSUInteger i, BOOL *stop) {
+        (void)i; (void)stop;
+        return item.action == @selector(hide:);
+    }];
+    NSInteger at = hide == NSNotFound ? 0 : (NSInteger)hide;
+    NSMenuItem *edit = [menu insertItemWithTitle:@"Settings…" action:@selector(edit:) keyEquivalent:@"," atIndex:at];
+    NSMenuItem *reload = [menu insertItemWithTitle:@"Reload Configuration" action:@selector(reload:) keyEquivalent:@"" atIndex:at + 1];
+    edit.target = reload.target = target;
+    [menu insertItem:NSMenuItem.separatorItem atIndex:at + 2];
+}
+
+bool barkdown_settings_chosen(void) { bool was = settings_chosen; settings_chosen = false; return was; }
+bool barkdown_reload_chosen(void) { bool was = reload_chosen; reload_chosen = false; return was; }
+
+// How the user wants scrollbars in all apps, see `Mac.scrollbar_wish`. Asked for
+// every turn, so it is only looked up again once macOS says that it changed.
+uint32_t barkdown_scrollbar_wish(void) {
+    static uint32_t wish;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        void (^look)(NSNotification *) = ^(NSNotification *n) {
+            (void)n;
+            NSWorkspace *ws = NSWorkspace.sharedWorkspace;
+            wish = (NSScroller.preferredScrollerStyle == NSScrollerStyleLegacy ? 1 : 0)
+                 | (ws.accessibilityDisplayShouldReduceMotion ? 2 : 0)
+                 | (ws.accessibilityDisplayShouldIncreaseContrast ? 4 : 0);
+        };
+        look(nil);
+        [NSNotificationCenter.defaultCenter addObserverForName:NSPreferredScrollerStyleDidChangeNotification object:nil queue:nil usingBlock:look];
+        [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil queue:nil usingBlock:look];
+    });
+    return wish;
+}
+
 // --- Where the window is ------------------------------------------------------
 
 // Half of the screen, but wide enough for the text next to the sidebar on a
@@ -297,4 +357,36 @@ void barkdown_place_window(const uint8_t *name, size_t len) {
             }];
         }
     }
+}
+
+// --- Numbers ------------------------------------------------------------------
+
+// Writes `n` as `locale` does, or as the user has it set in System Settings when
+// that is empty. The formatter is made anew each time, which takes microseconds:
+// one that is kept would keep the settings it was made with.
+uint64_t barkdown_format_count(uint64_t n, const uint8_t *locale, size_t locale_len, uint8_t *out, size_t cap) {
+    @autoreleasepool {
+        NSNumberFormatter *format = [NSNumberFormatter new];
+        format.numberStyle = NSNumberFormatterDecimalStyle;
+        if (locale_len) format.locale = [NSLocale localeWithLocaleIdentifier:[[NSString alloc] initWithBytes:locale length:locale_len encoding:NSUTF8StringEncoding]];
+        NSData *text = [[format stringFromNumber:@(n)] dataUsingEncoding:NSUTF8StringEncoding];
+        if (text.length > cap) return 0;
+        [text getBytes:out length:text.length];
+        return text.length;
+    }
+}
+
+// For the tests: what is allocated now, and the memory of this process as Activity
+// Monitor shows it. That has also what was freed and is kept for later.
+uint64_t barkdown_heap_live(void) {
+    malloc_statistics_t s;
+    malloc_zone_statistics(NULL, &s);
+    return s.size_in_use;
+}
+
+uint64_t barkdown_memory_used(void) {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &n) != KERN_SUCCESS) return 0;
+    return info.phys_footprint;
 }

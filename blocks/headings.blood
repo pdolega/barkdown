@@ -2,12 +2,13 @@
 namespace barkdown.blocks
 
 /// The heading block that `slug` names, the way GitHub numbers repeats: `dup`,
-/// `dup-1`, `dup-2`.
-pub fn find_heading(blocks: Vec<Block>, slug: str) -> Option<u64> {
+/// `dup-1`, `dup-2`. `text` is what the blocks are of.
+pub fn find_heading(blocks: Vec<Block>, text: str, slug: str) -> Option<u64> {
     let want = std.text.lower(slug)
     let seen: Vec<str> = []
     for i in 0..blocks.len() {
-        let .Heading { runs, .. } = blocks[i].node else { continue }
+        if !(blocks[i].kind is .Heading { .. }) { continue }
+        let .Heading { runs, .. } = blocks[i].node(text) else { continue }
         let base = slug_of(runs)
         let repeats = seen.count({ s => s == base })
         if (if repeats == 0 { base.clone() } else { "${base}-${repeats}" }) == want { return .Some(i) }

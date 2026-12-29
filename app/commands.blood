@@ -36,11 +36,6 @@ priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Comman
             app.check_font()
         }
         .CycleWidth => app.config.width = app.config.width.next()
-        .EditSettings | .ReloadSettings => {
-            app.queue(if command is .EditSettings { .EditSettings } else { .ReloadSettings })
-            // The click took the keyboard from the text.
-            app.files[app.active].scroll.wait_for_focus()
-        }
         .ZoomIn => app.config.zoom_by(ZOOM_STEP)
         .ZoomOut => app.config.zoom_by(-ZOOM_STEP)
         .ZoomReset => app.config.zoom = 100

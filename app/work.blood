@@ -127,7 +127,7 @@ pub fn save_settings(mut app: barkdown.state.App, leaving: bool = false) -> bool
     true
 }
 
-priv const NO_SETTINGS: str = "No home folder to keep a configuration in"
+priv const NO_SETTINGS: str = "No home folder for a config file"
 
 /// Has the config file opened in a text editor. Without one there will be one.
 priv fn edit_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
@@ -162,7 +162,7 @@ priv fn reload_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
     match move barkdown.config.read(path) {
         .Missing => {
             app.config.problems = []
-            app.status = "No configuration file yet: Settings… makes one"
+            app.status = "No config file yet, see Settings…"
         }
         .Unusable(why) => {
             app.config.problems = [why]
@@ -213,7 +213,7 @@ priv fn save_as(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, ui.des
     let .Some(path) = picked else { return }
     // Two entries on one file would overwrite each other.
     if already_open(app, path) is .Some(other) && other != ix {
-        app.status = "Not saved: ${app.files[other].name()} is open"
+        app.status = "Not saved: ${app.files[other].name()} is open here. Close it first, or pick another name"
         return
     }
     let done = try {
