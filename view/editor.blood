@@ -54,17 +54,25 @@ priv fn lay_out_blocks(f: barkdown.state.OpenFile, e: barkdown.document.Editor, 
     let gaps: Vec<(f32, f32)> = []
     let y: f32 = 0.0
     let i = e.block
+    // Where the part of `i` starts, when the one before it was laid out.
+    let start: Option<u64> = .None
+    let is_shared = false
     while i < end {
-        if !f.page.is_drawn(i) && (i < near || i >= far) {
+        if !is_shared && !f.page.is_drawn(i) && (i < near || i >= far) {
             let to = std.num.min(f.page.next_drawn(i, end), end)
             if i < near { to = std.num.min(to, near) }
             let h = std.num.max(f.page.gap(i, to) - if to == end { space } else { 0.0 }, 0.0)
             gaps.push((y, h))
             y += h
             i = to
+            start = .None
             continue
         }
-        let (from, to) = f.doc.part_of_editor(i)
+        let from = start ?? f.doc.part_of_editor(i).0
+        let to = f.doc.part_end(i, from)
+        start = .Some(to)
+        // Its line is laid out with the next block.
+        is_shared = from == to && i + 1 < end
         let part = barkdown.layout.rows_of_part(e.text, from, to, y, width, look.scale, tight(look)) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
         let bottom = if part.is_empty() { y } else { part[part.len() - 1].y + part[part.len() - 1].h }
         parts.push(barkdown.state.Drawn { ix: i, height: bottom - y + if i + 1 == end { space } else { 0.0 }, is_source: true })
