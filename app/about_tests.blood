@@ -150,6 +150,9 @@ test "beside a sidebar in a small window the commit and the date still show" {
     d.app.build = barkdown.state.Build.from_text("no|0.2.0|57|0123456789ab + changes|2026-12-29")
     redraw(mut d)
     assert about(d) == "Source build | 0123456789ab+ | 2026-12-29"
+    d.app.config.sidebar_width = .Some(150)
+    redraw(mut d)
+    assert about(d).contains("012345") && about(d).contains("+ |")
 }
 test "the footer stays one line, and the word count waits for a long message" {
     let words = ui.key("root").child("footer").child("words")
@@ -217,6 +220,14 @@ fn tap(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.s
     post(mut r, mut app, ui.engine.EV_UP, (x * 16.0).to_i32(), (y * 16.0).to_i32())
     run_turns(mut r, mut app)
 }
+/// Turns of one loop that goes on, as in the app: a new one draws again by itself.
+fn go_on(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    for _ in 0..8 {
+        barkdown.app.show_window(mut r, app)
+        let _ = barkdown.app.pump(mut r, mut app, mut t)
+        barkdown.app.finish_turn(mut r, mut app, mut t)
+    }
+}
 test "the next match behind the search box over all files is shown, not hidden" {
     provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("needle\n\n${lines(80)}needle last")
@@ -233,8 +244,12 @@ test "the next match behind the search box over all files is shown, not hidden" 
         post(mut r, mut app, ui.engine.EV_KEY, 112, 0, 1)
         run_turns(mut r, mut app)
         assert app.switcher is .Some(_)
-        post(mut r, mut app, ui.engine.EV_KEY, 103, 0, 1)
-        run_turns(mut r, mut app)
+        let t = barkdown.app.Turn {}
+        go_on(mut r, mut app, mut t)
+        // Let go in the same turn, which is before the box is gone.
+        let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 1, 103, 0) } }
+        let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY_UP, 1, 103, 0) } }
+        go_on(mut r, mut app, mut t)
         assert app.switcher is .None && seen_at(mut r, barkdown.view.scroll_id()).1 > 1000.0
     }
 }
@@ -274,17 +289,11 @@ test "while reading, the first key after a click back into Find is the field's" 
         tap(mut r, mut app, 400.0, 300.0)
         assert !app.file().in_find
         let (field, _) = seen_at(mut r, barkdown.view.find_id())
-        // One loop that goes on, as in the app: a new one draws again by itself.
         let t = barkdown.app.Turn {}
-        for i in 0..12u64 {
-            if i == 8 {
-                post(mut r, mut app, ui.engine.EV_DOWN, ((field.x + 20.0) * 16.0).to_i32(), ((field.y + 10.0) * 16.0).to_i32())
-                post(mut r, mut app, ui.engine.EV_UP, ((field.x + 20.0) * 16.0).to_i32(), ((field.y + 10.0) * 16.0).to_i32())
-            }
-            barkdown.app.show_window(mut r, app)
-            let _ = barkdown.app.pump(mut r, mut app, mut t)
-            barkdown.app.finish_turn(mut r, mut app, mut t)
-        }
+        go_on(mut r, mut app, mut t)
+        post(mut r, mut app, ui.engine.EV_DOWN, ((field.x + 20.0) * 16.0).to_i32(), ((field.y + 10.0) * 16.0).to_i32())
+        post(mut r, mut app, ui.engine.EV_UP, ((field.x + 20.0) * 16.0).to_i32(), ((field.y + 10.0) * 16.0).to_i32())
+        go_on(mut r, mut app, mut t)
         assert app.file().in_find
         // The End key.
         post(mut r, mut app, ui.engine.EV_KEY, 63275, 0)

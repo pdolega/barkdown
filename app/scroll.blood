@@ -140,7 +140,11 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     } else if asked.to_caret {
         // The box lies over the top of the page.
         let clear = if w.rect_of(barkdown.view.find_box()) is .Some(box) { box.y + box.h - view.y } else { 0.0 }
-        show_caret(mut w, mut app, ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear))
+        // A box that is just closing may still take the scrolling: try again then.
+        if !show_caret(mut w, mut app, ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear)) && asked.waited < MAX_WAIT {
+            app.files[app.active].scroll.to_caret = true
+            app.files[app.active].scroll.waited = asked.waited + 1
+        }
     }
     if asked.drag is .Some((x, y)) && app.file().dragging { follow_drag(mut w, mut app, x, y, view, column) }
     if asked.travel is .Some(way) {
@@ -217,10 +221,10 @@ priv fn is_caret_laid_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.Ap
 }
 
 /// Scrolls just enough to show the caret's line, and its whole block if that
-/// fits the window.
-priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect) {
+/// fits the window. False when the page should have moved and did not.
+priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect) -> bool {
     let id = caret_block(app)
-    let .Some(target) = w.rect_of(id) else { return }
+    let .Some(target) = w.rect_of(id) else { return true }
     if app.file().language_field() is .Some(_) && app.file().doc.focus() is .Some(block) && w.rect_of(barkdown.view.strip_id(block)) is .Some(strip) {
         // The list hangs below the strip, over what follows.
         target = strip
@@ -232,11 +236,14 @@ priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     if app.is_reading() { target.h = std.num.min(target.h, view.h / 2.0) }
     if target.h + 2.0 * MARGIN > view.h && w.rect_of(barkdown.view.caret_id(id)) is .Some(line) { target = line }
     let dy = distance_into(view, target, MARGIN)
+    let before = w.scroll_of(barkdown.view.scroll_id())
     scroll_by(mut w, mut app, view, dy)
+    let moved = dy == 0.0 || w.scroll_of(barkdown.view.scroll_id()) != before
     // Far away: be there at once instead of rushing past everything.
     if dy.abs() > view.h { scroll_to(mut w, barkdown.view.scroll_id(), w.scroll_of(barkdown.view.scroll_id())) }
     // What is around it may turn out taller or shorter once it is drawn.
     if app.file().doc.focus() is .Some(block) { app.files[app.active].page.to_caret = .Some((w.scroll_of(barkdown.view.scroll_id()), block)) }
+    moved
 }
 
 /// Scrolls the sidebar to the file being shown.
