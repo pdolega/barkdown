@@ -74,18 +74,18 @@ pub fn show_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
     // Not `hovered`: the bar may have moved to the pointer, or away from it.
     let over = w.rect_of(barkdown.view.scrollbar_id()) is .Some(bar) && bar.contains(w.eph.pointer_x, w.eph.pointer_y)
     let changed = app.scrollbar.look_again(now, seen, over)
-    let drawn = w.slab.shown.find(id)
+    let is_drawn = w.slab.shown.find(id) is .Some(_)
     // What is not there does not fade, nor does it come back fading.
-    if app.scrollbar.showing is .Fading { .. } && (drawn is .None || !changed && !w.motion.has_track(id, .Alpha)) {
+    if app.scrollbar.showing is .Fading { .. } && (!is_drawn || !changed && !w.motion.has_track(id, .Alpha)) {
         app.scrollbar.showing = .Hidden
         changed = true
     }
-    let .Some(row) = drawn else { return }
+    if !is_drawn { return }
     if !changed {
-        // Once it is drawn the way the animation left it, that has no more to say,
-        // and while there is any, every wheel step costs more.
+        // Once the last draw asks for what the animation led to, that has no more to
+        // say, and while there is any, every wheel step costs more.
         let left: Option<f32> = match app.scrollbar.showing { .Shown => .Some(1.0), .Hidden => .Some(0.0), .Fading { .. } => .None }
-        if w.motion.has_track(id, .Alpha) && left == .Some(w.slab.shown.style[row].opacity) { w.motion.drop(id, .Alpha) }
+        if w.motion.has_track(id, .Alpha) && w.slab.v.decl.find(id) is .Some(node) && left == .Some(w.slab.v.decl.style_of(node.to_u64()).opacity) { w.motion.drop(id, .Alpha) }
         return
     }
     // The scene's clock stands still while nothing happens.

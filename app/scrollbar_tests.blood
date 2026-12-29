@@ -766,6 +766,14 @@ test "in the window loop the page stays exactly as it is while the scrollbar sho
             assert app.scrollbar.showing is .Hidden && gone == 0.0 && now == page
             // Then there is nothing left to do, and nothing was drawn anew for it.
             assert !is_busy(mut r) && drawn_times(mut r) == drawings
+            // Nor does painting it for a pointer that moves over the text.
+            for x in [410i32, 420, 430] {
+                post(mut r, mut app, ui.engine.EV_MOVE, x * 16, 320 * 16)
+                barkdown.app.finish_turn(mut r, mut app, mut t)
+                one_turn(mut r, mut app, mut t)
+                let (now, gone) = all_seen(mut r)
+                assert gone == 0.0 && now == page
+            }
             // Drawing it anew changes nothing either.
             r.invalidate(ui.app.MAIN)
             for _ in 0..4 { one_turn(mut r, mut app, mut t) }
