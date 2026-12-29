@@ -1,0 +1,50 @@
+// How much memory an open file takes.
+namespace barkdown.tests
+
+extern service Memory {
+    fn live() -> u64 = "barkdown_heap_live"
+    /// Has the short strings too, which are not among those, but also what was freed.
+    fn used() -> u64 = "barkdown_memory_used"
+}
+
+/// The files are ten megabytes, with some of every kind of block.
+priv const TEN_MB: u64 = 10_000_000
+priv fn ten_mb() -> str {
+    let part = "## Section\n\nSome *emphasis*, **strong** text and a [link](https://example.com) in it.\n\n- item one\n- item two\n  - nested item\n- [ ] a task\n\n> A quote with `code`.\n\n```rust\nfn main() {}\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n"
+    part.repeat(TEN_MB / part.len())
+}
+
+test "a file takes at most fifteen times its size, also after all of it was selected" {
+    provide { std.sys.MemFs } { provide { Memory } {
+        write("/d/big.md", ten_mb())?
+        let d = open("")
+        let (live, used) = (Memory.live(), Memory.used())
+        barkdown.app.open_all(mut d.app, ["/d/big.md"])
+        settle(mut d)
+        assert d.app.file().doc.text.len() > TEN_MB - 1000
+        for down in [true, false] {
+            for _ in 0..40 { hit(mut d, if down { .PageDown } else { .PageUp }, PLAIN) }
+            hit(mut d, if down { .Down } else { .Up }, CMD)
+        }
+        assert Memory.used() - used < 15 * TEN_MB
+        let fresh = Memory.live() - live
+        assert fresh < 15 * TEN_MB
+
+        let text = shown_text(d)
+        click_block(mut d, 0)
+        d.app.files[0].doc.select_all()
+        redraw(mut d)
+        assert d.app.file().doc.selection() == .Some((0, text.len()))
+        say(mut d, "x")
+        assert shown_text(d) == "x"
+        hit(mut d, .Char { ch: 'z' }, CMD)
+        assert shown_text(d) == text
+        text = ""
+        d.app.files[0].doc.enter(0, 0)
+        redraw(mut d)
+        let after = Memory.live() - live
+        assert after < fresh + fresh / 5
+        // All of it is there until here.
+        assert d.app.files.len() > 0
+    } }
+}

@@ -1,0 +1,80 @@
+// The nodes of blocks are kept packed. What comes out is what went in, for any node,
+// also one that no source would give.
+namespace barkdown.tests
+
+/// Some text of the block `4..` of `source`, or other text. Where it is in the block.
+fn any_span(mut r: u64, source: str) -> (str, u64) {
+    let from = source.floor_char_boundary(4 + roll(mut r) % (source.len() - 3))
+    let to = source.floor_char_boundary(std.num.min(from + roll(mut r) % 70, source.len()))
+    let to = std.num.max(from, to)
+    let text = if roll(mut r) % 3 > 0 { source[from..to].clone() } else { ["", "x", "\n", "ż", "👍🏽", "\u{0}", "a line\nand another\n"][roll(mut r) % 7].clone() }
+    (text, from - std.num.min(from, 4))
+}
+fn any_runs(mut r: u64, source: str, deep: u64) -> Vec<barkdown.blocks.Run> {
+    let runs: Vec<barkdown.blocks.Run> = []
+    for _ in 0..roll(mut r) % 4 {
+        let (text, start) = any_span(mut r, source)
+        // Source is often as long as its text, but not always.
+        let end = start + if roll(mut r) % 4 > 0 { text.len() } else { roll(mut r) % 5000 }
+        let is = [roll(mut r) % 2 == 0 for _ in 0..9]
+        runs.push(barkdown.blocks.Run {
+            text, src: md.Span { start, end }
+            style: barkdown.blocks.RunStyle { bold: is[0], italic: is[1], code: is[2], strike: is[3], link: is[4], mono: is[5] }
+            dest: if is[6] { .Some(any_span(mut r, source).0) } else { .None }
+            image: if is[7] { .Some(any_span(mut r, source).0) } else { .None }
+            alt: if deep > 0 { any_runs(mut r, source, deep - 1) } else { [] }
+            hard: is[8]
+        })
+    }
+    runs
+}
+fn any_lines(mut r: u64, text: str, start: u64) -> Vec<u64> {
+    let lines: Vec<u64> = [start]
+    for i in 1..text.len() { if text.byte(i - 1) == '\n' { lines.push(start + i) } }
+    if roll(mut r) % 4 == 0 { lines.push(roll(mut r) * 1000) }
+    if roll(mut r) % 8 == 0 { [] } else { lines }
+}
+fn any_node(mut r: u64, source: str, deep: u64) -> barkdown.blocks.Node {
+    let (text, start) = any_span(mut r, source)
+    let lines = any_lines(mut r, text, start)
+    let language = ["", "rust", "ż"][roll(mut r) % 3].clone()
+    match roll(mut r) % if deep > 0 { 9 } else { 6 } {
+        0 => .Heading { level: 1 + roll(mut r) % 6, runs: any_runs(mut r, source, 1) }
+        1 => .Para { runs: any_runs(mut r, source, 2) }
+        2 => .Code { text, lines, language }
+        3 => .Diagram { text, lines, language }
+        4 => .Rule
+        5 => .Raw { text, lines }
+        6 => .Quote { children: [any_node(mut r, source, deep - 1) for _ in 0..roll(mut r) % 3] }
+        7 => .List {
+            ordered: roll(mut r) % 2 == 0, start: roll(mut r) * roll(mut r), tight: roll(mut r) % 2 == 0
+            items: [barkdown.blocks.Item { task: [barkdown.blocks.Task.None, .Unchecked, .Checked][roll(mut r) % 3], children: [any_node(mut r, source, deep - 1) for _ in 0..roll(mut r) % 3] } for _ in 0..roll(mut r) % 4]
+        }
+        _ => .Table {
+            rows: [[barkdown.blocks.Cell { start: roll(mut r), runs: any_runs(mut r, source, 0) } for _ in 0..roll(mut r) % 4] for _ in 0..roll(mut r) % 4]
+            aligns: [[md.Align.None, .Left, .Center, .Right][roll(mut r) % 4] for _ in 0..roll(mut r) % 5]
+        }
+    }
+}
+test "any node comes out of its block as it went in" {
+    let source = "XX\n\nSome *text* 日本 with ż\nand a line\r\n\n> - more of it\n> - 👩‍👩‍👧‍👦 é\n\nend\n"
+    let room = std.bytes.Bytes.new()
+    let r: u64 = 5
+    for _ in 0..4000 {
+        let node = any_node(mut r, source, 2)
+        let block = barkdown.blocks.Block.new(source, 4, source.len(), node, mut room)
+        assert block.node(source) == node && block.kind == node.kind()
+        // It moves with its text, and does not care what is around that.
+        let moved = barkdown.blocks.Block { start: 1, end: source.len() - 3, ..block }
+        assert moved.node("-${source[4..]}ż after") == node
+    }
+}
+test "what is after a block may change without it" {
+    // The parser reads a line feed after the last line, where the block has none.
+    for (text, end) in [("```\na", 5u64), ("```\na\n```", 9), ("    a", 5), ("<div>", 5), ("p", 1), ("> ```\n> a", 9)] {
+        let b = barkdown.blocks.parse_blocks(text)
+        assert b.len() == 1 && b[0].end == end
+        let node = b[0].node(text)
+        assert b[0].node("${text}\r\nmore") == node && b[0].node("${text}ż") == node
+    }
+}

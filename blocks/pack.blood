@@ -1,0 +1,288 @@
+/// The node of a block put into a short string: a tree of runs takes some fifty times
+/// the room of the text it is made from, and only blocks in sight are drawn.
+///
+/// Text that reads as it was written is not in there, only where it is in the
+/// source. So the source is needed to put it in, and the same to take it out.
+///
+/// Numbers and flags are below 128, which keeps it valid text. Short ones fit into
+/// the `str` itself.
+namespace barkdown.blocks
+
+/// The source and the block in it, from whose start positions count.
+@derive(Copy)
+priv struct Origin { text: view str, block: u64, end: u64 }
+
+/// Whether `text` is written just so at `at` in the block. What is after the block may
+/// change without it.
+priv fn Origin.has(o: Origin, at: u64, text: str) -> bool {
+    let source: [u8] = o.text
+    let body: [u8] = text
+    let from = o.block + at
+    from + body.len() <= o.end && source[from..from + body.len()] == body
+}
+
+// --- Putting in ----------------------------------------------------------------
+
+/// Adds `n`, the lowest six bits first; one more bit says that others follow.
+priv fn put(mut out: std.bytes.Bytes, n: u64) {
+    let rest = n
+    while rest > 63 {
+        out.push_byte((rest % 64 + 64).to_u8())
+        rest /= 64
+    }
+    out.push_byte(rest.to_u8())
+}
+
+priv fn put_flags(mut out: std.bytes.Bytes, flags: [bool]) {
+    let n: u64 = 0
+    let bit: u64 = 1
+    for on in flags {
+        if on { n += bit }
+        bit *= 2
+    }
+    put(mut out, n)
+}
+
+priv fn put_text(mut out: std.bytes.Bytes, text: str) {
+    put(mut out, text.len())
+    out.push_str(text)
+}
+
+priv fn put_node(mut out: std.bytes.Bytes, o: Origin, node: Node) {
+    match node {
+        .Heading { level, runs } => {
+            put(mut out, 0)
+            put(mut out, level)
+            put_runs(mut out, o, runs)
+        }
+        .Para { runs } => {
+            put(mut out, 1)
+            put_runs(mut out, o, runs)
+        }
+        .Code { text, lines, language } => {
+            put(mut out, 2)
+            put_source(mut out, o, text, lines)
+            put_text(mut out, language)
+        }
+        .Diagram { text, lines, language } => {
+            put(mut out, 3)
+            put_source(mut out, o, text, lines)
+            put_text(mut out, language)
+        }
+        .Rule => put(mut out, 4)
+        .Quote { children } => {
+            put(mut out, 5)
+            put_nodes(mut out, o, children)
+        }
+        .List { ordered, start, items, tight } => {
+            put(mut out, 6)
+            put_flags(mut out, [ordered, tight])
+            put(mut out, start)
+            put(mut out, items.len())
+            for item in items {
+                put(mut out, match item.task { .None => 0, .Unchecked => 1, .Checked => 2 })
+                put_nodes(mut out, o, item.children)
+            }
+        }
+        .Table { rows, aligns } => {
+            put(mut out, 7)
+            put(mut out, rows.len())
+            for row in rows {
+                put(mut out, row.len())
+                for cell in row {
+                    put(mut out, cell.start)
+                    put_runs(mut out, o, cell.runs)
+                }
+            }
+            put(mut out, aligns.len())
+            for align in aligns { put(mut out, match align { .None => 0, .Left => 1, .Center => 2, .Right => 3 }) }
+        }
+        .Raw { text, lines } => {
+            put(mut out, 8)
+            put_source(mut out, o, text, lines)
+        }
+    }
+}
+
+priv fn put_nodes(mut out: std.bytes.Bytes, o: Origin, nodes: Vec<Node>) {
+    put(mut out, nodes.len())
+    for n in nodes { put_node(mut out, o, n) }
+}
+
+priv fn put_runs(mut out: std.bytes.Bytes, o: Origin, runs: Vec<Run>) {
+    put(mut out, runs.len())
+    let next: u64 = 0
+    for r in runs {
+        let s = r.style
+        let is_written = r.src.len() == r.text.len() && o.has(r.src.start, r.text)
+        let goes_on = r.src.start == next
+        put_flags(mut out, [s.bold, s.italic, s.code, s.strike, s.link, s.mono])
+        put_flags(mut out, [is_written, goes_on, r.hard, r.dest is .Some(_), r.image is .Some(_), !r.alt.is_empty()])
+        if !goes_on { put(mut out, r.src.start) }
+        put(mut out, r.src.len())
+        if !is_written { put_text(mut out, r.text) }
+        if r.dest is .Some(dest) { put_text(mut out, dest) }
+        if r.image is .Some(target) { put_text(mut out, target) }
+        if !r.alt.is_empty() { put_runs(mut out, o, r.alt) }
+        next = r.src.end
+    }
+}
+
+/// Adds lines of source, which are as they were written unless they are in a quote
+/// or list. The last one may end where the block does, before its line feed.
+priv fn put_source(mut out: std.bytes.Bytes, o: Origin, text: str, lines: Vec<u64>) {
+    let from = if lines.is_empty() { 0 } else { lines[0] }
+    let is_whole = o.has(from, text)
+    let is_cut = !is_whole && text.ends_with("\n") && o.has(from, text[..text.len() - 1])
+    let is_written = (is_whole || is_cut) && lines == line_starts(text, from)
+    put_flags(mut out, [is_written, is_cut])
+    if is_written {
+        put(mut out, from)
+        return put(mut out, if is_cut { text.len() - 1 } else { text.len() })
+    }
+    put_text(mut out, text)
+    put(mut out, lines.len())
+    for at in lines { put(mut out, at) }
+}
+
+/// Where each line of `text` starts, which itself does at `from`.
+priv fn line_starts(text: str, from: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at: u64 = 0
+    while at < text.len() {
+        out.push(from + at)
+        at = std.num.min(barkdown.source.line_end(text, at) + 1, text.len())
+    }
+    out
+}
+
+// --- Taking out ----------------------------------------------------------------
+
+/// Goes through what was put in.
+@derive(Copy)
+priv struct Unpacker { packed: view str, o: Origin, at: u64 = 0 }
+
+priv fn unpacked(packed: str, o: Origin) -> Node {
+    let u = Unpacker { packed, o }
+    u.node()
+}
+
+priv fn Unpacker.number(mut u: Unpacker) -> u64 {
+    let n: u64 = 0
+    let unit: u64 = 1
+    loop {
+        let b = u.packed.byte(u.at).to_u64()
+        u.at += 1
+        n += b % 64 * unit
+        if b < 64 { return n }
+        unit *= 64
+    }
+}
+
+priv fn Unpacker.text(mut u: Unpacker) -> str {
+    let len = u.number()
+    u.at += len
+    u.packed[u.at - len..u.at].clone()
+}
+
+/// The source from `at` in the block on.
+priv fn Unpacker.written(u: Unpacker, at: u64, len: u64) -> str { u.o.text[u.o.block + at..u.o.block + at + len].clone() }
+
+/// Whether flag `k` of `flags` is on.
+priv fn is_on(flags: u64, k: u64) -> bool { flags >> k & 1 == 1 }
+
+priv fn Unpacker.node(mut u: Unpacker) -> Node {
+    match u.number() {
+        0 => {
+            let level = u.number()
+            Node.Heading { level, runs: u.runs() }
+        }
+        1 => Node.Para { runs: u.runs() }
+        2 => {
+            let (text, lines) = u.source()
+            Node.Code { text, lines, language: u.text() }
+        }
+        3 => {
+            let (text, lines) = u.source()
+            Node.Diagram { text, lines, language: u.text() }
+        }
+        4 => Node.Rule
+        5 => Node.Quote { children: u.nodes() }
+        6 => {
+            let flags = u.number()
+            let start = u.number()
+            let items: Vec<Item> = []
+            for _ in 0..u.number() {
+                let task: Task = match u.number() { 0 => .None, 1 => .Unchecked, _ => .Checked }
+                items.push(Item { task, children: u.nodes() })
+            }
+            Node.List { ordered: is_on(flags, 0), start, items, tight: is_on(flags, 1) }
+        }
+        7 => {
+            let rows: Vec<Vec<Cell>> = []
+            for _ in 0..u.number() {
+                let row: Vec<Cell> = []
+                for _ in 0..u.number() {
+                    let start = u.number()
+                    row.push(Cell { start, runs: u.runs() })
+                }
+                rows.push(move row)
+            }
+            let aligns: Vec<md.Align> = []
+            for _ in 0..u.number() { aligns.push(match u.number() { 0 => .None, 1 => .Left, 2 => .Center, _ => .Right }) }
+            Node.Table { rows, aligns }
+        }
+        _ => {
+            let (text, lines) = u.source()
+            Node.Raw { text, lines }
+        }
+    }
+}
+
+priv fn Unpacker.nodes(mut u: Unpacker) -> Vec<Node> {
+    let out: Vec<Node> = []
+    for _ in 0..u.number() { out.push(u.node()) }
+    out
+}
+
+priv fn Unpacker.runs(mut u: Unpacker) -> Vec<Run> {
+    let out: Vec<Run> = []
+    let next: u64 = 0
+    for _ in 0..u.number() {
+        let s = u.number()
+        let flags = u.number()
+        let start = if is_on(flags, 1) { next } else { u.number() }
+        let len = u.number()
+        next = start + len
+        let text = if is_on(flags, 0) { u.written(start, len) } else { u.text() }
+        let dest: Option<str> = if is_on(flags, 3) { .Some(u.text()) } else { .None }
+        let image: Option<str> = if is_on(flags, 4) { .Some(u.text()) } else { .None }
+        let alt: Vec<Run> = if is_on(flags, 5) { u.runs() } else { [] }
+        out.push(Run {
+            text
+            src: md.Span { start, end: next }
+            style: RunStyle { bold: is_on(s, 0), italic: is_on(s, 1), code: is_on(s, 2), strike: is_on(s, 3), link: is_on(s, 4), mono: is_on(s, 5) }
+            dest
+            image
+            alt
+            hard: is_on(flags, 2)
+        })
+    }
+    out
+}
+
+priv fn Unpacker.source(mut u: Unpacker) -> (str, Vec<u64>) {
+    let flags = u.number()
+    if is_on(flags, 0) {
+        let from = u.number()
+        let len = u.number()
+        let text = u.written(from, len)
+        if is_on(flags, 1) { text.push("\n") }
+        let lines = line_starts(text, from)
+        return (text, lines)
+    }
+    let text = u.text()
+    let lines: Vec<u64> = []
+    for _ in 0..u.number() { lines.push(u.number()) }
+    (text, lines)
+}
