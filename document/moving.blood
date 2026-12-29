@@ -57,39 +57,43 @@ priv fn select_in(mut d: Document, move e: Editor, anchor: u64, caret: u64) {
 /// An editor over the source `from..to` of blocks `first..=last`.
 priv fn editor_over(d: Document, first: u64, last: u64, from: u64, to: u64) -> Editor { Editor.new(first, from, d.text[from..to].clone(), 0, .Blocks { more: last - first }) }
 
-/// The block the caret is in; an editor over several has it in one of them. Of
-/// blocks that share a line it is the last.
+/// The block the caret is in; an editor over several has it in one of them.
 pub fn Document.caret_block(d: Document) -> Option<u64> {
     let .Some(e) = d.editor else { return .None }
     if e.last_block() == e.block { return .Some(e.block) }
     let at = e.start + e.sel.caret
     let k = std.num.clamp(block_at(d, at), e.block, e.last_block())
     // The part of a block begins before it does when that is indented.
-    while k < e.last_block() && !has_line_end(d, std.num.max(at, d.blocks[k].start), d.blocks[k + 1].start) { k += 1 }
-    .Some(k)
+    .Some(if k < e.last_block() && !has_line_end(d, at, d.blocks[k + 1].start) { k + 1 } else { k })
 }
 
-/// Which part of the editor's text is block `k` of those it covers, with the
-/// blank lines after it. The parts are whole lines and leave nothing out. A lone
-/// `\r` ends a block but no line: of blocks that share one, all is in the last
-/// one's part, and the others have an empty one.
-pub fn Document.part_of_editor(d: Document, k: u64) -> (u64, u64) {
+/// The first and last of the editor's blocks that share a line with block `k` of
+/// it, mostly just that: a lone `\r` ends a block, but no line.
+pub fn Document.sharing_line(d: Document, k: u64) -> (u64, u64) {
+    let .Some(e) = d.editor else { return (k, k) }
+    let (first, last) = (k, k)
+    while first > e.block && !has_line_end(d, d.blocks[first - 1].start, d.blocks[first].start) { first -= 1 }
+    while last < e.last_block() && !has_line_end(d, d.blocks[last].start, d.blocks[last + 1].start) { last += 1 }
+    (first, last)
+}
+
+/// From which to before which block of the editor the lines reach that the caret
+/// may go to next: its own, the one above and the one below.
+pub fn Document.around_caret(d: Document) -> (u64, u64) {
     let .Some(e) = d.editor else { return (0, 0) }
-    let from = if k <= e.block { 0 } else { std.num.max(barkdown.source.line_start(d.text, d.blocks[k].start), e.start) - e.start }
-    (from, d.part_end(k, from))
+    let (first, last) = d.sharing_line(d.caret_block() ?? e.block)
+    (if first > e.block { d.sharing_line(first - 1).0 } else { first }, if last < e.last_block() { d.sharing_line(last + 1).1 + 1 } else { last + 1 })
 }
 
-/// Where the part of block `k` ends that starts at `from`. It looks at no more
-/// than the block, however long the line is.
-pub fn Document.part_end(d: Document, k: u64, from: u64) -> u64 {
-    let .Some(e) = d.editor else { return 0 }
-    if k >= e.last_block() { return e.text.len() }
-    let next = d.blocks[k + 1].start
-    if !has_line_end(d, d.blocks[k].start, next) { return from }
-    barkdown.source.line_start(d.text, next) - e.start
+/// Which part of the editor's text the blocks `first..=last` of those it covers
+/// are, which share no line with others, and the blank lines after them. The parts
+/// are whole lines and leave nothing out.
+pub fn Document.part_of_editor(d: Document, first: u64, last: u64) -> (u64, u64) {
+    let .Some(e) = d.editor else { return (0, 0) }
+    (if first <= e.block { 0 } else { barkdown.source.line_start(d.text, d.blocks[first].start) - e.start }, if last >= e.last_block() { e.text.len() } else { barkdown.source.line_start(d.text, d.blocks[last + 1].start) - e.start })
 }
 
-priv fn has_line_end(d: Document, from: u64, to: u64) -> bool { std.text.skip_bytes(d.text[from..std.num.max(to, from)], 0) { b => b != '\n' } < std.num.max(to, from) - from }
+priv fn has_line_end(d: Document, from: u64, to: u64) -> bool { from < to && std.text.skip_bytes(d.text[from..to], 0) { b => b != '\n' } < to - from }
 
 /// The line of source just below or above the editor: the first one of the next
 /// block, or the last one of the block before.

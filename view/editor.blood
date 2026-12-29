@@ -47,38 +47,32 @@ priv fn offset_beside(doc: barkdown.document.Document, down: bool, x: f32, look:
 /// `space` more under it.
 priv fn lay_out_blocks(f: barkdown.state.OpenFile, e: barkdown.document.Editor, space: f32, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) -> EditorLayout {
     let end = e.last_block() + 1
-    let caret = f.doc.caret_block() ?? e.block
-    let (near, far) = (std.num.max(caret, e.block + 1) - 1, std.num.min(caret + 2, end))
+    let (near, far) = f.doc.around_caret()
     let rows: Vec<barkdown.layout.SourceRow> = []
     let parts: Vec<barkdown.state.Drawn> = []
     let gaps: Vec<(f32, f32)> = []
     let y: f32 = 0.0
     let i = e.block
-    // Where the part of `i` starts, when the one before it was laid out.
-    let start: Option<u64> = .None
-    let is_shared = false
     while i < end {
-        if !is_shared && !f.page.is_drawn(i) && (i < near || i >= far) {
+        if !f.page.is_drawn(i) && (i < near || i >= far) {
             let to = std.num.min(f.page.next_drawn(i, end), end)
             if i < near { to = std.num.min(to, near) }
             let h = std.num.max(f.page.gap(i, to) - if to == end { space } else { 0.0 }, 0.0)
             gaps.push((y, h))
             y += h
             i = to
-            start = .None
             continue
         }
-        let from = start ?? f.doc.part_of_editor(i).0
-        let to = f.doc.part_end(i, from)
-        start = .Some(to)
-        // Its line is laid out with the next block.
-        is_shared = from == to && i + 1 < end
+        let (first, last) = f.doc.sharing_line(i)
+        let (from, to) = f.doc.part_of_editor(first, last)
         let part = barkdown.layout.rows_of_part(e.text, from, to, y, width, look.scale, tight(look)) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
-        let bottom = if part.is_empty() { y } else { part[part.len() - 1].y + part[part.len() - 1].h }
-        parts.push(barkdown.state.Drawn { ix: i, height: bottom - y + if i + 1 == end { space } else { 0.0 }, is_source: true })
+        let bottom = part[part.len() - 1].y + part[part.len() - 1].h
+        // The first block stands for all on its line.
+        parts.push(barkdown.state.Drawn { ix: first, height: bottom - y + if last + 1 == end { space } else { 0.0 }, is_source: true })
+        for k in first + 1..last + 1 { parts.push(barkdown.state.Drawn { ix: k, height: 0.0, is_source: true }) }
         rows.append_move(move part)
         y = bottom
-        i += 1
+        i = last + 1
     }
     let caret_row = barkdown.layout.row_of(rows, e.sel.caret)
     let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)

@@ -123,7 +123,7 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, editor: Option<Edit
     page.put_back(editor)
     let offset = page.pinned(at, editor)
     let is_dragged = f.dragging && editor is .Some(e) && !e.is_one()
-    page.choose(Visible { offset, ..at }, editor, caret, held, if is_dragged { DRAG_BEYOND } else { 0.0 })
+    page.choose(f.doc, Visible { offset, ..at }, editor, caret, held, if is_dragged { DRAG_BEYOND } else { 0.0 })
     f.page = move page
     offset
 }
@@ -351,7 +351,7 @@ priv fn Page.pinned(p: Page, at: Visible, editor: Option<Edited>) -> f32 {
 
 // --- What is drawn ------------------------------------------------------------
 
-priv fn Page.choose(mut p: Page, at: Visible, editor: Option<Edited>, caret: Option<u64>, held: Option<u64>, least_beyond: f64) {
+priv fn Page.choose(mut p: Page, doc: barkdown.document.Document, at: Visible, editor: Option<Edited>, caret: Option<u64>, held: Option<u64>, least_beyond: f64) {
     let n = p.heights.len()
     let (upper, view_h) = (at.offset.to_f64(), at.height.to_f64())
     let (block, y) = p.find(at.top, editor) { _, end => end > upper }
@@ -360,11 +360,14 @@ priv fn Page.choose(mut p: Page, at: Visible, editor: Option<Edited>, caret: Opt
     let beyond = std.num.max(view_h * BEYOND, least_beyond)
     let from = p.reach(block, y - upper + beyond, false, editor)
     let to = p.reach(block, upper + view_h + beyond - y, true, editor)
-    let ranges: Vec<(u64, u64)> = [(from, to)]
-    if caret is .Some(k) && k < n {
-        // In an editor over several blocks also those next to it, where it may go.
-        ranges.push(if editor is .Some(e) && !e.is_one() { (std.num.max(k, e.from + 1) - 1, std.num.min(std.num.min(k + 2, e.last + 1), n)) } else { (k, k + 1) })
-    }
+    let ranges: Vec<(u64, u64)> = []
+    if editor is .Some(e) && !e.is_one() && e.last < n {
+        // Blocks that share a line are drawn together.
+        if e.has(from) { from = doc.sharing_line(from).0 }
+        if to > from && e.has(to - 1) { to = doc.sharing_line(to - 1).1 + 1 }
+        ranges.push(doc.around_caret())
+    } else if caret is .Some(k) && k < n { ranges.push((k, k + 1)) }
+    ranges.push((from, to))
     if held is .Some(k) && k < n { ranges.push((k, k + 1)) }
     ranges.sort_by_key({ r => r.0 })
     p.drawn.clear()

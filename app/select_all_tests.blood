@@ -85,7 +85,7 @@ test "rows laid out block by block are those of the whole text" {
     let rows: Vec<barkdown.layout.SourceRow> = []
     let y: f32 = 0.0
     for k in 0..d.blocks.len() {
-        let (from, to) = d.part_of_editor(k)
+        let (from, to) = d.part_of_editor(k, k)
         rows.append_move(barkdown.layout.rows_of_part(text, from, to, y, 100.0, 1.0, 1.0) { t, _style, size => t.len().to_f32() * size * 0.5 })
         y = rows[rows.len() - 1].y + rows[rows.len() - 1].h
     }
@@ -186,10 +186,36 @@ test "many blocks on one line are laid out quickly" {
         for at in [0u64, 9, 31000] {
             d.app.files[0].doc.set_caret(at, false)
             settle(mut d)
-            assert d.app.file().doc.caret_block() == .Some(3999) && is_filled(d)
+            assert d.app.file().doc.around_caret() == (0, 4000) && is_filled(d)
         }
         assert ms_since(start) < 1000
     }
+}
+test "blocks that share a line are drawn all together or not at all" {
+    let text = "\n\na\r\rb\r\rc\n\n${lines(50)}${"a\r\r".repeat(800)}last\n\n${lines(50)}"
+    let d = open(text)
+    click_block(mut d, 1)
+    select_everything(mut d)
+    for dy in [-2400.0f32, -300.0, 900.0, -100000.0, 8500.0, 100000.0] {
+        wheel(mut d, dy)
+        assert is_filled(d) && !barkdown.app.has_run_out(d.w, d.app)
+    }
+    // The caret before all of it, also when that is far out of sight.
+    d.app.files[0].doc.set_caret(0, true)
+    settle(mut d)
+    assert d.app.file().doc.around_caret() == (0, 4)
+}
+test "Shift with an arrow goes to the same place wherever the page is scrolled" {
+    let ends: Vec<u64> = []
+    for dy in [0.0f32, -1000000.0] {
+        let d = open("${lines(250)}${"word ".repeat(600)}\n\nx\r\ry")
+        click_block(mut d, 1)
+        select_everything(mut d)
+        if dy != 0.0 { wheel(mut d, dy) }
+        hit(mut d, .Up, SHIFT)
+        ends.push((d.app.file().doc.selection() ?? (0, 0)).1)
+    }
+    assert ends[0] == ends[1]
 }
 test "a drag far below a low window selects as far as it goes" {
     let d = open_in(showing(lines(300)), 800.0, 250.0)
