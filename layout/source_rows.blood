@@ -29,9 +29,13 @@ pub fn source_rows(text: str, max_w: f32, scale: f32, tight: f32, code: bool, me
 /// out as with all of it, the first at `y`. What comes before is over there, a
 /// fence or a list, too.
 pub fn rows_of_part(text: str, from: u64, to: u64, y: f32, max_w: f32, scale: f32, tight: f32, measure: (str, barkdown.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
-    let rows = rows_after(text[from..to], from == 0 || text.byte(from - 1) != '\n' || ends_blank(text, from - 1), max_w, scale, tight, false, measure)
+    if from == to && to < text.len() { return [] }
+    let ends_in_cr = to < text.len() && text.byte(to - 1) == '\r'
+    // Then it has no line feeds, and each `\r` in it ends a line.
+    let starts_apart = from == 0 || text.byte(from - 1) != '\n' || ends_blank(text, from - 1)
+    let rows = if ends_in_cr { rows_after(text[from..to].clone().replace("\r", "\n"), starts_apart, max_w, scale, tight, false, measure) } else { rows_after(text[from..to], starts_apart, max_w, scale, tight, false, measure) }
     // What follows the last line feed is the first row of the next part.
-    if to < text.len() && to > from && text.byte(to - 1) == '\n' { rows.truncate(rows.len() - 1) }
+    if ends_in_cr || to < text.len() && text.byte(to - 1) == '\n' { rows.truncate(rows.len() - 1) }
     for r in mut rows {
         r.start += from
         r.end += from

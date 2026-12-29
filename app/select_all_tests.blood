@@ -242,3 +242,77 @@ test "part of a diagram copies all of it, as when it is selected whole" {
     settle(mut d)
     assert copied(mut d) == "graph TD\nA-->B"
 }
+test "a click into code that was selected with its fence puts the caret there" {
+    for text in ["```rust\na\n```\n\nnext", "```rust\na\n```"] {
+        let d = open(text)
+        d.app.files[0].doc.select_all()
+        if text.ends_with("next") { d.app.files[0].doc.select_to(text.find("next") ?? 0); hit(mut d, .Up, SHIFT) }
+        settle(mut d)
+        let r = rect(d, barkdown.view.block_id(0))
+        send(mut d, ui.Input.Down { x: r.x + 1.0, y: r.y + 32.0 })
+        send(mut d, ui.Input.Up { x: r.x + 1.0, y: r.y + 32.0 })
+        say(mut d, "X")
+        assert d.app.file().doc.text == text.replace("\na\n", "\nXa\n")
+    }
+}
+test "blocks parted by lone carriage returns select as with line feeds" {
+    for (text, want) in [("a\n\nb\n\nthird", "X\n\nthird"), ("a\r\rb\r\rthird", "X\r\rthird")] {
+        let d = open(text)
+        click_block(mut d, 1)
+        select_everything(mut d)
+        let r = rect(d, barkdown.view.block_id(0))
+        hit(mut d, .Up, SHIFT)
+        assert d.app.file().doc.selection() == .Some((0, 4))
+        say(mut d, "X")
+        assert d.app.file().doc.text == want
+        let c = open(text)
+        click_block(mut c, 1)
+        select_everything(mut c)
+        send(mut c, ui.Input.Down { x: r.x + 185.0, y: r.y + 8.0 })
+        send(mut c, ui.Input.Up { x: r.x + 185.0, y: r.y + 8.0 })
+        assert c.app.file().doc.selection() == .Some((1, 1))
+    }
+}
+test "a byte order mark is on the first line of a selection" {
+    let d = open("\u{feff}hello\n\nx")
+    click_block(mut d, 1)
+    select_everything(mut d)
+    let r = rect(d, barkdown.view.block_id(0))
+    send(mut d, ui.Input.Down { x: r.x + 180.0, y: r.y + 8.0 })
+    send(mut d, ui.Input.Up { x: r.x + 180.0, y: r.y + 8.0 })
+    say(mut d, "!")
+    assert d.app.file().doc.text == "\u{feff}hello!\n\nx"
+}
+test "Shift with an arrow does not stop in an indent that is not laid out next to it" {
+    let d = open("p\n\n  para\n\n${lines(250)}")
+    let _ = d.app.files[0].doc.enter(0, 0)
+    settle(mut d)
+    select_everything(mut d)
+    wheel(mut d, 100000.0)
+    wheel(mut d, -100000.0)
+    let r = rect(d, barkdown.view.block_id(0))
+    send(mut d, ui.Input.Down { x: r.x + 0.5, y: r.y + 8.0 })
+    send(mut d, ui.Input.Up { x: r.x + 0.5, y: r.y + 8.0 })
+    hit(mut d, .Down, SHIFT)
+    assert d.app.file().doc.selection() == .Some((0, 5))
+}
+test "keys in a selection do not look for links" {
+    provide { ui.WindowHost } {
+        // Each of these brackets would be followed to the end of the text.
+        let d = open("[line 0\r\r".repeat(4000))
+        click_block(mut d, 1)
+        let start = ui.WindowHost.now_ns()
+        select_everything(mut d)
+        hit(mut d, .Up, SHIFT)
+        assert ms_since(start) < 300
+    }
+}
+test "copying many diagrams while reading does not draw them" {
+    provide { ui.WindowHost } {
+        let d = reading("```mermaid\ngraph TD\nA-->B\nB-->C\n```\n\n".repeat(3000))
+        select_everything(mut d)
+        let start = ui.WindowHost.now_ns()
+        let n = copied(mut d).len()
+        assert ms_since(start) < 40 && n > 60000
+    }
+}

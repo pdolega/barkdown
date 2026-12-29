@@ -38,10 +38,9 @@ priv fn key_reply(key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Msg> {
 priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layout: EditorLayout, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     let rows = layout.rows
     let at = barkdown.layout.offset_at(rows, ev.x, ev.y, layout.serif)
-    let link: Option<str> = if e.is_code() { .None } else { barkdown.source.link_at(e.text, at) }
     match ev.kind {
         .Down { clicks, .. } => {
-            if ev.mods.cmd && link is .Some(target) { return .Send(Msg.Queue(.FollowLink(target.clone()))) }
+            if ev.mods.cmd && link_in(e, at) is .Some(target) { return .Send(Msg.Queue(.FollowLink(target.clone()))) }
             if clicks == 2 { return .Send(Msg.Edit(.SelectWord { at })) }
             if clicks > 2 { return .Send(Msg.Edit(.SelectBlock)) }
             .Send(if e.is_gap() { Msg.Edit(.Caret { at, extend: false }) } else { Msg.Edit(.Focus { block: e.block, at: e.start + at }) })
@@ -51,7 +50,7 @@ priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layou
             if !e.is_gap() && ev.y < -6.0 { return .Send(Msg.Edit(.ExtendSpan { down: false })) }
             .Send(Msg.Edit(.Caret { at, extend: true }))
         }
-        .Move => hover_reply(app.hover, link)
+        .Move => hover_reply(app.hover, link_in(e, at))
         .Leave => hover_reply(app.hover, .None)
         .Up { .. } | .Cancel => .Send(Msg.DragEnd)
         // Rows are nothing to the language field.
@@ -64,6 +63,8 @@ priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layou
         _ => typing_reply(ev.kind, ev.mods)
     }
 }
+
+priv fn link_in(e: barkdown.document.Editor, at: u64) -> Option<str> { if e.is_code() { .None } else { barkdown.source.link_at(e.text, at) } }
 
 /// Where in the document the selection goes from the caret to the row drawn
 /// below or above, also in the next block. `.None` when there is no such row.
