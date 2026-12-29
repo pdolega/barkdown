@@ -154,15 +154,20 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         while last < blocks.len() && !(blocks[last].start >= goal && is_below(blocks, old, last, old_to)) { last += 1 }
         let end = if last < blocks.len() { row_end(old, blocks[last].end) } else { old.len() }
         if end >= below { return .Below { to: end } }
-        let part = new[new_start..end - old_to + new_to].clone()
-        if defs.is_much && part.len() > little(new) || defs.uses > 0 && part.len() + defs.uses > new.len() { return .Whole }
+        let new_end = end - old_to + new_to
+        let size = new_end - new_start
+        if defs.is_much && size > little(new) { return .Whole }
+        // That would read once more what is done, too, which may be costly text.
+        if defs.uses > 0 && size + defs.uses > new.len() + COSTLY * defs.done { return .Whole }
+        let part = new[new_start..new_end].clone()
         // Links are all that definitions elsewhere matter for.
         let lead = definitions(blocks, mut defs, old, part, start, end)
         defs.again += lead.len()
         // Rather once for all the places left than that often.
-        if below <= old.len() && defs.again + (if defs.is_retry { part.len() } else { 0 }) > little(new) { return .Below { to: old.len() } }
-        if lead.len() > little(new) && part.len() + lead.len() > new.len() { return .Whole }
+        if below <= old.len() && defs.again + (if defs.is_retry { size } else { 0 }) > little(new) { return .Below { to: old.len() } }
+        if lead.len() > little(new) && size + lead.len() > new.len() { return .Whole }
         let fresh = parse_from(part, if first == 0 { head } else { 0 }, lead)
+        defs.done += size
         for b in mut fresh {
             b.start += new_start
             b.end += new_start
@@ -172,7 +177,7 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
             defs.is_retry = false
             return .Done { piece: Piece { place, first, below: met, fresh } }
         }
-        defs.again += part.len()
+        defs.again += size
         defs.is_retry = true
         goal = start + 4 * (end - start) + 1
         if goal > start + FAR_ON { goal = old.len() + 1 }
@@ -321,6 +326,9 @@ priv const APART: str = "<!-- -->\n\n"
 /// Parsing a block on its own takes about as long as this many bytes more among others.
 priv const PER_USE: u64 = 500
 
+/// How many times longer than most text the most costly one takes, like tables.
+priv const COSTLY: u64 = 8
+
 /// What may define links.
 priv struct Defs {
     /// The blocks with definitions.
@@ -334,6 +342,8 @@ priv struct Defs {
     again: u64 = 0
     /// Whether some of the next part was read already, and did not do.
     is_retry: bool = false
+    /// How much was parsed for the places so far.
+    done: u64 = 0
     /// How much more there may be to parse where links refer to those that change.
     uses: u64 = 0
     /// Whether they are too much for places to be read one by one.
