@@ -37,6 +37,8 @@ extern service Mac {
     fn place_window(name: [u8]) = "barkdown_place_window"
     /// Files dropped on the window come in like those of another launch.
     fn accept_drops() = "barkdown_accept_drops"
+    /// Opens the file at `path` in the user's text editor. False when there is none.
+    fn edit_text(path: [u8]) -> bool = "barkdown_edit_text"
     fn act_on_double_click() = "barkdown_title_bar_double_click"
 }
 

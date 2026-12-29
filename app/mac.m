@@ -1,4 +1,6 @@
 #import <AppKit/AppKit.h>
+#import <CoreServices/CoreServices.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <crt_externs.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -235,6 +237,25 @@ void barkdown_title_bar_double_click(void) {
         if (w.titlebarAppearsTransparent && [w respondsToSelector:set]) {
             ((void (*)(id, SEL, BOOL))[w methodForSelector:set])(w, set, YES);
         }
+    }
+}
+
+// Opens a file in the app the user has for plain text. The config file has no
+// extension to choose one by. False when it could not be started.
+bool barkdown_edit_text(const uint8_t *path, size_t len) {
+    @autoreleasepool {
+        NSString *name = [[NSString alloc] initWithBytes:path length:len encoding:NSUTF8StringEncoding];
+        if (!name) return false;
+        NSWorkspace *apps = NSWorkspace.sharedWorkspace;
+        NSURL *editor = [apps URLForApplicationToOpenContentType:UTTypePlainText];
+        // Here the comments would show as headings.
+        if (!editor || [[NSBundle bundleWithURL:editor].bundleIdentifier isEqualToString:@"local.barkdown.editor"]) {
+            editor = [apps URLForApplicationWithBundleIdentifier:@"com.apple.TextEdit"];
+        }
+        if (!editor) return false;
+        NSArray *files = @[[NSURL fileURLWithPath:name isDirectory:NO]];
+        LSLaunchURLSpec how = { .appURL = (__bridge CFURLRef)editor, .itemURLs = (__bridge CFArrayRef)files, .launchFlags = kLSLaunchDefaults };
+        return LSOpenFromURLSpec(&how, NULL) == noErr;
     }
 }
 

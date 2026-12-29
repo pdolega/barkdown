@@ -6,8 +6,13 @@ priv const TITLE_H: f32 = 30.0
 /// Kept free at both ends of that strip: the buttons are on the left, and the
 /// title stays centered.
 priv const TITLE_SIDE: f32 = 84.0
-/// Footer width taken by its controls, gaps and padding.
+/// Footer width taken by its controls, gaps and padding, without the two buttons
+/// for the config file.
 priv const FOOTER_FIXED: f32 = 478.0
+priv const SETTINGS: str = "Settings…"
+/// The second is for when the first would leave no room for messages.
+priv const RELOAD: (str, str) = ("Reload Configuration", "Reload")
+priv const MESSAGE_CELLS: u64 = 40
 /// A shortened text says nothing below this many characters.
 priv const MIN_CELLS: u64 = 6
 
@@ -54,15 +59,24 @@ priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
         button("zoom_out", "−", Msg.Do(.ZoomOut), sign, mut v)
         button("zoom", "${app.config.zoom}%", Msg.Do(.ZoomReset), control, mut v)
         button("zoom_in", "+", Msg.Do(.ZoomIn), sign, mut v)
+        // What the first controls leave, then what these two do.
+        let cells = cells_in(v.vp().w - FOOTER_FIXED - 32.0, font, mut v)
+        let used = SETTINGS.str_width() + RELOAD.0.str_width()
+        let reload = if cells >= used + MESSAGE_CELLS { RELOAD.0 } else { RELOAD.1 }
+        button("settings", SETTINGS, Msg.Do(.EditSettings), control, mut v)
+        button("reload", reload, Msg.Do(.ReloadSettings), control, mut v)
+        cells -= std.num.min(cells, SETTINGS.str_width() + reload.str_width())
         v.space()
         let words = "${app.file().doc.words()} words"
         let message = if app.hover.is_empty() { app.status.clone() } else if app.is_reading() { app.hover.clone() } else { "Cmd+click: ${app.hover}" }
         let meta = v.style(ui.Style { color: .Some(muted(light)), font, pad: ui.Insets.xy(10.0, 0.0) })
-        // The message gets what the controls and the word count leave.
-        let cells = cells_in(v.vp().w - FOOTER_FIXED, font, mut v)
-        let left = cells - std.num.min(cells, words.len())
+        // On a narrow window the word count makes way: for the controls, and for a
+        // message, which gets the padding of the count as well.
+        let counted = cells >= words.len() + message.str_width()
+        if !counted { cells += cells_in(20.0, font, mut v) }
+        let left = if counted { cells - words.len() } else { cells }
         if !message.is_empty() && left >= MIN_CELLS { v.text("status", ui.tokens.fit(message, left, .Middle), meta) }
-        v.text("words", words, meta)
+        if counted { v.text("words", words, meta) }
     }
 }
 

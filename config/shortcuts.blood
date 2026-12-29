@@ -20,8 +20,10 @@ pub enum Command {
     ZoomIn
     ZoomOut
     ZoomReset
-    /// Has only a button.
+    /// These have only a button.
     CycleWidth
+    EditSettings
+    ReloadSettings
 }
 
 pub struct Shortcut {

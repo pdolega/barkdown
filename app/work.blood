@@ -12,6 +12,8 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
         .Quit => return leave(mut app, .None)
         .SaveFirst => return save_asked(mut app)
         .DropText => return drop_asked(mut app)
+        .EditSettings => return edit_settings(mut app)
+        .ReloadSettings => return reload_settings(mut app)
         .Save | .SaveAs | .KeepMine | .LoadTheirs | .FollowLink(_) => ()
     }
     // The file may have been closed since.
@@ -125,6 +127,55 @@ pub fn save_settings(mut app: barkdown.state.App, leaving: bool = false) -> bool
     true
 }
 
+priv const NO_SETTINGS: str = "No home folder to keep a configuration in"
+
+/// Has the config file opened in a text editor. Without one there will be one.
+priv fn edit_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
+    if app.settings_file.path.is_empty() {
+        app.status = NO_SETTINGS
+        return
+    }
+    // It should say what was just changed in the window. If it cannot, the user
+    // has all the more reason to look into it.
+    let _ = save_settings(mut app)
+    try { barkdown.config.create(app.settings_file.path)? } catch {
+        std.sys.IoError { .. } => {
+            app.status = "Could not create ${app.settings_file.path}"
+            return
+        }
+    }
+    app.edit_settings = true
+}
+
+/// Takes over what the config file says now, like a new start would, but the
+/// open files stay as they are. A file that cannot be used changes nothing.
+priv fn reload_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
+    let path = app.settings_file.path.clone()
+    if path.is_empty() {
+        app.status = NO_SETTINGS
+        return
+    }
+    // What was just changed in the window is not in the file yet.
+    let _ = save_settings(mut app)
+    match move barkdown.config.read(path) {
+        .Missing => app.status = "No configuration file yet: Settings… makes one"
+        .Unusable(why) => {
+            app.config.problems = [why]
+            app.status = "Configuration not reloaded"
+        }
+        .Settings(c) => {
+            let wrong = c.problems.len()
+            app.configure(move c, path)
+            app.status = match wrong {
+                0 => "Configuration reloaded"
+                1 => "Reloaded, but 1 line is wrong"
+                n => "Reloaded, but ${n} lines are wrong"
+            }
+            app.check_font()
+        }
+    }
+}
+
 /// Says something in the footer, with the file's name when it is not the one on
 /// the page.
 priv fn tell(mut app: barkdown.state.App, ix: u64, text: str) {
@@ -152,7 +203,7 @@ priv fn save_as(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, ui.des
     let .Some(path) = picked else { return }
     // Two entries on one file would overwrite each other.
     if already_open(app, path) is .Some(other) && other != ix {
-        app.status = "Not saved: ${app.files[other].name()} is open here. Close it first, or pick another name"
+        app.status = "${app.files[other].name()} is open here, not saved: close it first, or pick another name"
         return
     }
     let done = try {
