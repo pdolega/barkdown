@@ -23,6 +23,9 @@ pub fn Document.new(text: str) -> Document {
     Document { text: text.clone(), blocks: barkdown.blocks.parse_blocks(text), word_count: words_from(text, 0, text.len()) }
 }
 
+/// What to draw of block `ix`.
+pub fn Document.node(d: Document, ix: u64) -> barkdown.blocks.Node { d.blocks[ix].node(d.text) }
+
 /// The block being edited.
 pub fn Document.focus(d: Document) -> Option<u64> {
     match d.editor { .Some(e) => .Some(e.block), .None => .None }
@@ -200,7 +203,7 @@ priv fn add_code_line(mut d: Document, ix: u64) {
 
 /// Whether block `ix` is a fenced code block with its closing fence.
 priv fn is_closed_fence(d: Document, ix: u64) -> bool {
-    if !d.blocks[ix].node.is_code() { return false }
+    if !d.blocks[ix].kind.is_code() { return false }
     let src = d.text[d.blocks[ix].start..content_end(d, ix)].trim()
     if !src.contains("\n") || !src.starts_with("```") && !src.starts_with("~~~") { return false }
     // The closing fence is on a line of its own and at least as long as the opening one.
@@ -217,7 +220,7 @@ priv fn is_only_marks(src: str, at: u64, mark: u8) -> bool {
 
 /// Blocks whose source must not be merged into.
 priv fn is_solid(d: Document, ix: u64) -> bool {
-    d.blocks[ix].node.is_code() || d.blocks[ix].node is .Table { .. } | .Rule | .Raw { .. }
+    d.blocks[ix].kind is .Code | .Diagram | .Table | .Rule | .Raw
 }
 
 /// Where block `ix`'s editable text ends: without trailing newlines, but with

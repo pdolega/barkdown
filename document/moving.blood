@@ -205,7 +205,7 @@ pub fn Document.step_block(mut d: Document, down: bool) {
 
 /// Puts the caret on the heading that the link fragment `slug` names.
 pub fn Document.enter_heading(mut d: Document, slug: str) -> bool {
-    match barkdown.blocks.find_heading(d.blocks, slug) {
+    match barkdown.blocks.find_heading(d.blocks, d.text, slug) {
         .Some(ix) => d.enter(ix, 0)
         .None => false
     }

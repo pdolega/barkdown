@@ -223,6 +223,16 @@ test "the footer counts words and flips the light" {
     hit(mut d, .Char { ch: 'l' }, CMD_SHIFT)
     assert d.app.config.light && text_of(d, foot.child("theme")) == "light"
 }
+test "the footer shows the count as it was written, but never that of another text" {
+    let d = open("one two")
+    let words = ui.key("root").child("footer").child("words")
+    d.app.counted = .Some((2, "2\u{a0}000"))
+    redraw(mut d)
+    assert text_of(d, words) == "2\u{a0}000 words"
+    d.app.files[0].doc = barkdown.document.Document.new("one two three")
+    redraw(mut d)
+    assert text_of(d, words) == "3 words"
+}
 test "another document starts at its top, without the old one's undo" {
     provide { std.sys.MemFs } {
         write("/d/b.md", "short")?

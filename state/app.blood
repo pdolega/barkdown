@@ -18,6 +18,9 @@ pub struct App {
     pub work: Vec<Job> = []
     /// How much of the window's height is not the page: the title, bars and tabs.
     pub bars: f32 = 0.0
+    /// A word count and how macOS writes it; the loop keeps it up to date.
+    pub counted: Option<(u64, str)> = .None
+    pub scrollbar: Scrollbar = Scrollbar {}
     /// The last thing worth telling, in the footer.
     pub status: str = ""
     /// The link under the pointer, named in the footer.
@@ -79,6 +82,12 @@ pub fn App.has_sidebar(app: App) -> bool { app.config.sidebar ?? (app.files.len(
 
 /// Tabs that name just the one file would repeat the title.
 pub fn App.has_tabs(app: App) -> bool { app.config.tabs && app.files.len() > 1 }
+
+/// The word count of the file being shown, as macOS writes numbers.
+pub fn App.words(app: App) -> str {
+    let n = app.file().doc.words()
+    if app.counted is .Some((of, text)) && of == n { text.clone() } else { "${n}" }
+}
 
 /// Takes over `config`, which was read from the file at `path`.
 pub fn App.configure(mut app: App, move config: barkdown.config.Config, path: str = "") {

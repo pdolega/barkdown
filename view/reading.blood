@@ -85,7 +85,7 @@ pub fn selected_text(app: barkdown.state.App) -> str {
     for ix in 0..doc.blocks.len() {
         let .Some((lo, hi)) = selected_in(doc, ix) else { continue }
         let c = Copying { pen: Pen { app, block: ix }, lo, hi }
-        c.add(doc.blocks[ix].node)
+        c.add(doc.node(ix))
         if c.out.is_empty() { continue }
         if !out.is_empty() { out.push("\n\n") }
         out.push(c.out)

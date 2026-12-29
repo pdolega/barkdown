@@ -50,7 +50,7 @@ pub fn text_size(level: u64, scale: f32) -> f32 {
 
 /// The space between two blocks that follow each other. A heading belongs to
 /// what comes after it, so it stands well apart from what came before.
-pub fn space_between(above: barkdown.blocks.Node, below: barkdown.blocks.Node, scale: f32) -> f32 {
+pub fn space_between(above: barkdown.blocks.Kind, below: barkdown.blocks.Kind, scale: f32) -> f32 {
     let pt = if below is .Heading { level, .. } && !(above is .Heading { level: over, .. } && over < level) {
         match level { 1 => 72.0, 2 => 62.0, 3 => 50.0, _ => 42.0 }
     } else if above is .Heading { level, .. } {
@@ -64,9 +64,9 @@ pub fn space_between(above: barkdown.blocks.Node, below: barkdown.blocks.Node, s
     pt * scale
 }
 
-priv fn under_heading(level: u64) -> f32 {
+priv fn under_heading(level: u8) -> f32 {
     match level { 1 => 28.0, 2 => 22.0, 3 => 16.0, _ => 14.0 }
 }
 
 /// Blocks with lines or a box of their own.
-priv fn is_set_apart(node: barkdown.blocks.Node) -> bool { node.is_code() || node is .Table { .. } }
+priv fn is_set_apart(kind: barkdown.blocks.Kind) -> bool { kind is .Code | .Diagram | .Table }
