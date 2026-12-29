@@ -226,7 +226,7 @@ test "Reload Configuration applies the file and leaves the open texts alone" {
         let before = (d.app.file().doc.text.clone(), d.app.file().doc.selection(), d.app.active)
         write_config("theme = light\nfont = serif\nwidth = narrow\nzoom = 130\nmode = read\nsidebar = on\nsidebar_width = 312\ntabs = on\nautosave = off\ntoggle_theme = cmd+t\n")?
         foot_work(mut d, "reload")
-        assert footer_says(d) == "edit light serif narrow 130%" && footer_status(d) == "Configuration reloaded"
+        assert footer_says(d) == "edit light serif narrow 130%" && footer_status(d) == "Reloaded"
         let c = d.app.config
         assert c.tabs && !c.autosave && c.reading && c.sidebar == .Some(true) && c.sidebar_width == .Some(312)
         // The edit is there, not saved, and typing and undo go on.
@@ -257,7 +257,7 @@ test "Reload Configuration names what is wrong until that is fixed" {
         assert text_of(d, bar.child("what")).contains("line 2")
         write_config("theme = light\nzoom = 85\n")?
         foot_work(mut d, "reload")
-        assert footer_says(d) == "edit light mono auto 85%" && footer_status(d) == "Configuration reloaded" && !is_drawn(d, bar)
+        assert footer_says(d) == "edit light mono auto 85%" && footer_status(d) == "Reloaded" && !is_drawn(d, bar)
     }
 }
 test "Reload Configuration keeps the settings when there is no usable file" {
@@ -267,7 +267,7 @@ test "Reload Configuration keeps the settings when there is no usable file" {
         let d = next_session()
         std.sys.Fs.write(CONFIG, [0xffu8, 0xfe, 0x00])?
         foot_work(mut d, "reload")
-        assert footer_says(d) == "edit light mono auto 130%" && footer_status(d) == "Configuration not reloaded"
+        assert footer_says(d) == "edit light mono auto 130%" && footer_status(d) == "Not reloaded"
         assert text_of(d, bar.child("what")).contains("not text")
         std.sys.Fs.remove(CONFIG)?
         foot_work(mut d, "reload")
@@ -291,10 +291,64 @@ test "the footer keeps its buttons in reach on a narrow window" {
         let d = open_in(showing("one two"), w, 600.0)
         let r = rect(d, foot.child("reload"))
         assert text_of(d, foot.child("reload")) == label && r.x > 0.0 && r.x + r.w <= w
-        d.app.status = "Configuration reloaded"
+        d.app.status = "Reloaded"
         redraw(mut d)
         let words = rect(d, foot.child("words"))
         assert !is_drawn(d, foot.child("words")) || words.x + words.w <= w
         assert w < 800.0 || is_drawn(d, foot.child("status"))
+    }
+    // Success and failure can be told apart.
+    for says in ["Reloaded", "Not reloaded"] {
+        let d = open_in(showing("one two"), 740.0, 600.0)
+        d.app.status = says.clone()
+        redraw(mut d)
+        assert footer_status(d) == says
+    }
+}
+
+/// A disk where another program writes the config file just before Barkdown does.
+layer Rival: std.sys.Fs needs { std.sys.Fs } {
+    fn make_dir_all(path: str) fails { std.sys.IoError } {
+        std.sys.Fs.make_dir_all(path)?
+        if path == "/h/.config/barkdown" { std.sys.write_text(CONFIG, "# theirs\n")? }
+    }
+    ..
+}
+test "Settings… opens a config file that another program makes in the same moment" {
+    provide { std.sys.MemFs, Rival, ui.desktop.Host.Memory } {
+        let d = next_session()
+        foot_work(mut d, "settings")
+        assert d.app.edit_settings && config_text() == "# theirs\n"
+    }
+}
+test "Reload Configuration does not make a deleted file again for one change" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write_config("theme = light\nzoom = 130\nautosave = off\nnonsense\n")?
+        let d = next_session()
+        foot(mut d, "measure")
+        std.sys.Fs.remove(CONFIG)?
+        foot_work(mut d, "reload")
+        assert footer_says(d) == "edit light mono narrow 130%" && !d.app.config.autosave && config_text() == "none"
+        assert footer_status(d).contains("No configuration file") && d.app.config.problems.is_empty()
+    }
+}
+/// A disk where the config file can only be read.
+layer ReadOnly: std.sys.Fs needs { std.sys.Fs } {
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+        if path == CONFIG && how != .Read { std.sys.Fs.make_dir_all("${CONFIG}/no")? }
+        std.sys.Fs.open(path, how)?
+    }
+    ..
+}
+test "Reload Configuration says when a change made in the window is lost" {
+    provide { std.sys.MemFs } {
+        write_config("theme = dark\n")?
+        provide { ReadOnly, ui.desktop.Host.Memory } {
+            let d = next_session()
+            foot(mut d, "theme")
+            foot_work(mut d, "reload")
+            assert footer_says(d) == "edit dark mono auto 100%" && d.app.status.contains("without your last change")
+            assert config_text() == "theme = dark\n"
+        }
     }
 }

@@ -139,7 +139,8 @@ priv fn edit_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
     // has all the more reason to look into it.
     let _ = save_settings(mut app)
     try { barkdown.config.create(app.settings_file.path)? } catch {
-        std.sys.IoError { .. } => {
+        // Another program may have made one in the same moment.
+        std.sys.IoError { .. } => if !(std.sys.Fs.exists(app.settings_file.path) ?? false) {
             app.status = "Could not create ${app.settings_file.path}"
             return
         }
@@ -155,19 +156,24 @@ priv fn reload_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
         app.status = NO_SETTINGS
         return
     }
-    // What was just changed in the window is not in the file yet.
-    let _ = save_settings(mut app)
+    // What was just changed in the window is not in the file yet. A file that is
+    // gone is not made again for that: it would lack all other settings.
+    let lost = (std.sys.Fs.exists(path) ?? true) && save_settings(mut app)
     match move barkdown.config.read(path) {
-        .Missing => app.status = "No configuration file yet: Settings… makes one"
+        .Missing => {
+            app.config.problems = []
+            app.status = "No configuration file yet: Settings… makes one"
+        }
         .Unusable(why) => {
             app.config.problems = [why]
-            app.status = "Configuration not reloaded"
+            app.status = "Not reloaded"
         }
         .Settings(c) => {
             let wrong = c.problems.len()
             app.configure(move c, path)
             app.status = match wrong {
-                0 => "Configuration reloaded"
+                _ if lost => "Reloaded, without your last change: the file cannot be written"
+                0 => "Reloaded"
                 1 => "Reloaded, but 1 line is wrong"
                 n => "Reloaded, but ${n} lines are wrong"
             }
