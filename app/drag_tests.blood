@@ -390,3 +390,69 @@ test "a drag goes on scrolling when the selection is too long to be drawn whole"
         }
     }
 }
+/// Holds a drag at that place until nothing goes on any more.
+fn rest_after(mut d: Desk, x: f32, y: f32) {
+    d.w.input_with(mut d.app, ui.Input.Move { x, y }, barkdown.view.draw, barkdown.app.on_cmd)
+    let turns: u64 = 0
+    redraw(mut d)
+    while d.app.is_scroll_pending() && turns < 6000 {
+        let before = scrolled(d)
+        barkdown.app.after_input(mut d.w, mut d.app)
+        redraw(mut d)
+        turns += 1
+        // It never goes back.
+        assert y < 300.0 || scrolled(d) >= before
+    }
+    assert turns < 6000
+}
+test "a held drag reaches the end though the selection gets too long to be drawn whole on the way" {
+    for text in ["a\n\n\n".repeat(480), "# Example\n\n".repeat(480), "${"abcdefghi".repeat(10)}\n\n\n".repeat(415)] {
+        let d = open(text)
+        let r = rect(d, barkdown.view.block_id(2))
+        send(mut d, ui.Input.Down { x: r.x + 5.0, y: r.y + 8.0 })
+        let (anchor, _) = d.app.file().doc.selection() ?? (0, 0)
+        for _ in 0..341 { d.app.files[0].doc.extend_block(true) }
+        redraw(mut d)
+        let page = page_rect(d)
+        // The caret near the lower edge.
+        wheel(mut d, rect(d, barkdown.view.caret_id(editor_node(d))).y - page.y - page.h + 30.0)
+        rest_after(mut d, 120.0, page.y + page.h + 46.0)
+        assert d.app.file().doc.selection() == .Some((anchor, text.trim_end().len()))
+        send(mut d, ui.Input.Up { x: 120.0, y: page.y + page.h + 46.0 })
+        assert d.app.file().doc.selection() == .Some((anchor, text.trim_end().len()))
+    }
+}
+test "a held drag reaches the end past blocks that share a line, however tall a picture was above" {
+    let text = "${lines(3)}![pic](p.png)\n\n${lines(402)}word\r# B\n\n```\nx\n```\n\n${lines(30)}"
+    let d = open_in(in_folder(text), 800.0, 600.0)
+    d.app.files[0].pictures.push(picture(1200))
+    settle(mut d)
+    let r = rect(d, barkdown.view.block_id(2))
+    send(mut d, ui.Input.Down { x: r.x + 5.0, y: r.y + 8.0 })
+    let (anchor, _) = d.app.file().doc.selection() ?? (0, 0)
+    for _ in 0..398 { d.app.files[0].doc.extend_block(true) }
+    redraw(mut d)
+    let page = page_rect(d)
+    wheel(mut d, rect(d, barkdown.view.caret_id(editor_node(d))).y - page.y - page.h + 30.0)
+    rest_after(mut d, 120.0, 606.0)
+    assert d.app.file().doc.selection() == .Some((anchor, text.trim_end().len()))
+}
+test "a drag up over a tall picture from a long block does not turn around" {
+    for y in [72.0f32, 1.0] {
+        let text = "${lines(10)}![pic](p.png)\n\n${"one ".repeat(8200)}"
+        let d = open_in(in_folder(text), 800.0, 600.0)
+        d.app.files[0].pictures.push(picture(1200))
+        settle(mut d)
+        wheel(mut d, 540.0)
+        wheel(mut d, rect(d, barkdown.view.block_id(11)).y - 120.0)
+        let r = rect(d, barkdown.view.block_id(11))
+        send(mut d, ui.Input.Down { x: r.x + 80.0, y: 200.0 })
+        let (anchor, _) = d.app.file().doc.selection() ?? (0, 0)
+        for _ in 0..6 { send(mut d, ui.Input.Move { x: r.x + 80.0, y }) }
+        let (still, at) = d.app.file().doc.selection() ?? (0, 0)
+        assert still == anchor && at < anchor
+        let was = d.app.file().doc.selection()
+        send(mut d, ui.Input.Up { x: r.x + 80.0, y })
+        assert d.app.file().doc.selection() == was
+    }
+}

@@ -248,13 +248,13 @@ priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width:
     let language = app.file().doc.language(e.block)
     let field = app.file().language_field()
     let layout = if last > e.block { lay_out_blocks(app.file(), e, h, look, width, mut v) } else { lay_out(e, language, look, width, plain, mut v) }
-    drawn.append_move(std.mem.take(mut layout.parts))
     layout.goal_x = app.file().goal_x ?? layout.caret_x
     if layout.caret_row + 1 == layout.rows.len() { layout.below = offset_beside(app.file().doc, true, layout.goal_x, look, width, mut v) }
     if layout.caret_row == 0 { layout.above = offset_beside(app.file().doc, false, layout.goal_x, look, width, mut v) }
     let pictures = if last == e.block && !e.is_gap() { own_pictures(app, last, width) } else { [] }
     // A selection may be the whole of a long document.
-    let part = if e.is_gap() || !layout.gaps.is_empty() { (0.0f32, layout.height) } else { app.file().page.part_in_reach(barkdown.state.Edited { from: e.block, last }, layout.height + h + pictures.fold(0.0f32) { sum, p => sum + p.1.h }) }
+    let part = if e.is_gap() || !layout.gaps.is_empty() { (0.0f32, layout.height) } else { app.file().page.part_in_reach(barkdown.state.Edited { from: e.block, last }, layout.height + h + pictures.fold(0.0f32) { sum, p => sum + p.1.h }, layout.parts) }
+    drawn.append_move(std.mem.take(mut layout.parts))
     if e.is_gap() {
         v.col("gap", area) { mut v => h += paint_editor(e, layout, part, language, .None, look, width, mut v) }
     } else {

@@ -36,15 +36,13 @@ pub struct Edited {
     pub from: u64
     pub last: u64
     /// Some of its blocks share a line. Any number may, so what is near cannot be
-    /// told by their number: all of it is drawn, and it is one step of the page.
+    /// told by their number: all of it is drawn.
     is_whole: bool = false
 }
 
-priv fn Edited.is_step(e: Edited) -> bool { e.from == e.last || e.is_whole }
+priv fn Edited.is_step(e: Edited) -> bool { e.from == e.last }
 
 priv fn Edited.has(e: Edited, k: u64) -> bool { k >= e.from && k <= e.last }
-
-priv fn Edited.contains(e: Edited, other: Edited) -> bool { e.from <= other.from && e.last >= other.last }
 
 /// The visible part of the column, whose first block is `top` below its upper end.
 /// It can be scrolled until its upper edge is `beyond` below the last block, or
@@ -62,8 +60,6 @@ priv struct Pin {
     share: Option<f64> = .None
     /// Not further than the block goes.
     within: bool = false
-    /// The end of the text only tells how far that moved: the page is not sent there.
-    passing: bool = false
 }
 
 /// Sums are in `f64`: a long page is too tall to add it up in `f32`.
@@ -81,8 +77,9 @@ pub struct Page {
     pub measured: Vec<bool> = []
     /// How much of each height is the space after it.
     spaces: Vec<f32> = []
-    /// An editor over several blocks draws their source, and only near the visible
-    /// part. Of those it drew, `heights` has the source; here is what it had before.
+    /// An editor over several blocks draws their source, and a long one only near the
+    /// visible part. Of those it drew, `heights` has the source; here is what it had
+    /// before.
     sources: Map<u64, (f32, bool)> = Map.new<u64, (f32, bool)>()
     /// The last editor over several blocks, in this version of the text.
     whole: Option<(u64, Edited)> = .None
@@ -105,7 +102,7 @@ pub struct Page {
 }
 
 /// The block to keep in sight for the caret.
-pub fn OpenFile.caret_block(f: OpenFile) -> Option<u64> { if f.reading || f.page.whole is .Some((_, e)) && e.is_whole && f.doc.focus() == .Some(e.from) { f.doc.focus() } else { f.doc.caret_block() } }
+pub fn OpenFile.caret_block(f: OpenFile) -> Option<u64> { if f.reading { f.doc.focus() } else { f.doc.caret_block() } }
 
 /// Picks what to draw of the page and answers where to scroll it to. The editor
 /// is drawn wherever it is, or while reading the block with the caret, which
@@ -280,15 +277,11 @@ priv fn put<T: Copy>(mut v: Vec<T>, from: u64, to: u64, move new: Vec<T>) {
 
 // --- Where blocks are ---------------------------------------------------------
 
-/// The block after `i` and how far it is to there. An editor that is one step is
+/// The block after `i` and how far it is to there. An editor over just that one is
 /// as tall as it was drawn.
 priv fn Page.step(p: Page, i: u64, editor: Option<Edited>) -> (u64, f64) {
-    let .Some(e) = editor else { return (i + 1, p.heights[i].to_f64()) }
-    if !e.is_step() || e.from != i { return (i + 1, p.heights[i].to_f64()) }
-    let next = std.num.min(e.last + 1, p.heights.len())
-    // It may have grown since: the rest is as it was.
-    if p.edited is .Some((was, h)) && was.is_step() && e.contains(was) { return (next, p.sum(i, was.from) + h.to_f64() + p.sum(was.last + 1, next)) }
-    (next, p.sum(i, next))
+    if editor is .Some(e) && e.is_step() && e.from == i && p.edited is .Some((was, h)) && editor == .Some(was) { return (i + 1, h.to_f64()) }
+    (i + 1, p.heights[i].to_f64())
 }
 
 fn Page.sum(p: Page, from: u64, to: u64) -> f64 {
@@ -334,33 +327,30 @@ fn Page.top_of(p: Page, top: f32, k: u64, editor: Option<Edited>) -> (u64, f64) 
 
 // --- What stays where it is ---------------------------------------------------
 
-/// The editor that places on screen are to be found with. That is the one drawn
-/// last, unless it was one step over several blocks, the visible part starts in it
-/// and it is one now that does not cover them all: then the offset tells which of
-/// them to go on from.
-priv fn Page.editor_before(p: Page, at: Visible, editor: Option<Edited>) -> Option<Edited> {
-    let .Some((was, _)) = p.edited else { return .None }
-    if !was.is_whole || editor is .Some(e) && e.is_step() && e.contains(was) { return .Some(was) }
-    let first = p.find(at.top, .Some(was)) { _, end => end > at.offset.to_f64() }
-    if first.0 == was.from { .None } else { .Some(was) }
-}
+/// The editor that was drawn last: places on screen are to be found with that.
+priv fn Page.drawn_editor(p: Page) -> Option<Edited> { if p.edited is .Some((e, _)) { .Some(e) } else { .None } }
 
 /// With the same text as before: the block with the caret if it is visible, or
 /// else the first that is.
 priv fn Page.pin_visible(p: Page, at: Visible, editor: Option<Edited>, caret: Option<u64>, resized: bool) -> Pin {
-    let was = p.editor_before(at, editor)
+    let was = p.drawn_editor()
     let offset = at.offset.to_f64()
     let lower = offset + at.height.to_f64()
-    // Over more blocks above: what follows it shows how much taller it got there.
-    if !resized && editor is .Some(e) && was is .Some(w) && e.is_step() && w.is_step() && e.from < w.from && e.last == w.last {
-        let (block, y) = p.top_of(at.top, w.last + 1, was)
-        return Pin { block, above: offset - y, passing: true }
-    }
+    // Over more blocks above: those get taller or shorter, away from what was
+    // selected already.
+    let held = if editor is .Some(e) && was is .Some(w) && e.from < w.from && e.last >= w.from { Option.Some(w.from) } else { caret }
     let first = p.find(at.top, was) { _, end => end > offset }
+    // The source of the one before may be on the same row, so it is visible, too. Stay
+    // with that if it is rendered again and goes on to here.
+    while first.0 > 0 && p.heights[first.0 - 1] == 0.0 && !(editor is .Some(e) && e.has(first.0 - 1)) {
+        let (h, _) = p.sources.get(first.0 - 1) ?? (0.0, false)
+        if h.to_f64() <= offset - first.1 { break }
+        first.0 -= 1
+    }
     let place = first
     if !resized {
-        let to_caret = p.top_of(at.top, caret ?? 0, was)
-        let is_caret_visible = caret is .Some(_) && to_caret.0 >= first.0 && to_caret.1 < lower
+        let to_caret = p.top_of(at.top, held ?? 0, was)
+        let is_caret_visible = held is .Some(_) && to_caret.0 >= first.0 && to_caret.1 < lower
         if is_caret_visible { place = to_caret }
     }
     let (block, y) = place
@@ -372,7 +362,7 @@ priv fn Page.pin_visible(p: Page, at: Visible, editor: Option<Edited>, caret: Op
 /// With another text: the first visible block that is as it was, or else where
 /// the change starts. The first and last so many blocks of `doc` did not change.
 priv fn Page.pin_unchanged(p: Page, at: Visible, editor: Option<Edited>, doc: barkdown.document.Document, head: u64, tail: u64) -> Pin {
-    let was = p.editor_before(at, editor)
+    let was = p.drawn_editor()
     let offset = at.offset.to_f64()
     let (n, old) = (doc.blocks.len(), p.heights.len())
     let (first, y) = p.find(at.top, was) { _, end => end > offset }
@@ -480,12 +470,6 @@ priv fn Page.reach(p: Page, block: u64, room: f64, down: bool, editor: Option<Ed
         let k = if down { i } else { i - 1 }
         // The source of a block may be far shorter than the block was.
         let is_source = editor is .Some(e) && e.has(k)
-        if is_source && p.edited is .Some((was, h)) && was.is_whole && editor == .Some(was) {
-            likely += h.to_f64()
-            least += h.to_f64()
-            i = if down { was.last + 1 } else { was.from }
-            continue
-        }
         let is_drawn = if !is_source { p.measured[k] } else if editor is .Some(e) && e.is_step() { p.edited is .Some((was, _)) && was == e } else { p.sources.contains(k) }
         let h = if is_source && !is_drawn { line.to_f64() } else { p.step(k, editor).1 }
         likely += h
@@ -515,11 +499,14 @@ priv fn Page.offset_with(p: Page, at: Visible, editor: Option<(Edited, f64)>) ->
 }
 
 /// Which part of the editor to draw, from its upper end, now that it is laid out
-/// and `height` tall. All of it as long as nothing was planned.
-pub fn Page.part_in_reach(p: Page, e: Edited, height: f32) -> (f32, f32) {
+/// and `height` tall, over several blocks with those `parts`. All of it as long as
+/// nothing was planned.
+pub fn Page.part_in_reach(p: Page, e: Edited, height: f32, parts: Vec<Drawn>) -> (f32, f32) {
     if p.version == 0 { return (0.0, height) }
     let editor: Option<(Edited, f64)> = .Some((e, height.to_f64()))
-    let upper = p.offset_with(p.seen, editor).to_f64() - p.start_of(p.seen.top, e.from, editor).1
+    let upper = if p.pin is .Some(pin) && pin.block > e.from && e.has(pin.block) {
+        parts.fold(pin.above) { sum, d => if d.ix < pin.block { sum + d.height.to_f64() } else { sum } }
+    } else { p.offset_with(p.seen, editor).to_f64() - p.start_of(p.seen.top, e.from, editor).1 }
     let view_h = p.seen.height.to_f64()
     ((upper - view_h * BEYOND).to_f32(), (upper + view_h * (1.0 + BEYOND)).to_f32())
 }
@@ -550,14 +537,13 @@ pub fn Page.learn(mut p: Page, drawn: Vec<Drawn>, at: Visible, settled: bool) ->
             p.edited = .Some((if p.whole is .Some((_, was)) && was.from == e.from && was.last == e.last { was } else { e }, d.height))
             continue
         }
-        if d.is_source && p.whole is .Some((_, was)) && was.is_whole { continue }
         if d.is_source && !p.sources.contains(d.ix) { p.sources.insert(d.ix, (p.heights[d.ix], p.measured[d.ix])) }
         p.set_height(d.ix, d.height)
         p.measured[d.ix] = true
     }
     let editor: Option<Edited> = if p.edited is .Some((e, _)) { .Some(e) } else { .None }
     let offset = p.offset_with(at, p.with_height(editor))
-    let is_end = p.pin is .Some(pin) && !pin.passing && pin.block == p.heights.len()
+    let is_end = p.pin is .Some(pin) && pin.block == p.heights.len()
     p.to_end = if is_end && offset != at.offset { .Some(offset) } else { .None }
     if p.to_caret is .Some((_, block)) { p.to_caret = .Some((offset, block)) }
     p.unsettled = if settled { .None } else { .Some(offset) }
