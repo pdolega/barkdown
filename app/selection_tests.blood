@@ -101,7 +101,7 @@ test "Shift with the arrows goes on beyond the rows that are painted" {
     assert unpainted(d, all_of(d)) == ""
 }
 test "in the window a long selection scrolled with the wheel is painted in time" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(400))
         let r = windowed(mut app)
         defer r.close()

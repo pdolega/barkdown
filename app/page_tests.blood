@@ -28,13 +28,20 @@ fn is_filled(d: Desk) -> bool {
     let page = rect(d, barkdown.view.scroll_id())
     let on = [i for i in drawn_blocks(d) if rect(d, barkdown.view.block_id(i)).y < page.y + page.h && rect(d, barkdown.view.block_id(i)).y + rect(d, barkdown.view.block_id(i)).h > page.y]
     if on.is_empty() { return false }
+    if barkdown.view.edited_blocks(d.app.file()) is .Some(e) {
+        for k in 0..barkdown.view.MAX_GAPS {
+            let gap = rect(d, barkdown.view.editor_gap_id(barkdown.view.block_id(e.from), k))
+            if gap.h > 0.6 && gap.y < page.y + page.h - 0.6 && gap.y + gap.h > page.y + 0.6 { return false }
+        }
+    }
     for k in 1..on.len() {
         let (a, b) = (rect(d, barkdown.view.block_id(on[k - 1])), rect(d, barkdown.view.block_id(on[k])))
         let next = if barkdown.view.edited_blocks(d.app.file()) is .Some(e) && e.from == on[k - 1] { e.last + 1 } else { on[k - 1] + 1 }
         if on[k] != next || (a.y + a.h - b.y).abs() > 0.6 { return false }
     }
     let (first, last) = (rect(d, barkdown.view.block_id(on[0])), rect(d, barkdown.view.block_id(on[on.len() - 1])))
-    (on[0] == 0 || first.y <= page.y + 0.6) && (on[on.len() - 1] + 1 == block_count(d) || last.y + last.h >= page.y + page.h - 0.6)
+    let end = if barkdown.view.edited_blocks(d.app.file()) is .Some(e) && e.from == on[on.len() - 1] { e.last } else { on[on.len() - 1] }
+    (on[0] == 0 || first.y <= page.y + 0.6) && (end + 1 == block_count(d) || last.y + last.h >= page.y + page.h - 0.6)
 }
 /// The block in the middle of the page and where it is.
 fn middle(d: Desk) -> (u64, f32) {
@@ -156,7 +163,7 @@ test "a long line is copied as one, and a table cell by cell" {
     assert copied(mut d) == "${words}\n\na\tb\n${words}\td"
 }
 test "a page scrolled with the wheel is filled by the window loop" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(400))
         let r = windowed(mut app)
         defer r.close()
@@ -280,7 +287,7 @@ test "an empty line begun under a tall block leaves no hole" {
     assert scrolled(d) > 7000.0
 }
 test "with the widths of real letters, scrolling up moves by just the step" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(mixed(30))
         let r = windowed(mut app)
         defer r.close()
@@ -310,7 +317,7 @@ fn code_line(words: u64) -> str { "```\n${"word ".repeat(words)}\n```\n\n" }
 fn y_of(d: Desk, ix: u64) -> f32 { rect(d, barkdown.view.block_id(ix)).y }
 
 test "a page scrolled by small steps never shows a hole in the window" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for is_reading in [false, true] {
             let app = showing(lines(200))
             app.files[0].reading = is_reading
@@ -543,7 +550,7 @@ test "what is dragged over after a gap is what is copied" {
     assert copied(mut d) == "30\n\nline 31"
 }
 test "words measured only after a first try do not move the page" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for words in [22u64, 31, 45] {
             let app = showing(lines(60))
             app.config.font = .Serif
@@ -849,7 +856,7 @@ test "a click while reading does not decide what stays in place" {
     assert is_visible(d, 18) && (y_of(d, 18) - y).abs() < 1.0
 }
 test "opening the sidebar at the end of a page does not move it" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(100))
         app.files[0].reading = true
         let r = windowed(mut app)
@@ -956,7 +963,7 @@ test "the block with the caret stays when one is added above it" {
     assert ix > 40 && (y_of(d, ix + 1) - y).abs() < 1.0
 }
 /// Turns of the window loop, as the app takes them.
-fn take_turns(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn take_turns(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     for _ in 0..10 {
         let _ = barkdown.app.pump(mut r, mut app, mut t)
         barkdown.app.finish_turn(mut r, mut app, mut t)
@@ -964,7 +971,7 @@ fn take_turns(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: bar
 }
 const KEY_DOWN: i32 = 63233
 const KEY_END: i32 = 63275
-fn press_key(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn, key: i32, mods: u32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn press_key(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn, key: i32, mods: u32) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, mods, key, 0) } }
     take_turns(mut r, mut app, mut t)
 }
@@ -974,7 +981,7 @@ fn is_in_window(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, ix: u64) -
     block.h > 0.0 && block.y >= page.y && block.y + block.h <= page.y + page.h
 }
 test "in the window the page goes to a caret that was far from being drawn" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("${lines(400)}needle")
         let r = windowed(mut app)
         defer r.close()
@@ -1009,7 +1016,7 @@ test "a caret whose block never shows is not waited for" {
     assert !d.app.is_scroll_pending()
 }
 test "in the window End goes all the way past what was guessed wrong" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = in_folder("${lines(60)}${"![a](p.png)\n\n".repeat(3)}![${"alt text ".repeat(500)}](q.png)")
         app.files[0].reading = true
         app.files[0].pictures = [picture(900), barkdown.pictures.Picture { path: "/d/q.png", id: ui.ImageId { raw: 1 }, w: 300, h: 40 }]
@@ -1022,7 +1029,7 @@ test "in the window End goes all the way past what was guessed wrong" {
     }
 }
 test "in the window End is over once it is reached" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         // More different words than the library keeps the widths of.
         let body = std.text.join([std.text.join(["w${k * 2000 + i}" for i in 0..1500u64], " ") for k in 0..8u64], "\n\n")
         let app = showing(body)
@@ -1044,7 +1051,7 @@ test "in the window End is over once it is reached" {
     }
 }
 test "in the window what is above a page that is scrolled up is drawn in time" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(200))
         app.files[0].reading = true
         let r = windowed(mut app)

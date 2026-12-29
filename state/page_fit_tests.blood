@@ -57,7 +57,7 @@ test "a place on a long page is found whatever is skipped on the way" {
     let p = Page { heights: [(1 + i * 37 % 50).to_f32() for i in 0..5 * CHUNK + 9] }
     for i in 0..5 { p.totals.push(p.added(i * CHUNK, (i + 1) * CHUNK)) }
     let slow = Page { heights: p.heights.clone() }
-    for editor in [Option<Edited>.None, .Some(Edited { from: 0, last: 3 }), .Some(Edited { from: 300, last: 900 }), .Some(Edited { from: CHUNK, last: CHUNK }), .Some(Edited { from: CHUNK - 1, last: CHUNK + 1 })] {
+    for editor in [Option<Edited>.None, .Some(Edited { from: 0, last: 3 }), .Some(Edited { from: 300, last: 900 }), .Some(Edited { from: 300, last: 900, is_whole: true }), .Some(Edited { from: CHUNK, last: CHUNK }), .Some(Edited { from: CHUNK - 1, last: CHUNK + 1 })] {
         if editor is .Some(e) {
             p.edited = .Some((e, 77.0))
             slow.edited = p.edited

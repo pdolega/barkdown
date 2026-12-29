@@ -342,14 +342,14 @@ fn thumb_seen(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> (ui.Rect,
 }
 
 /// Presses, drags or lets go of the scrollbar at `y`.
-fn point(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, kind: u32, y: f32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn point(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, kind: u32, y: f32) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let (thumb, _) = seen_at(mut r, thumb_id())
     post(mut r, mut app, kind, ((thumb.x + 3.0) * 16.0).to_i32(), (y * 16.0).to_i32())
     run_turns(mut r, mut app)
 }
 
 test "in the window loop the thumb keeps up with wheel, zoom and window size" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for reading in [false, true] {
             let app = showing(long_text(150))
             app.files[0].reading = reading
@@ -374,7 +374,7 @@ test "in the window loop the thumb keeps up with wheel, zoom and window size" {
     }
 }
 test "in the window loop a window that fits the text has no scrollbar until it is small again" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(20))
         let r = windowed(mut app)
         defer r.close()
@@ -386,7 +386,7 @@ test "in the window loop a window that fits the text has no scrollbar until it i
     }
 }
 test "in the window loop the thumb is dragged to the end and back, and typing goes on" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(long_text(150))
         let r = windowed(mut app)
         defer r.close()
@@ -413,7 +413,7 @@ test "in the window loop the thumb is dragged to the end and back, and typing go
     }
 }
 test "in the window loop the first frame after a drag shows the page and the thumb at the new place" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(long_text(150))
         let r = windowed(mut app)
         defer r.close()
@@ -431,7 +431,7 @@ test "in the window loop the first frame after a drag shows the page and the thu
     }
 }
 test "in the window loop a held thumb without a caret comes to rest, and leaving the window lets go" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(200))
         let r = windowed(mut app)
         defer r.close()
@@ -457,7 +457,7 @@ test "in the window loop a held thumb without a caret comes to rest, and leaving
     }
 }
 test "in the window loop another button on the scrollbar scrolls nothing and leaves the keyboard where it was" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(100))
         let r = windowed(mut app)
         defer r.close()
@@ -478,7 +478,7 @@ test "in the window loop another button on the scrollbar scrolls nothing and lea
 }
 
 /// One turn of the loop, with the same `t` throughout, unlike `run_turns`.
-fn one_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn one_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     barkdown.app.show_window(mut r, app)
     let _ = barkdown.app.pump(mut r, mut app, mut t)
     barkdown.app.finish_turn(mut r, mut app, mut t)
@@ -494,7 +494,7 @@ fn is_busy(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> bool {
     out
 }
 test "in the window loop a held thumb comes to rest after better guesses, and follows a wheel without a move" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for text in ["${odd(240)}\n\n".repeat(38), lines(200)] {
             let app = showing(text)
             let r = windowed(mut app)
@@ -519,7 +519,7 @@ test "in the window loop a held thumb comes to rest after better guesses, and fo
     }
 }
 test "in the window loop another window height ends the drag where the page is" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for (n, y, h) in [(200u64, 380.0f32, 420i32), (12, 220.0, 300)] {
             let app = showing(lines(n))
             let r = windowed(mut app)
@@ -540,7 +540,7 @@ test "in the window loop another window height ends the drag where the page is" 
     }
 }
 test "in the window loop both ends stay in reach when the page changes with the thumb held at one" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for reading in [false, true] {
             for change in 0..3u64 {
                 let app = opened("/a.md", lines(200))?
@@ -579,7 +579,7 @@ test "in the window loop both ends stay in reach when the page changes with the 
     }
 }
 test "in the window loop a press right after a wheel step takes hold of the thumb where that put it" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(200))
         let r = windowed(mut app)
         defer r.close()
@@ -600,7 +600,7 @@ test "in the window loop a press right after a wheel step takes hold of the thum
     }
 }
 test "in the window loop a resize that comes with the press ends the drag as well" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for (reading, down) in [(true, 300i32), (true, 0), (false, 300), (false, 0)] {
             let app = showing(lines(12))
             app.files[0].reading = reading
@@ -726,7 +726,7 @@ fn pass(mut app: barkdown.state.App) {
 }
 
 test "in the window loop the page stays exactly as it is while the scrollbar shows, fades and hides" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for (reading, still) in [(false, false), (true, false), (false, true), (true, true)] {
             let app = showing(long_text(150))
             app.files[0].reading = reading
@@ -816,7 +816,7 @@ fn drawn_times(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> u64 {
     out
 }
 test "in the window loop a press on a hidden scrollbar only shows it" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(long_text(150))
         app.scrollbar.wish = barkdown.state.Wish { always: false }
         let r = windowed(mut app)
@@ -856,7 +856,7 @@ test "in the window loop a press on a hidden scrollbar only shows it" {
     }
 }
 test "in the window loop typing leaves the scrollbar hidden, another file shows it" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(long_text(150))
         app.files.push(barkdown.state.OpenFile { id: 7, doc: barkdown.document.Document.new(long_text(80)) })
         app.scrollbar.wish = barkdown.state.Wish { always: false }
@@ -899,12 +899,12 @@ test "in the window loop typing leaves the scrollbar hidden, another file shows 
     }
 }
 /// Several events that come in one go, each with its kind, `a` and `b`.
-fn batch(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, events: [(u32, u32, i32, i32)]) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn batch(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, events: [(u32, u32, i32, i32)]) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let _ = r.with_window(ui.app.MAIN) { mut sh => for (kind, mods, a, b) in events { let _ = sh.post_event(kind, mods, a, b) } }
     run_turns(mut r, mut app)
 }
 /// The scrollbar out of sight, with the pointer over the text.
-fn hide_bar(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn hide_bar(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     app.scrollbar.wish = barkdown.state.Wish { always: false }
     batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, 400 * 16, 200 * 16)])
     for _ in 0..2 {
@@ -915,7 +915,7 @@ fn hide_bar(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkd
 const AT_BAR: (i32, i32) = (813 * 16, 500 * 16)
 
 test "in the window loop a scrollbar that was gone while it faded does not take hold unseen" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for hidden in [false, true] {
             let app = showing(lines(12))
             let r = windowed(mut app)
@@ -937,7 +937,7 @@ test "in the window loop a scrollbar that was gone while it faded does not take 
     }
 }
 test "in the window loop a scrollbar that still fades can be pressed as usual" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(long_text(150))
         let r = windowed(mut app)
         defer r.close()
@@ -952,7 +952,7 @@ test "in the window loop a scrollbar that still fades can be pressed as usual" {
     }
 }
 test "in the window loop a press on the scrollbar leaves the keyboard and the caret where they are" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for hidden in [false, true] {
             let press = [(ui.engine.EV_MOVE, 0u32, AT_BAR.0, 40i32 * 16), (ui.engine.EV_DOWN, 0, AT_BAR.0, 40 * 16), (ui.engine.EV_UP, 0, AT_BAR.0, 40 * 16)]
             // In the text: the letter comes right behind the press.
@@ -977,7 +977,7 @@ test "in the window loop a press on the scrollbar leaves the keyboard and the ca
     }
 }
 test "in the window loop the scrollbar stays under a pointer that does not move" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for reading in [false, true] {
             let app = showing(lines(40))
             app.files[0].reading = reading
@@ -1019,22 +1019,22 @@ fn is_hovered(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> bool {
     }
     out
 }
-fn click_in(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, x: i32, y: i32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn click_in(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, x: i32, y: i32) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, x * 16, y * 16), (ui.engine.EV_DOWN, 0, x * 16, y * 16), (ui.engine.EV_UP, 0, x * 16, y * 16)])
 }
 /// Opens the find box with `key` held with Cmd, and leaves the caret after `li`.
-fn find_line(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, key: i32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn find_line(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, key: i32) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     click_in(mut r, mut app, 400, 95)
     batch(mut r, mut app, [(ui.engine.EV_KEY, 1, key, 0)])
     for c in [108i32, 105, 110, 101] { batch(mut r, mut app, [(ui.engine.EV_TEXT, 0, 0, c)]) }
     for _ in 0..2 { batch(mut r, mut app, [(ui.engine.EV_KEY, 0, 63234, 0)]) }
 }
-fn type_x(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn type_x(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     batch(mut r, mut app, [(ui.engine.EV_TEXT, 0, 0, 120)])
 }
 
 test "in the window loop a press on the scrollbar leaves the keyboard in the field that was clicked last" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for replacing in [false, true] {
             let app = showing(lines(40))
             let r = windowed(mut app)
@@ -1055,7 +1055,7 @@ test "in the window loop a press on the scrollbar leaves the keyboard in the fie
     }
 }
 test "in the window loop a press right behind a switch to another file types into neither text" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(40))
         app.files.push(barkdown.state.OpenFile { id: 7, doc: barkdown.document.Document.new(lines(45)) })
         let r = windowed(mut app)
@@ -1074,7 +1074,7 @@ test "in the window loop a press right behind a switch to another file types int
     }
 }
 test "in the window loop a press on the scrollbar while text is composed keeps the caret" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(40))
         let r = windowed(mut app)
         defer r.close()
@@ -1091,7 +1091,7 @@ test "in the window loop a press on the scrollbar while text is composed keeps t
     }
 }
 test "in the window loop something laid over the scrollbar takes the pointer, and the window comes to rest" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for reading in [false, true] {
             let app = showing(lines(40))
             app.files[0].reading = reading
@@ -1118,7 +1118,7 @@ test "in the window loop something laid over the scrollbar takes the pointer, an
     }
 }
 test "in the window loop the thumb is wide when the window shrinks to a pointer that was over the text" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(40))
         let r = windowed(mut app)
         defer r.close()
@@ -1130,7 +1130,7 @@ test "in the window loop the thumb is wide when the window shrinks to a pointer 
     }
 }
 test "in the window loop a press right behind a mode change keeps the caret of the find field" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(40))
         let r = windowed(mut app)
         defer r.close()

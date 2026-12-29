@@ -5,12 +5,12 @@ namespace barkdown.tests
 /// A window and the app that it shows.
 struct Held { app: barkdown.state.App, r: ui.app.Runner<ui.app.Main, barkdown.view.Msg> }
 
-fn held_at(mut h: Held, kind: u32, x: f32, y: f32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn held_at(mut h: Held, kind: u32, x: f32, y: f32) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     post(mut h.r, mut h.app, kind, (x * 16.0).to_i32(), (y * 16.0).to_i32())
     run_turns(mut h.r, mut h.app)
 }
 /// Scrolls down to about `down`.
-fn wheel_to(mut h: Held, down: f32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn wheel_to(mut h: Held, down: f32) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     held_at(mut h, ui.engine.EV_MOVE, 400.0, 300.0)
     while offset_in(mut h) < down {
         post(mut h.r, mut h.app, ui.engine.EV_SCROLL, 0, -100 * 16)
@@ -22,7 +22,7 @@ fn offset_in(mut h: Held) -> f32 { seen_at(mut h.r, barkdown.view.scroll_id()).1
 fn ends(h: Held) -> (u64, u64) { h.app.file().doc.selection() ?? (0, 0) }
 
 /// Presses on the page and drags out of it, below or above. Answers where the press was.
-fn drag_out(mut h: Held, down: bool) -> u64 needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn drag_out(mut h: Held, down: bool) -> u64 needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let page = page_in(mut h)
     held_at(mut h, ui.engine.EV_DOWN, 400.0, page.y + page.h / 2.0)
     let (anchor, caret) = ends(h)
@@ -38,10 +38,10 @@ fn is_at_edge(mut h: Held, down: bool) -> bool {
     let line = seen_at(mut h.r, barkdown.view.caret_id(barkdown.view.editor_id(e))).0
     if down { line.y + line.h > page.y + page.h - 40.0 && line.y < page.y + page.h + 160.0 } else { line.y < page.y + 40.0 && line.y > page.y - 160.0 }
 }
-fn hold(mut h: Held, times: u64) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } { for _ in 0..times { run_turns(mut h.r, mut h.app) } }
+fn hold(mut h: Held, times: u64) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } { for _ in 0..times { run_turns(mut h.r, mut h.app) } }
 
 test "while writing, a drag held past the edge scrolls on over several screens and selects" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for text in [lines(300), long_text(60)] {
             for down in [true, false] {
                 let app = showing(text)
@@ -81,7 +81,7 @@ test "while writing, a drag held past the edge scrolls on over several screens a
     }
 }
 test "while writing, a drag back into the page stops scrolling and goes on selecting there" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(300))
         let h = Held { r: windowed(mut app), app }
         defer h.r.close()
@@ -108,7 +108,7 @@ test "while writing, a drag back into the page stops scrolling and goes on selec
     }
 }
 test "while writing, a drag comes to rest at both ends of the document with all up to there selected" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for n in [30u64, 60] {
             for down in [true, false] {
                 let app = showing(lines(n))
@@ -163,7 +163,7 @@ test "a drag that begins inside a selection over blocks keeps the pointer in bot
     }
 }
 test "a drag stays at the edge where the source is far taller or shorter than what it stands for" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         // Blank lines only the source shows, and fences and rules of tables likewise.
         for text in ["a\n\n\n".repeat(120), "a\n\n\n\n\n".repeat(80), "one\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\nx\n```\n\n".repeat(40)] {
             for down in [true, false] {
@@ -192,7 +192,7 @@ test "a drag stays at the edge where the source is far taller or shorter than wh
     }
 }
 test "a click on the opening fence of a selection that a drag left there puts the caret on it" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("```js\nhello\n```\n\n${lines(80)}")
         let h = Held { r: windowed(mut app), app }
         defer h.r.close()
@@ -211,7 +211,7 @@ test "a click on the opening fence of a selection that a drag left there puts th
     }
 }
 test "a drag at the end of a very long page comes to rest, and a little past the edge still scrolls" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("a\n\n".repeat(90000))
         let h = Held { r: windowed(mut app), app }
         defer h.r.close()
@@ -232,7 +232,7 @@ test "a drag at the end of a very long page comes to rest, and a little past the
     }
 }
 test "a key that takes the editor away from under a drag ends the drag" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(150))
         let h = Held { r: windowed(mut app), app }
         defer h.r.close()
@@ -271,7 +271,7 @@ test "a drag up over a tall picture, which is one line of source, does not make 
     assert d.app.file().doc.focus() == .Some(10) && y > page.y && now >= y && now <= y + 2.0 * turns.to_f32() + 2.0
 }
 test "selecting up from the last block stays there, by drag and by key" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for text in ["# Example\n\n".repeat(40), "a\n\n\n".repeat(40), "${"one\n\n```\nx\n```\n\n".repeat(20)}end"] {
             for by_key in [false, true] {
                 let app = showing(text)
@@ -302,7 +302,7 @@ test "selecting up from the last block stays there, by drag and by key" {
     }
 }
 test "a drag in a very low window still shows the end that it selects" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(40))
         let h = Held { r: windowed(mut app), app }
         defer h.r.close()
@@ -314,7 +314,7 @@ test "a drag in a very low window still shows the end that it selects" {
     }
 }
 test "a drag less than a point past either edge scrolls" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for down in [true, false] {
             let app = showing(lines(80))
             let h = Held { r: windowed(mut app), app }
@@ -358,4 +358,35 @@ test "what is pasted under a drag ends the drag" {
     let own = rect(d, editor_node(d))
     send(mut d, ui.Input.Move { x: own.x + 1.0, y: own.y + 5.0 })
     assert !d.app.file().dragging && d.app.file().doc.selection() == after
+}
+test "a drag goes on scrolling when the selection is too long to be drawn whole" {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for down in [true, false] {
+            let app = showing(lines(700))
+            let h = Held { r: windowed(mut app), app }
+            defer h.r.close()
+            hold(mut h, 1)
+            let page = page_in(mut h)
+            held_at(mut h, ui.engine.EV_MOVE, 400.0, 300.0)
+            post(mut h.r, mut h.app, ui.engine.EV_SCROLL, 0, -(if down { 1000 } else { 36000 }) * 16)
+            hold(mut h, 3)
+            held_at(mut h, ui.engine.EV_DOWN, 400.0, page.y + page.h / 2.0)
+            let (anchor, _) = ends(h)
+            // As if it had been held for long.
+            for _ in 0..480 { h.app.files[0].doc.extend_block(down) }
+            post(mut h.r, mut h.app, ui.engine.EV_SCROLL, 0, (if down { -27000 } else { 27000 }) * 16)
+            hold(mut h, 3)
+            held_at(mut h, ui.engine.EV_MOVE, 400.0, if down { page.y + page.h + 40.0 } else { page.y - 30.0 })
+            hold(mut h, 3)
+            let e = barkdown.view.edited_blocks(h.app.file()) ?? barkdown.state.Edited { from: 0, last: 0 }
+            assert h.app.file().dragging && e.last - e.from > 400
+            for _ in 0..15 {
+                let (before, (_, was)) = (offset_in(mut h), ends(h))
+                hold(mut h, 1)
+                let (moved, (still, at)) = (offset_in(mut h) - before, ends(h))
+                assert still == anchor && is_at_edge(mut h, down)
+                assert if down { moved > 0.0 && moved < 113.0 && at >= was } else { moved < 0.0 && moved > -113.0 && at <= was }
+            }
+        }
+    }
 }

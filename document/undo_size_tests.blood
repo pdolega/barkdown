@@ -228,6 +228,18 @@ test "a line that moved in a paste takes nothing else along" {
         assert d.text == b && held(d) == 318
     }
 }
+test "replacing a long selection by a short text does not look for what stays" {
+    // The first line is much like what is typed, so with a search it would be kept.
+    let text = "xyz\n\n${std.text.join(["line ${i}\n\n" for i in 0..500], "")}"
+    let d = Document.new(text)
+    d.select_all()
+    let _ = d.paste("axyz\nq")
+    let change = d.history.undo[d.history.undo.len() - 1].changes[0]
+    assert d.text == "axyz\nq" && change.len() == 1
+    let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert d.text == text
+}
+
 test "text too long for one patch comes and goes, and typing on is the same step" {
     // Characters of several bytes, so that parts end inside one.
     let old = "żółw 👍🏽\n\n".repeat(160_000)

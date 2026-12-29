@@ -57,6 +57,58 @@ priv fn select_in(mut d: Document, move e: Editor, anchor: u64, caret: u64) {
 /// An editor over the source `from..to` of blocks `first..=last`.
 priv fn editor_over(d: Document, first: u64, last: u64, from: u64, to: u64) -> Editor { Editor.new(first, from, d.text[from..to].clone(), 0, .Blocks { more: last - first }) }
 
+/// The block the caret is in; an editor over several has it in one of them.
+pub fn Document.caret_block(d: Document) -> Option<u64> {
+    let .Some(e) = d.editor else { return .None }
+    if e.last_block() == e.block { return .Some(e.block) }
+    let at = e.start + e.sel.caret
+    let k = std.num.clamp(block_at(d, at), e.block, e.last_block())
+    // The part of a block begins before it does when that is indented.
+    .Some(if k < e.last_block() && !has_line_end(d, at, d.blocks[k + 1].start) { k + 1 } else { k })
+}
+
+/// The first and last of the editor's blocks that share a line with block `k` of
+/// it, mostly just that: a lone `\r` ends a block, but no line.
+pub fn Document.sharing_line(d: Document, k: u64) -> (u64, u64) {
+    let .Some(e) = d.editor else { return (k, k) }
+    let (first, last) = (k, k)
+    while first > e.block && !has_line_end(d, d.blocks[first - 1].start, d.blocks[first].start) { first -= 1 }
+    while last < e.last_block() && !has_line_end(d, d.blocks[last].start, d.blocks[last + 1].start) { last += 1 }
+    (first, last)
+}
+
+/// Whether some of the editor's blocks share a line, but for a byte order mark
+/// with the first one.
+pub fn Document.has_shared_line(d: Document) -> bool {
+    let .Some(e) = d.editor else { return false }
+    for k in e.block + 1..e.last_block() + 1 {
+        let at = d.blocks[k].start
+        while at > 0 && (d.text.byte(at - 1) == ' ' || d.text.byte(at - 1) == '\t') { at -= 1 }
+        // Nearly always a line feed is right before it.
+        if at == 0 || d.text.byte(at - 1) == '\n' || k == 1 && d.text[..at] == "\u{feff}" { continue }
+        if !has_line_end(d, d.blocks[k - 1].start, d.blocks[k].start) { return true }
+    }
+    false
+}
+
+/// From which to before which block of the editor the lines reach that the caret
+/// may go to next: its own, the one above and the one below.
+pub fn Document.around_caret(d: Document) -> (u64, u64) {
+    let .Some(e) = d.editor else { return (0, 0) }
+    let (first, last) = d.sharing_line(d.caret_block() ?? e.block)
+    (if first > e.block { d.sharing_line(first - 1).0 } else { first }, if last < e.last_block() { d.sharing_line(last + 1).1 + 1 } else { last + 1 })
+}
+
+/// Which part of the editor's text the blocks `first..=last` of those it covers
+/// are, which share no line with others, and the blank lines after them. The parts
+/// are whole lines and leave nothing out.
+pub fn Document.part_of_editor(d: Document, first: u64, last: u64) -> (u64, u64) {
+    let .Some(e) = d.editor else { return (0, 0) }
+    (if first <= e.block { 0 } else { barkdown.source.line_start(d.text, d.blocks[first].start) - e.start }, if last >= e.last_block() { e.text.len() } else { barkdown.source.line_start(d.text, d.blocks[last + 1].start) - e.start })
+}
+
+priv fn has_line_end(d: Document, from: u64, to: u64) -> bool { from < to && std.text.skip_bytes(d.text[from..to], 0) { b => b != '\n' } < to - from }
+
 /// The line of source just below or above the editor: the first one of the next
 /// block, or the last one of the block before.
 pub fn Document.line_beside(d: Document, down: bool) -> Option<(u64, u64)> {
@@ -83,6 +135,9 @@ pub fn Document.is_between(d: Document, at: u64) -> bool {
     let ix = block_at(d, at)
     ix + 1 < d.blocks.len() && at > content_end(d, ix)
 }
+
+/// `at`, or where the next block starts if that is on the blank before it.
+pub fn Document.past_blank(d: Document, at: u64) -> u64 { if d.is_between(at) { d.blocks[block_at(d, at) + 1].start } else { at } }
 
 /// Puts the caret at document offset `at` for looking only. Unlike `enter` it
 /// never touches the text; before any typing comes `make_typable`.
@@ -238,8 +293,7 @@ priv fn paragraph_edge(d: Document, anchor: u64, at: u64, down: bool) -> u64 {
 }
 
 priv fn is_on_edge_line(e: Editor, down: bool) -> bool {
-    let line = barkdown.source.line_index(e.text, e.sel.caret)
-    if down { line + 1 >= barkdown.source.line_count(e.text) } else { line == 0 }
+    if down { barkdown.source.line_end(e.text, e.sel.caret) == e.text.len() } else { barkdown.source.line_start(e.text, e.sel.caret) == 0 }
 }
 
 /// Up and Down that leave the editor: at its first or last line they step to

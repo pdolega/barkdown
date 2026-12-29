@@ -16,6 +16,8 @@ struct Turn {
     /// The window has the keyboard.
     focused: bool = false
     looked_at: u64 = 0
+    /// Whose way of writing numbers to use; the user's when empty.
+    locale: str = ""
     /// What had the keyboard before the input that is being handled.
     typing: Option<Typing> = .None
     /// What the pictures were last gathered for: a file, its text and its place.
@@ -92,7 +94,7 @@ priv fn load_fonts(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app
 }
 
 /// Draws and routes everything pending. True when the app was asked to quit.
-fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: Turn) -> bool needs { ui.WindowHost } {
+fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: Turn) -> bool needs { Mac, ui.WindowHost } {
     let step = r.begin_pre_shell()
     loop {
         match move step {
@@ -111,6 +113,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.
             .Draw { slot } => {
                 if move r.take_slot(slot) is .Some(lease) {
                     defer r.restore_slot(slot, move lease)
+                    // A probe is thrown away: the change would never be shown.
+                    if !lease.session.scene.draft.is_probe { let _ = write_count(mut app, t.locale) }
                     if lease.session.scene.draft.is_probe && lease.session.scene.focused() != barkdown.view.scrollbar_id() { t.typing = typing_in(lease.session.scene, app) }
                     draw_page(mut lease.session.scene, mut app)
                 }
@@ -134,7 +138,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.
 }
 
 /// Everything that follows from the turn's messages.
-fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: Turn) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: Turn) needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     // A resize lays out against the previous viewport for one frame; draw
     // again once the size settles, so the column centers.
     if r.window(ui.app.MAIN) is .Some(info) && (info.w != t.size.w || info.h != t.size.h) {
@@ -163,6 +167,8 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
     if look { t.looked_at = now }
     let changed = look && check_files(mut app)
     if look && save_settings(mut app) { changed = true }
+    // The number format may be changed in System Settings at any time.
+    if look && write_count(mut app, t.locale) { changed = true }
     for job in move std.mem.take(mut app.work) {
         changed = true
         use_clipboard(r.window_handle(ui.app.MAIN), mut app, job)
@@ -172,6 +178,25 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
         t.laid_out = false
         redraw(mut r)
     }
+}
+
+/// Writes the word count of the file being shown the way macOS writes numbers
+/// now. True when that is not what it was.
+priv fn write_count(mut app: barkdown.state.App, locale: str) -> bool needs { Mac } {
+    let n = app.file().doc.words()
+    let now = Option.Some((n, format_count(n, locale)))
+    if app.counted == now { return false }
+    app.counted = move now
+    true
+}
+
+/// `n` as `locale` writes it, or as the user has it set when that is empty.
+fn format_count(n: u64, locale: str) -> str needs { Mac } {
+    // The longest `u64` with three bytes for each digit and separator is 78.
+    let raw = std.bytes.Bytes.zeroed(128)
+    let out: [u8] = raw.slice_mut(0, 128)
+    let len = Mac.format_count(n, std.bytes.of_str(locale), mut out)
+    if len == 0 { "${n}" } else { std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "${n}" }
 }
 
 /// What the pointer looks like where it is now.
