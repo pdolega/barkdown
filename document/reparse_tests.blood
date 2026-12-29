@@ -449,17 +449,20 @@ test "all of the text is parsed when much of it may link to what changes" {
         assert told(blocks) == told(barkdown.blocks.parse_blocks(text))
     }
 }
-test "what is read already is not thrown away for a retry that adds little" {
-    // Nearly as many links as would do for all of the text, and a table that the mark
-    // above joins to a quote again, so a first attempt ends too early.
-    let filler = "```\n${"x".repeat(510)}\n```\n\n[b] text.\n\n[a] text.\n\n".repeat(300)
-    let rest = ">\n> |a|b|\n> |-|-|\n${"> |a|b|\n".repeat(400)}\n***\n\n${filler}"
-    let text = "x\n\n***\n\n[a]: /1 \"mark\"\n\n***\n\n> mark\n${rest}"
-    let old = "x\n\n***\n\n[a]: /1 \"entry\"\n\n***\n\nentry\n${rest}"
-    let a = old.find_from("entry", 0) ?? 0
-    let b = old.find_from("entry", a + 5) ?? 0
-    let blocks = barkdown.blocks.parse_blocks(old)
-    let kept = barkdown.blocks.update_places(mut blocks, old, text, [barkdown.blocks.Place { from: a, old_to: a + 5, new_from: a, new_to: a + 4 }, barkdown.blocks.Place { from: b, old_to: b + 5, new_from: b - 1, new_to: b + 5 }])
-    assert kept.head > 0 && kept.tail > 0
-    assert told(blocks) == told(barkdown.blocks.parse_blocks(text))
+test "all of the text is parsed when what is left and what links to a change are more" {
+    // The mark above code joins it to a quote again, so a first attempt ends too early.
+    // Then all places left are read as one, up to the definition near the end.
+    let filler = "```\n${"x".repeat(400)}\n```\n\nSome text.\n\n".repeat(300)
+    for (uses, gap, is_whole) in [(0u64, "", false), (12, "", true), (60, "", true), (60, "${"More text.\n\n".repeat(3000)}", false), (600, "${"More text.\n\n".repeat(100)}", true)] {
+        let code = ">\n> ```\n${"> ${"y".repeat(98)}\n".repeat(120)}> ```\n\n***\n\n${filler}"
+        let rest = "***\n\n${gap}${"[a] text.\n\n".repeat(uses)}***\n\nx\n"
+        let text = "x\n\n***\n\n> mark\n${code}[a]: /1 \"mark\"\n\n${rest}"
+        let old = "x\n\n***\n\nentry\n${code}[a]: /1 \"entry\"\n\n${rest}"
+        let a = old.find_from("entry", 0) ?? 0
+        let b = old.find_from("entry", a + 5) ?? 0
+        let blocks = barkdown.blocks.parse_blocks(old)
+        let kept = barkdown.blocks.update_places(mut blocks, old, text, [barkdown.blocks.Place { from: a, old_to: a + 5, new_from: a, new_to: a + 6 }, barkdown.blocks.Place { from: b, old_to: b + 5, new_from: b + 1, new_to: b + 5 }])
+        assert (kept.head == 0 && kept.tail == 0) == is_whole
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(text))
+    }
 }
