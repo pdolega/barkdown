@@ -315,8 +315,8 @@ priv fn Page.now_at(p: Page, doc: barkdown.document.Document, i: u64, head: u64,
     let (n, old) = (doc.blocks.len(), p.spans.len())
     if i >= old - tail { return .Some(i + n - old) }
     if n == old && p.is_same(doc, i, i) { return .Some(i) }
-    let text = p.source(i)
-    let same = [k for k in head..old - tail if p.source(k) == text]
+    let text = p.text[p.spans[i].0..p.spans[i].1]
+    let same = [k for k in head..old - tail if p.text[p.spans[k].0..p.spans[k].1] == text]
     let now = [k for k in head..n - tail if p.is_same(doc, i, k)]
     if now.len() != same.len() { return .None }
     let before = same.find_index({ k => k == i }) ?? 0
