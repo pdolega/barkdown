@@ -1,0 +1,60 @@
+// How much memory an open file takes.
+namespace barkdown.tests
+
+extern service Memory {
+    fn live() -> u64 = "barkdown_heap_live"
+    /// Has the short strings too, which are not among those, but also what was freed.
+    fn used() -> u64 = "barkdown_memory_used"
+}
+
+/// The files are ten megabytes, with some of every kind of block.
+priv const TEN_MB: u64 = 10_000_000
+priv fn ten_mb() -> str {
+    let part = "## Section\n\nSome *emphasis*, **strong** text and a [link](https://example.com) in it.\n\n- item one\n- item two\n  - nested item\n- [ ] a task\n\n> A quote with `code`.\n\n```rust\nfn main() {}\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n"
+    part.repeat(TEN_MB / part.len())
+}
+
+test "a file takes at most fifteen times its size, also after all of it was selected" {
+    provide { std.sys.MemFs } { provide { Memory } {
+        write("/d/big.md", ten_mb())?
+        let d = open("")
+        let (live, used) = (Memory.live(), Memory.used())
+        barkdown.app.open_all(mut d.app, ["/d/big.md"])
+        settle(mut d)
+        assert d.app.file().doc.text.len() > TEN_MB - 1000
+        // A list that grew has room for up to twice as many.
+        assert d.app.file().doc.blocks.cap() <= block_count(d) * 9 / 8
+        assert Memory.used() < used + 15 * TEN_MB
+        let fresh = Memory.live() - live
+
+        let text = shown_text(d)
+        click_block(mut d, 0)
+        d.app.files[0].doc.select_all()
+        redraw(mut d)
+        assert d.app.file().doc.selection() == .Some((0, text.len()))
+        say(mut d, "x")
+        assert shown_text(d) == "x"
+        hit(mut d, .Char { ch: 'z' }, CMD)
+        assert shown_text(d) == text
+        text = ""
+        d.app.files[0].doc.enter(0, 0)
+        redraw(mut d)
+        let after = Memory.live() - live
+        assert after < fresh + fresh / 10
+
+        // Undo went to the end, where the caret was. From end to end by strides: page by
+        // page would take minutes.
+        wheel(mut d, -2.0 * column_height(d))
+        assert scrolled(d) == 0.0
+        for _ in 0..100 {
+            wheel(mut d, column_height(d) / 100.0)
+            assert Memory.live() < live + 15 * TEN_MB
+        }
+        wheel(mut d, column_height(d))
+        assert is_visible(d, block_count(d) - 1) && d.app.file().page.measured[block_count(d) / 2]
+        wheel(mut d, -2.0 * column_height(d))
+        assert scrolled(d) == 0.0 && Memory.live() < live + 15 * TEN_MB
+        // All of it is there until here.
+        assert d.app.files.len() > 0
+    } }
+}

@@ -14,7 +14,18 @@ priv struct EditorLayout {
     /// Where they go from the last or first row: into the next block.
     below: Option<u64> = .None
     above: Option<u64> = .None
+    /// How tall all of it is, with what is not laid out.
+    height: f32 = 0.0
+    /// Where its last row ends: below that a drag goes on into the next block.
+    bottom: f32 = 0.0
+    /// Over several blocks, those that are laid out, and from where to where the
+    /// others leave room.
+    parts: Vec<barkdown.state.Drawn> = []
+    gaps: Vec<(f32, f32)> = []
 }
+
+/// Room `k` left in the editor `around` for blocks that are not laid out.
+pub fn editor_gap_id(around: ui.Id, k: u64) -> ui.Id { around.child("ed").child("skipped${k}").child("room") }
 
 /// How much of a neighbour's line is laid out for that. Few are longer, and it
 /// is done for each frame.
@@ -29,6 +40,49 @@ priv fn offset_beside(doc: barkdown.document.Document, down: bool, x: f32, look:
     }
     let rows = barkdown.layout.source_rows(doc.text[start..end], width, look.scale, tight(look), false) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
     .Some(start + barkdown.layout.offset_on_row(rows, if down { 0 } else { rows.len() - 1 }, x, look.serif))
+}
+
+/// Lays out an editor over several blocks: those of them that the page draws, and
+/// those around the caret, for the keys that go by rows. The last block takes
+/// `space` more under it.
+priv fn lay_out_blocks(f: barkdown.state.OpenFile, e: barkdown.document.Editor, space: f32, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) -> EditorLayout {
+    let end = e.last_block() + 1
+    let (near, far) = f.doc.around_caret()
+    let rows: Vec<barkdown.layout.SourceRow> = []
+    let parts: Vec<barkdown.state.Drawn> = []
+    let gaps: Vec<(f32, f32)> = []
+    let y: f32 = 0.0
+    let i = e.block
+    while i < end {
+        if !f.page.is_drawn(i) && (i < near || i >= far) {
+            let to = std.num.min(f.page.next_drawn(i, end), end)
+            if i < near { to = std.num.min(to, near) }
+            let h = std.num.max(f.page.gap(i, to) - if to == end { space } else { 0.0 }, 0.0)
+            gaps.push((y, h))
+            y += h
+            i = to
+            continue
+        }
+        let (first, last) = f.doc.sharing_line(i)
+        let (from, to) = f.doc.part_of_editor(first, last)
+        let part = barkdown.layout.rows_of_part(e.text, from, to, y, width, look.scale, tight(look)) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+        let bottom = part[part.len() - 1].y + part[part.len() - 1].h
+        // Of blocks that share a line, each reaches to the row the next starts on.
+        let (top, j) = (y, 0u64)
+        for k in first..last {
+            let next = f.doc.blocks[k + 1].start - e.start
+            while j + 1 < part.len() && part[j + 1].start <= next { j += 1 }
+            parts.push(barkdown.state.Drawn { ix: k, height: part[j].y - top, is_source: true })
+            top = part[j].y
+        }
+        parts.push(barkdown.state.Drawn { ix: last, height: bottom - top + if last + 1 == end { space } else { 0.0 }, is_source: true })
+        rows.append_move(move part)
+        y = bottom
+        i = last + 1
+    }
+    let caret_row = barkdown.layout.row_of(rows, e.sel.caret)
+    let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)
+    EditorLayout { rows, caret_row, caret_x, goal_x: caret_x, serif: look.serif, plain: false, height: y, bottom: y, parts, gaps }
 }
 
 priv fn lay_out(e: barkdown.document.Editor, language: str, look: barkdown.state.Look, width: f32, plain: bool, mut v: ui.View<Msg>) -> EditorLayout {
@@ -50,7 +104,10 @@ priv fn lay_out(e: barkdown.document.Editor, language: str, look: barkdown.state
         r.y += inset.h
     }
     let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)
-    EditorLayout { rows, caret_row, caret_x, goal_x: caret_x, serif: look.serif, plain }
+    let last = rows[rows.len() - 1]
+    let bottom = last.y + last.h
+    let height = bottom + if e.is_code() { barkdown.layout.CODE_PAD_Y } else { 0.0 }
+    EditorLayout { rows, caret_row, caret_x, goal_x: caret_x, serif: look.serif, plain, height, bottom }
 }
 
 /// The x of offset `at` on row `r`, measured in each piece's own font.
@@ -67,14 +124,16 @@ priv fn x_of(r: barkdown.layout.SourceRow, at: u64, look: barkdown.state.Look, m
     x
 }
 
-/// Answers how tall it is.
+/// Answers how tall it is. Of its rows it paints those in `part`, from where to where.
 /// While the `field` for the language is open, the caret is there.
-priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, language: str, field: Option<view barkdown.state.LanguageField>, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) -> f32 {
-    let last = layout.rows[layout.rows.len() - 1]
-    let height = last.y + last.h + if e.is_code() { barkdown.layout.CODE_PAD_Y } else { 0.0 }
+priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, part: (f32, f32), language: str, field: Option<view barkdown.state.LanguageField>, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) -> f32 {
+    let height = layout.height
+    let from = std.slice.partition_point(layout.rows) { r => r.y + r.h <= part.0 }
+    let to = std.num.max(std.slice.partition_point(layout.rows) { r => r.y < part.1 }, from)
+    let rows = layout.rows[from..to]
     if e.is_code() { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, width, height), fill: code_bg(look.light), radius: CODE_CORNER }) }
-    paint_selection(e, layout.rows, look, mut v)
-    for r in layout.rows { paint_row(r, layout.plain, look, mut v) }
+    paint_selection(e, rows, look, mut v)
+    for r in rows { paint_row(r, layout.plain, look, mut v) }
     let row = layout.rows[layout.caret_row]
     // As tall as the letters ask for, not the whole airy line.
     let tall = std.num.min(row.h, barkdown.layout.letter_height(row.size))
@@ -84,14 +143,26 @@ priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, language
         if e.is_code() { draw_strip(language, .Some(e.block), field, look, mut v) }
         // Marks where the caret is, for scrolling to it.
         v.col("caret", ui.Box { w: .Hug, h: .Hug, pad: top_left(layout.caret_x, row.y) }) { mut v => v.spacer("at", .Fixed(1.0), .Fixed(row.h)) }
-        place_emoji(layout.rows, mut v)
-        place_bars(layout.rows, look.light, mut v)
+        for k in 0..layout.gaps.len() {
+            let (y, h) = layout.gaps[k]
+            v.col("skipped${k}", ui.Box { w: .Hug, h: .Hug, pad: top_left(0.0, y) }) { mut v => v.spacer("room", .Fixed(1.0), .Fixed(h)) }
+        }
+        place_emoji(rows, mut v)
+        place_bars(rows, look.light, mut v)
+        // Coming near them has the page drawn again.
+        if from > 0 { leave_out("above", 0.0, layout.rows[from - 1].y + layout.rows[from - 1].h, mut v) }
+        if to < layout.rows.len() { leave_out("below", layout.rows[to].y, height, mut v) }
         if field is .Some(l) { draw_languages(l, look, mut v) }
     }
     height
 }
 
-priv fn paint_selection(e: barkdown.document.Editor, rows: Vec<barkdown.layout.SourceRow>, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+/// Marks where rows are not drawn: see `row_gap_id`.
+priv fn leave_out(name: str, from: f32, to: f32, mut v: ui.View<Msg>) {
+    v.col(name, ui.Box { w: .Hug, h: .Hug, pad: top_left(0.0, from) }) { mut v => v.spacer("skipped", .Fixed(1.0), .Fixed(to - from)) }
+}
+
+priv fn paint_selection(e: barkdown.document.Editor, rows: [barkdown.layout.SourceRow], look: barkdown.state.Look, mut v: ui.View<Msg>) {
     let (lo, hi) = e.span()
     for r in rows {
         let a = std.num.max(lo, r.start)
@@ -152,10 +223,11 @@ priv fn paint_composition(text: str, style: barkdown.blocks.RunStyle, row: barkd
 
 /// The bars of the quotes, as on the rendered page: one down all the lines that
 /// follow each other in it.
-priv fn place_bars(rows: Vec<barkdown.layout.SourceRow>, light: bool, mut v: ui.View<Msg>) {
+priv fn place_bars(rows: [barkdown.layout.SourceRow], light: bool, mut v: ui.View<Msg>) {
     v.stack("bars", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let n: u64 = 0
-        let deepest = rows.fold(0u64) { most, r => std.num.max(most, r.quotes) }
+        let deepest: u64 = 0
+        for r in rows { deepest = std.num.max(deepest, r.quotes) }
         for depth in 0..deepest {
             let k: u64 = 0
             while k < rows.len() {
@@ -172,7 +244,7 @@ priv fn place_bars(rows: Vec<barkdown.layout.SourceRow>, light: bool, mut v: ui.
     }
 }
 
-priv fn place_emoji(rows: Vec<barkdown.layout.SourceRow>, mut v: ui.View<Msg>) {
+priv fn place_emoji(rows: [barkdown.layout.SourceRow], mut v: ui.View<Msg>) {
     let n: u64 = 0
     for r in rows {
         let x = r.x

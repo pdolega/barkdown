@@ -42,7 +42,7 @@ priv fn stacked(nodes: Vec<barkdown.blocks.Node>, gap: Option<f32>, width: f32, 
     let h: f32 = 0.0
     for i in 0..nodes.len() {
         h += estimate(nodes[i], width, scale, char_w)
-        if i + 1 < nodes.len() { h += gap ?? space_between(nodes[i], nodes[i + 1], scale) }
+        if i + 1 < nodes.len() { h += gap ?? space_between(nodes[i].kind(), nodes[i + 1].kind(), scale) }
     }
     h
 }

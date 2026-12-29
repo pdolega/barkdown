@@ -23,6 +23,9 @@ pub fn Document.new(text: str) -> Document {
     Document { text: text.clone(), blocks: barkdown.blocks.parse_blocks(text), word_count: words_from(text, 0, text.len()) }
 }
 
+/// What to draw of block `ix`.
+pub fn Document.node(d: Document, ix: u64) -> barkdown.blocks.Node { d.blocks[ix].node(d.text) }
+
 /// The block being edited.
 pub fn Document.focus(d: Document) -> Option<u64> {
     match d.editor { .Some(e) => .Some(e.block), .None => .None }
@@ -151,7 +154,13 @@ priv fn apply(mut d: Document, change: Vec<Patch>) {
     }
     out.push(d.text[at..])
     // The word after it may have been one with what went, or be with what came.
-    for p in places { d.word_count = d.word_count - words_from(d.text, p.from, p.old_to + 1) + words_from(out, p.new_from, p.new_to + 1) }
+    if places.len() == 1 && places[0].old_to - places[0].from > d.text.len() / 2 {
+        // Of most of the text, it is quicker to count what stays.
+        let p = places[0]
+        d.word_count = words_from(d.text, 0, p.from) + words_from(d.text, std.num.min(p.old_to + 1, d.text.len()), d.text.len()) + words_from(out, p.new_from, p.new_to + 1)
+    } else {
+        for p in places { d.word_count = d.word_count - words_from(d.text, p.from, p.old_to + 1) + words_from(out, p.new_from, p.new_to + 1) }
+    }
     if d.kept.len() >= RECENT { d.kept.drop_front(1) }
     d.kept.push(barkdown.blocks.update_places(mut d.blocks, d.text, out, places))
     d.text = move out
@@ -194,7 +203,7 @@ priv fn add_code_line(mut d: Document, ix: u64) {
 
 /// Whether block `ix` is a fenced code block with its closing fence.
 priv fn is_closed_fence(d: Document, ix: u64) -> bool {
-    if !d.blocks[ix].node.is_code() { return false }
+    if !d.blocks[ix].kind.is_code() { return false }
     let src = d.text[d.blocks[ix].start..content_end(d, ix)].trim()
     if !src.contains("\n") || !src.starts_with("```") && !src.starts_with("~~~") { return false }
     // The closing fence is on a line of its own and at least as long as the opening one.
@@ -211,7 +220,7 @@ priv fn is_only_marks(src: str, at: u64, mark: u8) -> bool {
 
 /// Blocks whose source must not be merged into.
 priv fn is_solid(d: Document, ix: u64) -> bool {
-    d.blocks[ix].node.is_code() || d.blocks[ix].node is .Table { .. } | .Rule | .Raw { .. }
+    d.blocks[ix].kind is .Code | .Diagram | .Table | .Rule | .Raw
 }
 
 /// Where block `ix`'s editable text ends: without trailing newlines, but with

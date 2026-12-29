@@ -78,7 +78,7 @@ priv fn Pen.render_all(mut p: Pen, nodes: Vec<barkdown.blocks.Node>, gap: Option
         v.col_ix(i, ui.Box { w: .Fill }) { mut v =>
             y += p.render(nodes[i], Spot { y, ..at }, mut v)
             if i + 1 < nodes.len() {
-                let space = gap ?? barkdown.layout.space_between(nodes[i], nodes[i + 1], p.app.look().scale)
+                let space = gap ?? barkdown.layout.space_between(nodes[i].kind(), nodes[i + 1].kind(), p.app.look().scale)
                 v.spacer("after", .Fill, .Fixed(space))
                 y += space
             }

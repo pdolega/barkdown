@@ -15,7 +15,7 @@ fn in_folder(text: str) -> barkdown.state.App {
     app.files[0].doc.file.path = .Some("/d/a.md")
     app
 }
-fn shown_in(app: barkdown.state.App) -> Vec<str> { barkdown.pictures.shown(app.files[0].doc.blocks, app.files[0].doc.file.path) }
+fn shown_in(app: barkdown.state.App) -> Vec<str> { barkdown.pictures.shown(app.files[0].doc.blocks, app.files[0].doc.text, app.files[0].doc.file.path) }
 fn missing(app: barkdown.state.App) -> Vec<str> { barkdown.pictures.missing(app.files[0].pictures, shown_in(app)) }
 
 /// Loads what is missing the way the window loop does, with made-up ids.

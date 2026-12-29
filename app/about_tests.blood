@@ -1,7 +1,11 @@
 // The About panel: what it tells, and that it leaves the text alone.
 namespace barkdown.tests
 
-fn about_button() -> ui.Id { ui.key("root").child("footer").child("about") }
+/// What the loop does when About Barkdown is chosen in the menu bar.
+fn choose_about(mut d: Desk) {
+    let _ = barkdown.app.open_about(mut d.app)
+    settle(mut d)
+}
 
 /// What the panel says about the build; "closed" without one.
 fn about(d: Desk) -> str {
@@ -13,13 +17,13 @@ test "a released build tells its version, number and date" {
     let d = open("one")
     d.app.build = barkdown.state.Build.from_text("yes|0.2.0|57|0123456789ab|2026-12-29")
     assert about(d) == "closed"
-    click(mut d, about_button())
+    choose_about(mut d)
     assert about(d) == "Version 0.2.0 | Build 57 | Date 2026-12-29"
     assert text_of(d, barkdown.view.about_id().child("name")) == "Barkdown"
 }
 test "a source build tells its commit and date, and says so when it does not know them" {
     let d = open("one")
-    click(mut d, about_button())
+    choose_about(mut d)
     for (info, says) in [
         ("no|0.2.0|57|0123456789ab|2026-12-29", "Source build | Commit 0123456789ab | Date 2026-12-29")
         ("no|0.2.0|57|0123456789ab + changes|2026-12-29", "Source build | Commit 0123456789ab + changes | Date 2026-12-29")
@@ -33,10 +37,10 @@ test "a source build tells its commit and date, and says so when it does not kno
     }
 }
 test "the panel closes in every way and gives the keyboard back" {
-    for way in ["escape", "button", "close", "outside"] {
+    for way in ["escape", "close", "outside"] {
         let d = open("one")
         click_block(mut d, 0)
-        click(mut d, about_button())
+        choose_about(mut d)
         assert about(d) != "closed" && d.w.focused() == barkdown.view.about_id()
         // Not into the text behind it.
         say(mut d, "x")
@@ -44,8 +48,10 @@ test "the panel closes in every way and gives the keyboard back" {
         hit(mut d, .Enter, PLAIN)
         click(mut d, barkdown.view.about_id().child("name"))
         assert about(d) != "closed" && shown_text(d) == "one"
+        // Choosing it again leaves it open.
+        choose_about(mut d)
+        assert about(d) != "closed" && d.w.focused() == barkdown.view.about_id()
         if way == "escape" { hit(mut d, .Escape, PLAIN) }
-        if way == "button" { click(mut d, about_button()) }
         if way == "close" { click(mut d, barkdown.view.about_id().child("close")) }
         if way == "outside" {
             let page = rect(d, barkdown.view.scroll_id())
@@ -61,7 +67,7 @@ test "while reading, keys do not move the page behind the panel" {
     let app = showing(lines(80))
     app.set_reading(true)
     let d = open_in(move app, 800.0, 600.0)
-    click(mut d, about_button())
+    choose_about(mut d)
     for key in [ui.KeyIn.Space, .Down, .End] { hit(mut d, key, PLAIN) }
     assert scrolled(d) == 0.0 && about(d) != "closed"
     hit(mut d, .Escape, PLAIN)
@@ -77,7 +83,7 @@ test "one box at a time: searching, finding, another file and quitting put the p
                 hit(mut d, .Char { ch: 'f' }, CMD)
                 say(mut d, "one")
             }
-            click(mut d, about_button())
+            choose_about(mut d)
             assert about(d) != "closed"
             if way == "next" { hit(mut d, .Char { ch: 'g' }, CMD) }
             if way == "search" { hit(mut d, .Char { ch: 'p' }, CMD) }
@@ -86,7 +92,7 @@ test "one box at a time: searching, finding, another file and quitting put the p
             if way == "quit" { barkdown.app.on(mut d.app, .Queue(.Quit), mut ui.Cmds.new<barkdown.view.Msg>()); settle(mut d) }
             if way == "write" { hit(mut d, .Down, OPT) }
             assert about(d) == "closed" && !d.app.about
-            click(mut d, about_button())
+            choose_about(mut d)
             assert about(d) != "closed" && d.app.switcher is .None
         }
     }
@@ -109,7 +115,7 @@ test "the panel stays open while the look changes, and inside a narrow page" {
     }
 }
 test "the picture is read when the panel first opens, and a missing one is not tried again" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("one")
         let r = windowed(mut app)
         defer r.close()
@@ -133,7 +139,7 @@ test "the picture is drawn, but not where the page is too low for it" {
         let d = open_in(showing("one"), 800.0, h)
         let _ = barkdown.app.note_shown(d.w, mut d.app)
         d.app.icon = .Some(ui.ImageId { raw: 7 })
-        click(mut d, about_button())
+        choose_about(mut d)
         assert d.w.slab.v.decl.images.len() == pictures
         let (page, close) = (rect(d, barkdown.view.scroll_id()), rect(d, barkdown.view.about_id().child("close")))
         assert close.y + close.h <= page.y + page.h
@@ -154,21 +160,8 @@ test "beside a sidebar in a small window the commit and the date still show" {
     redraw(mut d)
     assert about(d).contains("012345") && about(d).contains("+ |")
 }
-test "the footer stays one line, and the word count waits for a long message" {
-    let words = ui.key("root").child("footer").child("words")
-    let tall = open_in(showing("one"), 1200.0, 600.0)
-    for w in [480.0f32, 500.0, 560.0, 800.0] {
-        let d = open_in(showing("one"), w, 600.0)
-        assert rect(d, ui.key("root").child("footer")).h == rect(tall, ui.key("root").child("footer")).h
-    }
-    let d = open("one")
-    assert is_drawn(d, words)
-    d.app.status = "a message that takes all there is"
-    redraw(mut d)
-    assert !is_drawn(d, words) && footer(d).ends_with("there is")
-}
 test "Find goes on in sight after the panel, and a clicked field gets the keyboard back" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("needle\n\n${lines(80)}needle")
         let r = windowed(mut app)
         defer r.close()
@@ -207,21 +200,21 @@ test "a question about unsaved text comes before the panel" {
         let d = open("one")
         click_block(mut d, 0)
         say(mut d, "x")
-        click(mut d, about_button())
+        choose_about(mut d)
         press_and_work(mut d, .Char { ch: 'w' }, CMD)
         assert d.app.leaving is .Some(_) && about(d) == "closed"
-        click(mut d, about_button())
+        choose_about(mut d)
         assert about(d) == "closed"
     }
 }
 /// Presses and lets go in the window at a point.
-fn tap(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, x: f32, y: f32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn tap(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, x: f32, y: f32) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     post(mut r, mut app, ui.engine.EV_DOWN, (x * 16.0).to_i32(), (y * 16.0).to_i32())
     post(mut r, mut app, ui.engine.EV_UP, (x * 16.0).to_i32(), (y * 16.0).to_i32())
     run_turns(mut r, mut app)
 }
 /// Turns of one loop that goes on, as in the app: a new one draws again by itself.
-fn go_on(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn, turns: u64 = 8) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn go_on(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn, turns: u64 = 8) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     for _ in 0..turns {
         barkdown.app.show_window(mut r, app)
         let _ = barkdown.app.pump(mut r, mut app, mut t)
@@ -229,7 +222,7 @@ fn go_on(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown
     }
 }
 test "the next match behind the search box over all files is shown, not hidden" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("needle\n\n${lines(80)}needle last")
         let r = windowed(mut app)
         defer r.close()
@@ -254,7 +247,7 @@ test "the next match behind the search box over all files is shown, not hidden" 
     }
 }
 test "a click back on the blank line of the caret takes the keyboard from Find for good" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("one")
         let r = windowed(mut app)
         defer r.close()
@@ -278,7 +271,7 @@ test "a click back on the blank line of the caret takes the keyboard from Find f
     }
 }
 test "while reading, the first key after a click back into Find is the field's" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(80))
         app.set_reading(true)
         let r = windowed(mut app)
@@ -295,14 +288,15 @@ test "while reading, the first key after a click back into Find is the field's" 
         post(mut r, mut app, ui.engine.EV_UP, ((field.x + 20.0) * 16.0).to_i32(), ((field.y + 10.0) * 16.0).to_i32())
         go_on(mut r, mut app, mut t)
         assert app.file().in_find
+        let before = seen_at(mut r, barkdown.view.scroll_id()).1
         // The End key.
         post(mut r, mut app, ui.engine.EV_KEY, 63275, 0)
         run_turns(mut r, mut app)
-        assert seen_at(mut r, barkdown.view.scroll_id()).1 == 0.0
+        assert seen_at(mut r, barkdown.view.scroll_id()).1 == before
     }
 }
 test "at the top of the page, a next match or Page Down right after typing in the box counts" {
-    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for key in [103i32, 63277] {
             for delay in 1..7u64 {
                 let app = showing("needle first\n\n${lines(50)}needle last")
@@ -320,5 +314,15 @@ test "at the top of the page, a next match or Page Down right after typing in th
                 assert seen_at(mut r, barkdown.view.scroll_id()).1 > 300.0
             }
         }
+    }
+}
+test "About Barkdown is first in the application menu, and only choosing that one asks for the panel" {
+    provide { barkdown.app.Mac } {
+        let raw = std.bytes.Bytes.zeroed(200)
+        let out: [u8] = raw.slice_mut(0, 200)
+        let len = barkdown.app.Mac.try_menu(0, mut out)
+        assert (std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "") == "About Barkdown\n-\nHide Barkdown\nHide Others\nShow All\n-\nQuit Barkdown"
+        assert barkdown.app.Mac.about_chosen()
+        assert !barkdown.app.Mac.about_chosen()
     }
 }

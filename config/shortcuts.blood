@@ -20,8 +20,9 @@ pub enum Command {
     ZoomIn
     ZoomOut
     ZoomReset
-    /// These have only a button.
+    /// Has only a button.
     CycleWidth
+    /// Is in the application menu, see `mac.m`.
     About
 }
 

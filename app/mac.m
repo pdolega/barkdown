@@ -1,4 +1,6 @@
 #import <AppKit/AppKit.h>
+#include <mach/mach.h>
+#include <malloc/malloc.h>
 #include <crt_externs.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -92,13 +94,17 @@ void barkdown_show_icon(void) {
 static NSMutableData *handed;
 static bool was_called;
 
+// The loop sleeps until something happens in the window.
+static void wake_loop(void) {
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
+        timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+}
+
 static void take_in(NSData *paths) {
     if (!handed) handed = [NSMutableData data];
     if (paths) [handed appendData:paths];
     was_called = true;
-    // The loop sleeps until something happens in the window.
-    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
-        timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+    wake_loop();
 }
 
 static NSData *packed(NSArray<NSURL *> *files) {
@@ -228,12 +234,16 @@ void barkdown_take_handed(uint8_t *out, size_t len) {
     [handed replaceBytesInRange:NSMakeRange(0, MIN(len, handed.length)) withBytes:NULL length:0];
 }
 
-void barkdown_come_forward(void) {
+static void show_window(void) {
     for (NSWindow *w in NSApp.windows) {
         if (!w.titlebarAppearsTransparent) continue;
         if (w.miniaturized) [w deminiaturize:nil];
         [w makeKeyAndOrderFront:nil];
     }
+}
+
+void barkdown_come_forward(void) {
+    show_window();
     [NSApp unhide:nil];
     [NSApp activateIgnoringOtherApps:YES];
 }
@@ -248,6 +258,88 @@ void barkdown_title_bar_double_click(void) {
         if (w.titlebarAppearsTransparent && [w respondsToSelector:set]) {
             ((void (*)(id, SEL, BOOL))[w methodForSelector:set])(w, set, YES);
         }
+    }
+}
+
+// How the user wants scrollbars in all apps, see `Mac.scrollbar_wish`. Asked for
+// every turn, so it is only looked up again once macOS says that it changed.
+uint32_t barkdown_scrollbar_wish(void) {
+    static uint32_t wish;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        void (^look)(NSNotification *) = ^(NSNotification *n) {
+            (void)n;
+            NSWorkspace *ws = NSWorkspace.sharedWorkspace;
+            wish = (NSScroller.preferredScrollerStyle == NSScrollerStyleLegacy ? 1 : 0)
+                 | (ws.accessibilityDisplayShouldReduceMotion ? 2 : 0)
+                 | (ws.accessibilityDisplayShouldIncreaseContrast ? 4 : 0);
+        };
+        look(nil);
+        [NSNotificationCenter.defaultCenter addObserverForName:NSPreferredScrollerStyleDidChangeNotification object:nil queue:nil usingBlock:look];
+        [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil queue:nil usingBlock:look];
+    });
+    return wish;
+}
+
+// --- The application menu -----------------------------------------------------
+
+static bool about_chosen;
+
+@interface BarkdownAbout : NSObject
+@end
+@implementation BarkdownAbout
+- (void)chooseAbout:(id)sender {
+    (void)sender;
+    about_chosen = true;
+    // The panel is in the window, which may be in the Dock.
+    show_window();
+    wake_loop();
+}
+@end
+
+// Adds to the menu that `ui` made, next to the name of the app in the menu bar.
+// Looks for the other items by what they do: there may be more of them.
+static void add_about(NSMenu *menu) {
+    static BarkdownAbout *about;
+    if (!about) about = [BarkdownAbout new];
+    // `ui` names these after the window, and that is the file that was open first.
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.action == @selector(hide:)) item.title = @"Hide Barkdown";
+        if ([item.keyEquivalent isEqualToString:@"q"]) item.title = @"Quit Barkdown";
+    }
+    [menu insertItemWithTitle:@"About Barkdown" action:@selector(chooseAbout:) keyEquivalent:@"" atIndex:0].target = about;
+    [menu insertItem:NSMenuItem.separatorItem atIndex:1];
+}
+
+void barkdown_add_about(void) {
+    NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
+    if (menu) add_about(menu);
+}
+
+bool barkdown_about_chosen(void) {
+    bool chosen = about_chosen;
+    about_chosen = false;
+    return chosen;
+}
+
+size_t barkdown_try_menu(uint64_t at, uint8_t *out, size_t cap) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        NSMenu *menu = [NSMenu new];
+        [menu addItemWithTitle:@"Hide a.md" action:@selector(hide:) keyEquivalent:@"h"];
+        [menu addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"];
+        [menu addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""];
+        [menu addItem:NSMenuItem.separatorItem];
+        [menu addItemWithTitle:@"Quit a.md" action:@selector(terminate:) keyEquivalent:@"q"];
+        add_about(menu);
+        NSMutableArray<NSString *> *titles = [NSMutableArray array];
+        for (NSMenuItem *item in menu.itemArray) [titles addObject:item.separatorItem ? @"-" : item.title];
+        NSMenuItem *chosen = menu.itemArray[at];
+        [NSApp sendAction:chosen.action to:chosen.target from:chosen];
+        NSData *text = [[titles componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
+        size_t n = MIN(text.length, cap);
+        [text getBytes:out length:n];
+        return n;
     }
 }
 
@@ -289,4 +381,36 @@ void barkdown_place_window(const uint8_t *name, size_t len) {
             }];
         }
     }
+}
+
+// --- Numbers ------------------------------------------------------------------
+
+// Writes `n` as `locale` does, or as the user has it set in System Settings when
+// that is empty. The formatter is made anew each time, which takes microseconds:
+// one that is kept would keep the settings it was made with.
+uint64_t barkdown_format_count(uint64_t n, const uint8_t *locale, size_t locale_len, uint8_t *out, size_t cap) {
+    @autoreleasepool {
+        NSNumberFormatter *format = [NSNumberFormatter new];
+        format.numberStyle = NSNumberFormatterDecimalStyle;
+        if (locale_len) format.locale = [NSLocale localeWithLocaleIdentifier:[[NSString alloc] initWithBytes:locale length:locale_len encoding:NSUTF8StringEncoding]];
+        NSData *text = [[format stringFromNumber:@(n)] dataUsingEncoding:NSUTF8StringEncoding];
+        if (text.length > cap) return 0;
+        [text getBytes:out length:text.length];
+        return text.length;
+    }
+}
+
+// For the tests: what is allocated now, and the memory of this process as Activity
+// Monitor shows it. That has also what was freed and is kept for later.
+uint64_t barkdown_heap_live(void) {
+    malloc_statistics_t s;
+    malloc_zone_statistics(NULL, &s);
+    return s.size_in_use;
+}
+
+uint64_t barkdown_memory_used(void) {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &n) != KERN_SUCCESS) return 0;
+    return info.phys_footprint;
 }

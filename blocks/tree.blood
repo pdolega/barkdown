@@ -72,15 +72,38 @@ pub enum Node {
 /// Whether a code block in `language` is a diagram.
 pub fn is_mermaid(language: str) -> bool { std.text.lower(language) == "mermaid" }
 
-/// Whether the node is written as a code block.
-pub fn Node.is_code(n: Node) -> bool { n is .Code { .. } | .Diagram { .. } }
+/// What a node is, without what is in it.
+@derive(Copy, Eq, Show)
+pub enum Kind { Heading { level: u8 }, Para, Code, Diagram, Rule, Quote, List, Table, Raw }
 
-/// One top-level block: its raw half-open byte span in the document and its render node.
+pub fn Node.kind(n: Node) -> Kind {
+    match n {
+        .Heading { level, .. } => .Heading { level: level.to_u8() }
+        .Para { .. } => .Para
+        .Code { .. } => .Code
+        .Diagram { .. } => .Diagram
+        .Rule => .Rule
+        .Quote { .. } => .Quote
+        .List { .. } => .List
+        .Table { .. } => .Table
+        .Raw { .. } => .Raw
+    }
+}
+
+/// Whether it is written as a code block.
+pub fn Kind.is_code(k: Kind) -> bool { k is .Code | .Diagram }
+
+/// One top-level block: its raw half-open byte span in the document and its render
+/// node. There are very many of them, so that is kept small, see `node`.
 @derive(Eq)
 pub struct Block {
     pub start: u64
     pub end: u64
-    pub node: Node
+    pub kind: Kind
+    packed: str
+    /// About how much there is to parse in it: see `parts` and `code_len`.
+    parts: u32
+    code: u32
     /// Source that the parser said nothing about, see `push_hidden`.
     hidden: bool = false
     /// It may hold link definitions, which links anywhere can use.
@@ -89,4 +112,19 @@ pub struct Block {
     refers: bool = false
     /// It may hold pictures.
     pictures: bool = false
+}
+
+/// The block `start..end` of `text` with this `node`. `room` is only that, always
+/// empty in between.
+fn Block.new(text: str, start: u64, end: u64, node: Node, mut room: std.bytes.Bytes) -> Block {
+    put_node(mut room, Origin { text, block: start, end }, node)
+    let packed = std.text.from_utf8_slice(room.view_of()) ?? ""
+    room.clear()
+    Block { start, end, kind: node.kind(), packed, parts: parts(node).to_u32(), code: code_len(node).to_u32() }
+}
+
+/// What to draw of the block, made anew each time. `text` is what it was parsed from,
+/// or any other text in which the block is the same.
+pub fn Block.node(b: Block, text: str) -> Node {
+    unpacked(b.packed, Origin { text, block: b.start, end: b.end })
 }

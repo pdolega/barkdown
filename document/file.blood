@@ -12,8 +12,8 @@ pub struct File {
     /// The file uses Windows line ends; the document's text never does.
     crlf: bool = false
     /// The file's content as last read or written here: anything else found
-    /// there came from another program.
-    known: Option<str> = .None
+    /// there came from another program. As bytes: a long `str` may take twice its length.
+    known: Option<Vec<u8>> = .None
     /// Which version of the file the text, and the file itself, descend from.
     /// They differ after undoing a reload.
     epoch: u64 = 0
@@ -44,7 +44,7 @@ priv enum OnDisk { Missing, Text(str), Unreadable }
 pub fn Document.load(path: str) -> Document needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let raw = std.sys.Fs.read_text(path)?
     let d = Document.new(barkdown.source.unix_lines_if_all(raw))
-    d.file = File { path: .Some(path.clone()), crlf: barkdown.source.is_all_crlf(raw), known: .Some(raw) }
+    d.file = File { path: .Some(path.clone()), crlf: barkdown.source.is_all_crlf(raw), known: .Some(bytes_of(raw)) }
     d
 }
 
@@ -69,7 +69,7 @@ pub fn Document.save_over(mut d: Document) -> Saved needs { std.sys.Fs } fails {
     let .Some(path) = d.file.path else { return .Untitled }
     let out = file_text(d)
     barkdown.paths.write_text(path, out)?
-    settle(mut d, move out)
+    settle(mut d, out)
     .Done
 }
 
@@ -128,7 +128,16 @@ priv fn on_disk(path: str) -> OnDisk needs { std.sys.Fs } {
     }
 }
 
-priv fn is_known(d: Document, raw: str) -> bool { if d.file.known is .Some(known) { known == raw } else { false } }
+priv fn is_known(d: Document, raw: str) -> bool {
+    let bytes: [u8] = raw
+    if d.file.known is .Some(known) { known[..] == bytes } else { false }
+}
+
+priv fn bytes_of(raw: str) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(raw.len())
+    out.push_str(raw)
+    out
+}
 
 /// The document as it goes to the file.
 priv fn file_text(d: Document) -> str { if d.file.crlf { d.text.replace("\n", "\r\n") } else { d.text.clone() } }
@@ -143,12 +152,12 @@ priv fn follow(mut d: Document, raw: str) {
     record(mut d, .None)
     d.file.reloads += 1
     d.file.epoch = d.file.reloads
-    settle(mut d, raw.clone())
+    settle(mut d, raw)
 }
 
 /// The document and its file hold the same.
-priv fn settle(mut d: Document, move raw: str) {
-    d.file.known = .Some(move raw)
+priv fn settle(mut d: Document, raw: str) {
+    d.file.known = .Some(bytes_of(raw))
     d.file.disk_epoch = d.file.epoch
     d.file.dirty = false
     d.file.conflict = false
