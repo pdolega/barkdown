@@ -155,14 +155,17 @@ priv fn follow_drag(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.
     // What is left of the text that way.
     let left = if out > 0.0 { std.num.max(column.y + column.h - view.y - view.h, 0.0) } else { std.num.min(column.y - view.y, 0.0) }
     let step = std.num.clamp(out / 3.0, -DRAG_STEP, DRAG_STEP)
-    if out > 0.0 { step = std.num.min(step, left) } else { step = std.num.max(step, left) }
-    let is_scrolling = step.abs() >= 0.1
-    if !is_scrolling && !behind { return }
-    if is_scrolling {
-        let page = barkdown.view.scroll_id()
+    let page = barkdown.view.scroll_id()
+    let before = w.scroll_of(page)
+    // Far down a long page a smaller step would be lost in rounding.
+    let least = before / 4_000_000.0
+    if out > 0.0 { step = std.num.min(std.num.max(step, least), left) } else if out < 0.0 { step = std.num.max(std.num.min(step, -least), left) }
+    if step.abs() >= 0.1 {
         scroll_by(mut w, mut app, view, step)
         scroll_to(mut w, page, w.scroll_of(page))
     }
+    // Else this would go on and on for nothing.
+    if w.scroll_of(page) == before && !behind { return }
     w.input_with(mut app, ui.Input.Move { x, y }, barkdown.view.draw, on_cmd)
 }
 

@@ -31,6 +31,8 @@ pub struct Setting {
 @derive(Copy, Eq)
 pub struct Edited { pub from: u64, pub last: u64 }
 
+priv fn Edited.contains(e: Edited, other: Edited) -> bool { e.from <= other.from && e.last >= other.last }
+
 /// The visible part of the column, whose first block is `top` below its upper end.
 /// It can be scrolled until its upper edge is `beyond` below the last block, or
 /// above that when negative.
@@ -209,7 +211,8 @@ priv fn Page.step(p: Page, i: u64, editor: Option<Edited>) -> (u64, f64) {
     let .Some(e) = editor else { return (i + 1, p.heights[i].to_f64()) }
     if e.from != i { return (i + 1, p.heights[i].to_f64()) }
     let next = std.num.min(e.last + 1, p.heights.len())
-    if p.edited is .Some((was, h)) && was == e { return (next, h.to_f64()) }
+    // It may have grown since: the rest is as it was.
+    if p.edited is .Some((was, h)) && e.contains(was) { return (next, p.sum(i, was.from) + h.to_f64() + p.sum(was.last + 1, next)) }
     (next, p.sum(i, next))
 }
 
@@ -258,10 +261,10 @@ fn Page.top_of(p: Page, top: f32, k: u64, editor: Option<Edited>) -> (u64, f64) 
 
 /// The editor that places on screen are to be found with. That is the one drawn
 /// last, unless it was over several blocks, the visible part starts in it and it
-/// is another one now: then the offset tells which of them to go on from.
+/// no longer covers them all: then the offset tells which of them to go on from.
 priv fn Page.editor_before(p: Page, at: Visible, editor: Option<Edited>) -> Option<Edited> {
     let .Some((was, _)) = p.edited else { return .None }
-    if editor == .Some(was) || was.last == was.from { return .Some(was) }
+    if editor is .Some(e) && e.contains(was) || was.last == was.from { return .Some(was) }
     let first = p.find(at.top, .Some(was)) { _, end => end > at.offset.to_f64() }
     if first.0 == was.from { .None } else { .Some(was) }
 }
@@ -272,6 +275,11 @@ priv fn Page.pin_visible(p: Page, at: Visible, editor: Option<Edited>, caret: Op
     let was = p.editor_before(at, editor)
     let offset = at.offset.to_f64()
     let lower = offset + at.height.to_f64()
+    // Over more blocks above: what follows it shows how much taller it got there.
+    if !resized && editor is .Some(e) && was is .Some(w) && e.from < w.from && e.last == w.last {
+        let (block, y) = p.top_of(at.top, w.last + 1, was)
+        return Pin { block, above: offset - y }
+    }
     let first = p.find(at.top, was) { _, end => end > offset }
     let place = first
     if !resized {

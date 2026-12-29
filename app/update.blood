@@ -81,6 +81,7 @@ priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg,
     f.close_language()
     let focus = f.doc.focus()
     let home = f.doc.home()
+    let is_press = msg is .Focus { .. }
     f.goal_x = .None
     match move msg {
         .Typed { text } => {
@@ -101,9 +102,10 @@ priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg,
         .Compose { text, caret } => f.doc.compose(text, caret)
         .Focus { block, at } => {
             // A press in the block being edited just moves the caret.
-            let start = f.doc.source_start(block)
-            let here = if f.doc.editor is .Some(e) { focus == .Some(block) && !e.is_gap() && !f.doc.blocks.is_empty() } else { false }
-            if here { f.doc.set_caret(at - start, false) } else { let _ = f.doc.enter(block, std.num.max(at, start) - start) }
+            let here: Option<u64> = if f.doc.editor is .Some(e) && focus == .Some(block) && !e.is_gap() && !f.doc.blocks.is_empty() { .Some(e.start) } else { .None }
+            let start = here ?? f.doc.source_start(block)
+            let to = std.num.max(at, start) - start
+            if here is .Some(_) { f.doc.set_caret(to, false) } else { let _ = f.doc.enter(block, to) }
             focus_doc(mut f, mut cmds)
             // It also starts a possible drag-selection.
             f.dragging = true
@@ -153,7 +155,12 @@ priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg,
     }
     // An edit that moved the caret to another block must also move the
     // keyboard there, or later keys land on the old block and do nothing.
-    if f.doc.home() != home { focus_doc(mut f, mut cmds) }
+    if f.doc.home() != home {
+        // The pointer has lost its hold with that, and nobody will say that it was
+        // released.
+        if !is_press { f.dragging = false }
+        focus_doc(mut f, mut cmds)
+    }
     work
 }
 
@@ -208,6 +215,7 @@ priv fn on_language(mut f: barkdown.state.OpenFile, msg: barkdown.view.LanguageM
 /// The box keeps the keyboard while matches are walked through or replaced.
 priv fn on_find(mut f: barkdown.state.OpenFile, move msg: barkdown.view.FindMsg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
     f.close_language()
+    f.dragging = false
     let .Some(find) = std.mem.replace(mut f.find, .None) else { return }
     match move msg {
         .Query { text } => {
