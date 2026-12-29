@@ -451,9 +451,10 @@ test "all of the text is parsed when much of it may link to what changes" {
 }
 test "all of the text is parsed when what is left and what links to a change are more" {
     // The mark above code joins it to a quote again, so a first attempt ends too early.
-    // Then all places left are read as one, up to the definition near the end.
-    let filler = "```\n${"x".repeat(400)}\n```\n\nSome text.\n\n".repeat(300)
-    for (uses, gap, is_whole) in [(0u64, "", false), (12, "", true), (60, "", true), (60, "${"More text.\n\n".repeat(3000)}", false), (600, "${"More text.\n\n".repeat(100)}", true)] {
+    // Then all places left are read as one, up to the definition near the end. But not
+    // if there is a lot in between, for only one place.
+    for (n, uses, gap, is_whole) in [(300u64, 0u64, "", false), (300, 12, "", true), (1000, 12, "", false), (300, 60, "", true), (300, 60, "${"More text.\n\n".repeat(3000)}", false), (300, 600, "${"More text.\n\n".repeat(100)}", true)] {
+        let filler = "```\n${"x".repeat(if n == 1000 { 2000 } else { 400 })}\n```\n\nSome text.\n\n".repeat(n)
         let code = ">\n> ```\n${"> ${"y".repeat(98)}\n".repeat(120)}> ```\n\n***\n\n${filler}"
         let rest = "***\n\n${gap}${"[a] text.\n\n".repeat(uses)}***\n\nx\n"
         let text = "x\n\n***\n\n> mark\n${code}[a]: /1 \"mark\"\n\n${rest}"
