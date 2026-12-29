@@ -12,7 +12,7 @@ fn open_reading(text: str) -> Desk {
     open_in(move app, 800.0, 600.0)
 }
 
-fn thumb_id() -> ui.Id { barkdown.view.thumb_area_id().child("thumb") }
+fn thumb_id() -> ui.Id { barkdown.view.thumb_id() }
 fn thumb(d: Desk) -> ui.Rect { rect(d, thumb_id()) }
 fn bar(d: Desk) -> ui.Rect { rect(d, barkdown.view.scrollbar_id()) }
 fn page_rect(d: Desk) -> ui.Rect { rect(d, barkdown.view.scroll_id()) }
@@ -622,5 +622,241 @@ test "in the window loop a resize that comes with the press ends the drag as wel
             let (thumb, wanted) = thumb_seen(mut r)
             assert seen_at(mut r, barkdown.view.scroll_id()).1 == down.to_f32() && (thumb.y - wanted).abs() < 1.0
         }
+    }
+}
+
+const SECOND: u64 = 1_000_000_000
+
+/// Looks again after `ms` at the page scrolled to `offset`.
+fn look(mut s: barkdown.state.Scrollbar, ms: u64, offset: f32 = 0.0, over: bool = false) -> barkdown.state.Showing {
+    let _ = s.look_again(SECOND + ms * 1_000_000, (1, offset), over)
+    s.showing
+}
+fn hiding(still: bool = false) -> barkdown.state.Scrollbar { barkdown.state.Scrollbar { thumb: 50.0, wish: barkdown.state.Wish { always: false, still } } }
+
+test "the scrollbar stays for 900 ms after the last scroll and fades for 250 ms" {
+    let s = hiding()
+    assert look(mut s, 0) is .Shown && s.rest(SECOND) == .Some(900_000_000)
+    assert look(mut s, 500, 10.0) is .Shown
+    assert look(mut s, 1399, 10.0) is .Shown
+    assert look(mut s, 1400, 10.0) is .Fading { .. } && s.rest(SECOND + 1_400_000_000) == .Some(250_000_000)
+    assert look(mut s, 1649, 10.0) is .Fading { .. }
+    assert look(mut s, 1650, 10.0) is .Hidden && s.rest(SECOND * 9) is .None
+    // Another scroll brings it back, also in the middle of fading.
+    assert look(mut s, 5000, 11.0) is .Shown
+    assert look(mut s, 6000, 11.0) is .Fading { .. }
+    assert look(mut s, 6100, 12.0) is .Shown
+    // So does another file, though that is at the same place.
+    assert look(mut s, 8000, 12.0) is .Fading { .. }
+    let _ = s.look_again(SECOND * 20, (2, 12.0), false)
+    assert s.showing is .Shown
+}
+test "the scrollbar stays while the pointer is there, and for the whole 900 ms after" {
+    let s = hiding()
+    let _ = look(mut s, 0)
+    assert look(mut s, 100, 0.0, true) is .Shown && s.rest(SECOND) is .None
+    assert look(mut s, 9000, 0.0, true) is .Shown
+    // Nothing happened for long before it left.
+    assert look(mut s, 60_000) is .Shown
+    assert look(mut s, 60_899) is .Shown
+    assert look(mut s, 60_900) is .Fading { .. }
+    assert look(mut s, 60_950, 0.0, true) is .Shown
+    // So it does when macOS always shows scrollbars, until it no longer does.
+    s.wish.always = true
+    assert look(mut s, 99_000) is .Shown && look(mut s, 200_000) is .Shown
+    s.wish.always = false
+    assert look(mut s, 300_000) is .Shown && look(mut s, 300_900) is .Fading { .. }
+}
+test "with less motion the scrollbar goes without fading, and after the same time" {
+    let s = hiding(true)
+    let _ = look(mut s, 0)
+    assert look(mut s, 899) is .Shown && look(mut s, 900) is .Hidden
+}
+test "text that moves without a change on screen does not show the scrollbar" {
+    let s = hiding()
+    let _ = look(mut s, 0, 100.0)
+    let _ = look(mut s, 1000, 100.0)
+    let _ = look(mut s, 2000, 100.0)
+    s.shift(100.0, 140.0)
+    assert look(mut s, 3000, 140.0) is .Hidden
+    // Not even when the page was scrolled as well.
+    s.shift(150.0, 160.0)
+    assert look(mut s, 3100, 160.0) is .Shown
+}
+
+/// Everything that is laid out: what, where, how large and how visible, but for
+/// the thumb the last; and how far the page is scrolled.
+fn all_seen(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> (Vec<str>, f32) {
+    let out: Vec<str> = []
+    let alpha: f32 = -1.0
+    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return (out, alpha) }
+    if move r.take_slot(slot) is .Some(lease) {
+        defer r.restore_slot(slot, move lease)
+        let w = lease.session.scene
+        let shown = w.slab.shown
+        out.push("${w.vp().w} ${w.vp().h} ${w.scroll_of(barkdown.view.scroll_id())} ${w.scroll_of(barkdown.view.thumb_area_id())}")
+        for i in 0..shown.id.len() {
+            let is_thumb = shown.id[i] == thumb_id() || shown.id[i] == thumb_id().child("slim")
+            if is_thumb { alpha = shown.alpha[i] }
+            let p = shown.presented[i]
+            out.push("${shown.id[i].bits} ${p.x} ${p.y} ${p.w} ${p.h} ${if is_thumb { 0.0f32 } else { shown.alpha[i] }}")
+        }
+    }
+    (out, alpha)
+}
+
+/// Has the time until the scrollbar hides, or the fading, pass.
+fn pass(mut app: barkdown.state.App) {
+    app.scrollbar.active_at = 0
+    if app.scrollbar.showing is .Fading { .. } { app.scrollbar.showing = .Fading { since: 0 } }
+}
+
+test "in the window loop the page stays exactly as it is while the scrollbar shows, fades and hides" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (reading, still) in [(false, false), (true, false), (false, true), (true, true)] {
+            let app = showing(long_text(150))
+            app.files[0].reading = reading
+            app.scrollbar.wish = barkdown.state.Wish { always: false, still }
+            let r = windowed(mut app)
+            defer r.close()
+            run_turns(mut r, mut app)
+            post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+            post(mut r, mut app, ui.engine.EV_SCROLL, 0, -4800, ui.engine.WHEEL_PRECISE)
+            run_turns(mut r, mut app)
+            let t = barkdown.app.Turn {}
+            for _ in 0..4 { one_turn(mut r, mut app, mut t) }
+            let (page, alpha) = all_seen(mut r)
+            assert app.scrollbar.showing is .Shown && alpha == 1.0 && page.len() > 20
+            let drawings = drawn_times(mut r)
+            pass(mut app)
+            one_turn(mut r, mut app, mut t)
+            if !still {
+                assert app.scrollbar.showing is .Fading { .. }
+                let last: f32 = 1.0
+                let between: u64 = 0
+                for _ in 0..200 {
+                    // What the display sends for each frame.
+                    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_TICK, 0, 0, 0) } }
+                    one_turn(mut r, mut app, mut t)
+                    let (now, alpha) = all_seen(mut r)
+                    assert now == page && alpha <= last
+                    if alpha > 0.0 && alpha < 1.0 { between += 1 }
+                    last = alpha
+                    if app.scrollbar.showing is .Hidden { break }
+                }
+                assert between > 1
+                pass(mut app)
+            }
+            for _ in 0..4 { one_turn(mut r, mut app, mut t) }
+            let (now, gone) = all_seen(mut r)
+            assert app.scrollbar.showing is .Hidden && gone == 0.0 && now == page
+            // Then there is nothing left to do, and nothing was drawn anew for it.
+            assert !is_busy(mut r) && drawn_times(mut r) == drawings
+            // Drawing it anew changes nothing either.
+            r.invalidate(ui.app.MAIN)
+            for _ in 0..4 { one_turn(mut r, mut app, mut t) }
+            assert drawn_times(mut r) != drawings
+            let (now, gone) = all_seen(mut r)
+            assert gone == 0.0 && now == page
+            // The pointer brings it back, in the next frame.
+            post(mut r, mut app, ui.engine.EV_MOVE, 813 * 16, 500 * 16)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
+            one_turn(mut r, mut app, mut t)
+            let (now, back) = all_seen(mut r)
+            assert app.scrollbar.showing is .Shown && back == 1.0 && now == page
+        }
+    }
+}
+/// How often the window's content was declared anew.
+fn drawn_times(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> u64 {
+    let out: u64 = 0
+    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
+    if move r.take_slot(slot) is .Some(lease) {
+        defer r.restore_slot(slot, move lease)
+        out = lease.session.scene.slab.v.edit_gen
+    }
+    out
+}
+test "in the window loop a press on a hidden scrollbar only shows it" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(long_text(150))
+        app.scrollbar.wish = barkdown.state.Wish { always: false }
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        for _ in 0..2 {
+            pass(mut app)
+            run_turns(mut r, mut app)
+        }
+        assert app.scrollbar.showing is .Hidden
+        let caret = app.files[0].doc.focus()
+        // The pointer comes and presses before that was ever drawn.
+        let _ = r.with_window(ui.app.MAIN) { mut sh =>
+            let _ = sh.post_event(ui.engine.EV_MOVE, 0, 813 * 16, 500 * 16)
+            let _ = sh.post_event(ui.engine.EV_DOWN, 0, 813 * 16, 500 * 16)
+        }
+        run_turns(mut r, mut app)
+        point(mut r, mut app, ui.engine.EV_MOVE, 520.0)
+        point(mut r, mut app, ui.engine.EV_UP, 520.0)
+        assert app.scrollbar.showing is .Shown && app.scrollbar.held is .None
+        assert seen_at(mut r, thumb_id()).1 == 0.0 && app.files[0].doc.focus() == caret
+        // The next one does what it always does.
+        point(mut r, mut app, ui.engine.EV_DOWN, 500.0)
+        assert seen_at(mut r, thumb_id()).1 > 1000.0
+        // It stays while it is held, wherever the pointer is.
+        post(mut r, mut app, ui.engine.EV_MOVE, 300 * 16, 400 * 16)
+        run_turns(mut r, mut app)
+        pass(mut app)
+        run_turns(mut r, mut app)
+        assert app.scrollbar.held is .Some(_) && app.scrollbar.showing is .Shown
+        post(mut r, mut app, ui.engine.EV_UP, 300 * 16, 400 * 16)
+        run_turns(mut r, mut app)
+        assert app.scrollbar.showing is .Shown
+        pass(mut app)
+        run_turns(mut r, mut app)
+        assert !(app.scrollbar.showing is .Shown)
+    }
+}
+test "in the window loop typing leaves the scrollbar hidden, another file shows it" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(long_text(150))
+        app.files.push(barkdown.state.OpenFile { id: 7, doc: barkdown.document.Document.new(long_text(80)) })
+        app.scrollbar.wish = barkdown.state.Wish { always: false }
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        post(mut r, mut app, ui.engine.EV_DOWN, 500 * 16, 95 * 16)
+        post(mut r, mut app, ui.engine.EV_UP, 500 * 16, 95 * 16)
+        run_turns(mut r, mut app)
+        for _ in 0..2 {
+            pass(mut app)
+            run_turns(mut r, mut app)
+        }
+        assert app.scrollbar.showing is .Hidden
+        let version = app.files[0].doc.version
+        for _ in 0..3 {
+            post(mut r, mut app, ui.engine.EV_KEY, 13, 0)
+            run_turns(mut r, mut app)
+        }
+        assert app.files[0].doc.version != version && app.scrollbar.showing is .Hidden && all_seen(mut r).1 == 0.0
+        // Nor does the room that the find box needs, which moves the page along.
+        app.files[0].reading = true
+        post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+        post(mut r, mut app, ui.engine.EV_SCROLL, 0, -4800, ui.engine.WHEEL_PRECISE)
+        run_turns(mut r, mut app)
+        assert app.scrollbar.showing is .Shown
+        for _ in 0..2 {
+            pass(mut app)
+            run_turns(mut r, mut app)
+        }
+        let before = seen_at(mut r, thumb_id()).1
+        app.files[0].find = .Some(barkdown.document.Find {})
+        r.invalidate(ui.app.MAIN)
+        run_turns(mut r, mut app)
+        assert seen_at(mut r, thumb_id()).1 > before && app.scrollbar.showing is .Hidden
+        app.active = 1
+        r.invalidate(ui.app.MAIN)
+        run_turns(mut r, mut app)
+        assert app.scrollbar.showing is .Shown && all_seen(mut r).1 == 1.0
     }
 }

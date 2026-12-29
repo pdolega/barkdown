@@ -5,6 +5,8 @@ namespace barkdown.app
 /// `follow_thumb`.
 priv fn on_scrollbar(mut app: barkdown.state.App, msg: barkdown.view.ScrollbarMsg) {
     match msg {
+        // Nobody aims at what is not there.
+        .Press { .. } if app.scrollbar.showing is .Hidden => app.scrollbar.kept = true
         .Press { y } => app.scrollbar.held = .Some(barkdown.state.Held { file: app.file().id, y, pressed: .Some(y), height: app.scrollbar.height })
         .Drag { y } => if app.scrollbar.held is .Some(held) { app.scrollbar.held = .Some(barkdown.state.Held { y, ..held }) }
         .Release { y } => if app.scrollbar.held is .Some(held) { app.scrollbar.held = .Some(barkdown.state.Held { y: y ?? held.y, released: true, ..held }) }
@@ -62,4 +64,22 @@ pub fn place_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     }
     if (wanted > 0.0) != (thumb > 0.0) { return true }
     app.scrollbar.held is .None && (wanted - thumb).abs() > 1.0
+}
+
+/// Shows or hides the thumb, which only paints: the page and its layout never
+/// know. Comes after everything that may have scrolled the page.
+pub fn show_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, now: u64) {
+    let seen = (app.file().id, w.scroll_of(barkdown.view.scroll_id()))
+    if !app.scrollbar.look_again(now, seen, w.hovered() == barkdown.view.scrollbar_id()) || app.scrollbar.thumb <= 0.0 { return }
+    let id = barkdown.view.thumb_id()
+    // The scene's clock stands still while nothing happens.
+    let at = std.num.max(w.now_ns, now)
+    let from = w.motion.opacity(id, 1.0, at)
+    let (to, how): (f32, ui.Transition) = match app.scrollbar.showing {
+        .Shown => (1.0, .Snap)
+        .Fading { .. } => (0.0, .Curve(ui.motion.Spring { duration: barkdown.state.FADE_NS.to_f32() / 1_000_000_000.0, bounce: 0.0 }))
+        .Hidden => (0.0, .Snap)
+    }
+    w.motion.animate(id, .Alpha, from, to, at, how)
+    w.pending = w.pending.join(.Paint)
 }

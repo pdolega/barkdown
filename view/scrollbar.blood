@@ -5,12 +5,15 @@ namespace barkdown.view
 /// text, which it never covers.
 priv const BAR_W: f32 = 14.0
 priv const THUMB_W: f32 = 6.0
+/// While the pointer is there.
+priv const NEAR_W: f32 = 9.0
 
 pub fn scrollbar_id() -> ui.Id { ui.key("root").child("body").child("page").child("beside").child("bar") }
 
 /// The area that the thumb is in. A wheel step only paints the page anew, without
 /// drawing it, so the thumb is moved as the page is: by scrolling what it is in.
 pub fn thumb_area_id() -> ui.Id { scrollbar_id().child("slide") }
+pub fn thumb_id() -> ui.Id { thumb_area_id().child("thumb") }
 
 @derive(Copy, Eq, Show)
 pub enum ScrollbarMsg {
@@ -30,9 +33,16 @@ priv fn draw_scrollbar(app: barkdown.state.App, mut v: ui.View<Msg>) {
     let is_held = bar.held is .Some(_)
     v.row("beside", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
         v.col("bar", ui.Box { w: .Fixed(BAR_W), h: .Fill }) { mut v =>
-            v.scroll("slide", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy((BAR_W - THUMB_W) / 2.0, 0.0) }) { mut v =>
-                let ink = v.style(ui.Style { bg: .Some(thumb_ink(light, is_held)), hover_bg: .Some(thumb_ink(light, true)), inherit_hover: true, radius: THUMB_W / 2.0 })
-                v.rect("thumb", ui.Box { w: .Fixed(THUMB_W), h: .Fixed(bar.thumb), style: ink })
+            v.scroll("slide", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy((BAR_W - NEAR_W) / 2.0, 0.0) }) { mut v =>
+                // The pointer brings out the wide one behind, so no size changes.
+                let (ink, near) = (thumb_ink(light, false, bar.wish.contrast), thumb_ink(light, true, bar.wish.contrast))
+                // Only until `show_thumb` has its say.
+                let opacity: f32 = if bar.showing is .Shown { 1.0 } else { 0.0 }
+                let wide = v.style(ui.Style { bg: if is_held { .Some(near) } else { .None }, hover_bg: .Some(near), inherit_hover: true, radius: NEAR_W / 2.0, opacity })
+                let slim = v.style(ui.Style { bg: .Some(if is_held { near } else { ink }), hover_bg: .Some(near), inherit_hover: true, radius: THUMB_W / 2.0 })
+                v.row("thumb", ui.Box { w: .Fixed(NEAR_W), h: .Fixed(bar.thumb), justify: .Center, style: wide }) { mut v =>
+                    v.rect("slim", ui.Box { w: .Fixed(THUMB_W), h: .Fill, style: slim })
+                }
             }
         }
         v.on_input(|move ev| match ev.kind {

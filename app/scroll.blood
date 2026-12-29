@@ -46,7 +46,7 @@ priv fn plan_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
     let at = visible(w, app, size)
     let held: Option<u64> = if w.focused().is_none() { .None } else { app.file().page.drawn_one { ix => barkdown.view.block_id(ix) == w.focused() } }
     let offset = app.files[app.active].plan_page(barkdown.view.page_setting(app, size.w), barkdown.view.edited_blocks(app.file()), held, at)
-    if offset != at.offset { scroll_to(mut w, barkdown.view.scroll_id(), offset) }
+    if offset != at.offset { correct_offset(mut w, mut app, at.offset, offset) }
     app.scrollbar.resize(app.file().page.range(barkdown.state.Visible { offset, ..at }).thumb())
 }
 
@@ -55,7 +55,7 @@ priv fn plan_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
 pub fn learn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, drawn: Vec<barkdown.state.Drawn>, settled: bool) {
     let at = visible(w, app, w.draft.vp())
     let offset = app.files[app.active].page.learn(drawn, at, settled)
-    if offset != at.offset { scroll_to(mut w, barkdown.view.scroll_id(), offset) }
+    if offset != at.offset { correct_offset(mut w, mut app, at.offset, offset) }
     let _ = place_thumb(mut w, mut app, true)
 }
 
@@ -95,8 +95,8 @@ priv fn make_room(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
     let more = room - app.file().inset
     if more == 0.0 { return }
     app.files[app.active].inset = room
-    let page = barkdown.view.scroll_id()
-    scroll_to(mut w, page, std.num.max(w.scroll_of(page) + more, 0.0))
+    let offset = w.scroll_of(barkdown.view.scroll_id())
+    correct_offset(mut w, mut app, offset, std.num.max(offset + more, 0.0))
     app.scrollbar.settle(app.file().page.range(visible(w, app, w.draft.vp())))
 }
 
@@ -240,6 +240,12 @@ priv fn distance_into(view: ui.Rect, target: ui.Rect, margin: f32) -> f32 {
     let below = target.y + target.h + margin - (view.y + view.h)
     let above = target.y - margin - view.y
     if below > 0.0 { below } else { std.num.min(above, 0.0) }
+}
+
+/// Scrolls the page along with text that moved, so on screen it stays.
+priv fn correct_offset(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, from: f32, to: f32) {
+    scroll_to(mut w, barkdown.view.scroll_id(), to)
+    app.scrollbar.shift(from, to)
 }
 
 /// Jumps area `id` to scroll offset `y` at once.
