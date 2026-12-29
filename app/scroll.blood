@@ -47,6 +47,7 @@ priv fn plan_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
     let held: Option<u64> = if w.focused().is_none() { .None } else { app.file().page.drawn_one { ix => barkdown.view.block_id(ix) == w.focused() } }
     let offset = app.files[app.active].plan_page(barkdown.view.page_setting(app, size.w), barkdown.view.edited_blocks(app.file()), held, at)
     if offset != at.offset { scroll_to(mut w, barkdown.view.scroll_id(), offset) }
+    app.scrollbar.thumb = app.file().page.range(barkdown.state.Visible { offset, ..at }).thumb()
 }
 
 /// Takes over how tall the blocks came out that were drawn. What is visible stays
@@ -55,6 +56,7 @@ pub fn learn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
     let at = visible(w, app, w.draft.vp())
     let offset = app.files[app.active].page.learn(drawn, at, settled)
     if offset != at.offset { scroll_to(mut w, barkdown.view.scroll_id(), offset) }
+    let _ = place_thumb(mut w, app, true)
 }
 
 /// Whether the page on screen is scrolled close to where no blocks are drawn.
@@ -169,19 +171,21 @@ priv fn retry_focus(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.
         // No caret, or its block is out of sight, maybe for good. Any block in
         // sight passes typing on to the caret, and that brings the caret back;
         // it also takes the keyboard from the button that was clicked.
-        id = block_in_sight(w, view, app.file().doc.blocks.len()) ?? ui.Id.none()
+        id = block_in_sight(w, view, app.file()) ?? ui.Id.none()
         settled = id.is_none() || w.focused() == id
     }
     if !settled { w.input_with(mut app, ui.Input.Focus { id }, barkdown.view.draw, on_cmd) }
 }
 
-priv fn block_in_sight(w: ui.Scene<barkdown.view.Msg>, view: ui.Rect, blocks: u64) -> Option<ui.Id> {
+priv fn block_in_sight(w: ui.Scene<barkdown.view.Msg>, view: ui.Rect, f: barkdown.state.OpenFile) -> Option<ui.Id> {
     // An empty page draws its hint as block 0.
-    for i in 0..std.num.max(blocks, 1) {
-        let id = barkdown.view.block_id(i)
-        if w.rect_of(id) is .Some(r) && r.y + r.h > view.y && w.control(id) is .Some(_) { return .Some(id) }
-    }
-    .None
+    let ix: Option<u64> = if f.doc.blocks.is_empty() { .Some(0) } else { f.page.drawn_one { ix => is_in_sight(w, view, ix) } }
+    if ix is .Some(i) && is_in_sight(w, view, i) { .Some(barkdown.view.block_id(i)) } else { .None }
+}
+
+priv fn is_in_sight(w: ui.Scene<barkdown.view.Msg>, view: ui.Rect, ix: u64) -> bool {
+    let id = barkdown.view.block_id(ix)
+    w.rect_of(id) is .Some(r) && r.y + r.h > view.y && w.control(id) is .Some(_)
 }
 
 /// The node that shows the caret, or while reading the block it is in.
@@ -236,8 +240,20 @@ priv fn distance_into(view: ui.Rect, target: ui.Rect, margin: f32) -> f32 {
 
 /// Jumps area `id` to scroll offset `y` at once.
 priv fn scroll_to(mut w: ui.Scene<barkdown.view.Msg>, id: ui.Id, y: f32) {
-    for s in mut w.eph.scroll { if s.id == id { s.y = ui.engine.Sprung.rest(y) } }
+    set_scroll(mut w, id, y)
     w.invalidate()
+}
+
+/// An area that was never scrolled is not in the list yet.
+priv fn set_scroll(mut w: ui.Scene<barkdown.view.Msg>, id: ui.Id, y: f32) {
+    let to = ui.engine.Sprung.rest(y)
+    for s in mut w.eph.scroll {
+        if s.id == id {
+            s.y = to
+            return
+        }
+    }
+    if y != 0.0 { w.eph.scroll.push(ui.engine.ScrollAt { id, y: to }) }
 }
 
 /// Scrolls the area at `view` by feeding it a wheel step: ui has no direct

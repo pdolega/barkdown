@@ -1,0 +1,46 @@
+/// The scrollbar over the right margin of the page.
+namespace barkdown.view
+
+/// The part that takes the pointer. It is narrower than the margin beside the
+/// text, which it never covers.
+priv const BAR_W: f32 = 14.0
+priv const THUMB_W: f32 = 6.0
+
+pub fn scrollbar_id() -> ui.Id { ui.key("root").child("body").child("page").child("beside").child("bar") }
+
+/// The area that the thumb is in. A wheel step only paints the page anew, without
+/// drawing it, so the thumb is moved as the page is: by scrolling what it is in.
+pub fn thumb_area_id() -> ui.Id { scrollbar_id().child("slide") }
+
+pub fn thumb_id() -> ui.Id { thumb_area_id().child("thumb") }
+
+@derive(Copy, Eq, Show)
+pub enum ScrollbarMsg {
+    /// All `y` are from the upper end of the scrollbar.
+    Press { y: f32 }
+    Drag { y: f32 }
+    Release
+}
+
+priv fn draw_scrollbar(app: barkdown.state.App, mut v: ui.View<Msg>) {
+    let bar = app.scrollbar
+    if bar.thumb <= 0.0 { return }
+    let light = app.look().light
+    let is_held = bar.held is .Some(_)
+    v.row("beside", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+        v.col("bar", ui.Box { w: .Fixed(BAR_W), h: .Fill }) { mut v =>
+            v.scroll("slide", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy((BAR_W - THUMB_W) / 2.0, 0.0) }) { mut v =>
+                let ink = v.style(ui.Style { bg: .Some(thumb_ink(light, is_held)), hover_bg: .Some(thumb_ink(light, true)), inherit_hover: true, radius: THUMB_W / 2.0 })
+                v.rect("thumb", ui.Box { w: .Fixed(THUMB_W), h: .Fixed(bar.thumb), style: ink })
+            }
+        }
+        v.on_input(|move ev| match ev.kind {
+            .Down { button: .Left, .. } => .Send(Msg.Scrollbar(.Press { y: ev.y }))
+            // Else the page behind would take it.
+            .Down { .. } => .Take
+            .Move if is_held => .Send(Msg.Scrollbar(.Drag { y: ev.y }))
+            .Up { .. } | .Cancel => .Send(Msg.Scrollbar(.Release))
+            _ => .Pass
+        })
+    }
+}

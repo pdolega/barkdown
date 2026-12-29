@@ -1,0 +1,77 @@
+/// The scrollbar of the page: how tall its thumb is, where that stands, and where
+/// the page goes when it is dragged. All of it follows from the scroll offset and
+/// the heights of the blocks, of which many are guesses.
+namespace barkdown.state
+
+/// Kept free above and below the thumb at the ends of the page.
+pub const THUMB_INSET: f32 = 3.0
+/// However long the text is, the thumb stays easy to take hold of.
+priv const THUMB_LEAST: f32 = 36.0
+
+@derive(Copy)
+pub struct Scrollbar {
+    /// How tall the thumb is drawn; 0 while there is no scrollbar.
+    pub thumb: f32 = 0.0
+    pub held: Option<Held> = .None
+}
+
+/// A press on the scrollbar that goes on, in points from its upper end.
+@derive(Copy)
+pub struct Held {
+    pub file: u64
+    pub pressed: f32
+    /// Where the pointer is now.
+    pub y: f32
+    /// How far below the top of the thumb it holds it, once that is known.
+    pub grip: Option<f32> = .None
+    /// Where the pointer was when the page was last put there.
+    pub followed: Option<f32> = .None
+    /// The button is up: the page still has to go there.
+    pub released: bool = false
+}
+
+/// How far the page can be scrolled.
+@derive(Copy)
+pub struct Range {
+    pub offset: f32
+    pub most: f32
+    /// The height of the visible part.
+    pub height: f32
+    /// The text itself goes on below the visible part, not only the empty space
+    /// under it.
+    pub overflows: bool
+}
+
+pub fn Page.range(p: Page, at: Visible) -> Range {
+    let n = p.heights.len()
+    let editor: Option<Edited> = if p.edited is .Some((e, _)) { .Some(e) } else { .None }
+    let end = p.top_of(at.top, n, editor).1
+    let space: f32 = if n > 0 { p.spaces[n - 1] } else { 0.0 }
+    Range { offset: at.offset, most: std.num.max((end + at.beyond.to_f64()).to_f32(), 0.0), height: at.height, overflows: n > 0 && end - space.to_f64() > at.height.to_f64() + 0.5 }
+}
+
+/// How tall the thumb should be: its share of the track is the share of the page
+/// that is visible.
+pub fn Range.thumb(r: Range) -> f32 {
+    let track = r.height - 2.0 * THUMB_INSET
+    if !r.overflows || track <= 0.0 { return 0.0 }
+    std.num.min(std.num.max(track * r.height / (r.most + r.height), THUMB_LEAST), track / 2.0)
+}
+
+/// How far a thumb `thumb` tall can go.
+priv fn Range.travel(r: Range, thumb: f32) -> f32 { std.num.max(r.height - 2.0 * THUMB_INSET - thumb, 0.0) }
+
+/// How far below the upper end of the scrollbar the thumb is.
+pub fn Range.thumb_top(r: Range, thumb: f32) -> f32 {
+    let share = if r.most > 0.0 { std.num.clamp(r.offset / r.most, 0.0, 1.0) } else { 0.0 }
+    THUMB_INSET + share * r.travel(thumb)
+}
+
+/// The nearest place to `top` that the thumb can be at.
+pub fn Range.within(r: Range, top: f32, thumb: f32) -> f32 { std.num.clamp(top, THUMB_INSET, THUMB_INSET + r.travel(thumb)) }
+
+/// Where the page is scrolled to with the thumb at `top`.
+pub fn Range.offset_at(r: Range, top: f32, thumb: f32) -> f32 {
+    let travel = r.travel(thumb)
+    if travel > 0.0 { std.num.clamp((top - THUMB_INSET) / travel, 0.0, 1.0) * r.most } else { 0.0 }
+}
