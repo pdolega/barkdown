@@ -52,16 +52,19 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     let next: u64 = 1
     let last = places[places.len() - 1]
     let is_long = last.old_to - place.from > little(new) || last.new_to - place.new_from > little(new)
-    // With other definitions than before, links anywhere may need all of the text. And
-    // many definitions would take long to read for one place after the other.
-    if (is_long || places.len() > 1) && (any_defines(blocks, places) || places.len() > 1 && !defs.find(blocks, old, 2 * little(new))) {
-        if is_long {
-            blocks = parse_blocks(new)
-            return Kept { head: 0, tail: 0 }
-        }
+    // With other definitions than before, links anywhere may need all of the text.
+    let is_touched = (is_long || places.len() > 1) && any_defines(blocks, places)
+    // Many definitions would take long to read for one place after the other.
+    let is_much = !(is_long && is_touched) && places.len() > 1 && !defs.find(blocks, old, 2 * little(new))
+    if is_long && (is_touched || is_much) {
+        blocks = parse_blocks(new)
+        return Kept { head: 0, tail: 0 }
+    }
+    if is_much {
         place = Place { from: place.from, new_from: place.new_from, ..last }
         next = places.len()
     }
+    defs.is_touched = is_touched
     let pieces: Vec<Piece> = []
     loop {
         // Places with one block between them would both read that, so they are one.
@@ -140,8 +143,11 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         // Links are all that definitions elsewhere matter for.
         let lead = definitions(blocks, mut defs, old, part, start, end)
         defs.again += lead.len()
-        // Rather once for all the places left than that often.
-        if below <= old.len() && defs.again + (if defs.is_retry { part.len() } else { 0 }) > little(new) { return .Below { to: old.len() } }
+        // Rather once for all the places left than that often. Or all of the text at
+        // once, where that may be needed in the end.
+        if (below <= old.len() || defs.is_touched) && defs.again + (if defs.is_retry { part.len() } else { 0 }) > little(new) {
+            return if defs.is_touched { Reread.Whole } else { Reread.Below { to: old.len() } }
+        }
         if lead.len() > little(new) && part.len() + lead.len() > new.len() { return .Whole }
         let fresh = parse_from(part, if first == 0 { head } else { 0 }, lead)
         for b in mut fresh {
@@ -312,6 +318,8 @@ priv struct Defs {
     again: u64 = 0
     /// Whether some of the next part was read already, and did not do.
     is_retry: bool = false
+    /// Whether one of several places may change them.
+    is_touched: bool = false
 }
 
 /// The source that may define a link in `part`, to be read before it. `part` was at

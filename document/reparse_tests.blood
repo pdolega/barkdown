@@ -265,7 +265,7 @@ test "places far apart are updated on their own" {
     let blocks = barkdown.blocks.parse_blocks(text)
     let len = text.len() / 30
     for new in ["there", "a\n\nb", "", "```"] {
-        let places = [barkdown.blocks.Place { from: i * len + 5, old_to: i * len + 9, new_from: i * (len - 4 + new.len()) + 5, new_to: i * (len - 4 + new.len()) + 5 + new.len() } for i in 0..30]
+        let places: Vec<barkdown.blocks.Place> = [barkdown.blocks.Place { from: i * len + 5, old_to: i * len + 9, new_from: i * (len - 4 + new.len()) + 5, new_to: i * (len - 4 + new.len()) + 5 + new.len() } for i in 0..30]
         let now = text.replace("here", new)
         let many = blocks.clone()
         let _ = barkdown.blocks.update_places(mut many, text, now, places)
@@ -441,5 +441,21 @@ test "a definition that changes along with places far away is not read piece by 
         let kept = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: a, old_to: a + 4, new_from: a, new_to: a + 5 }, barkdown.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
         assert (kept.head == 0 && kept.tail == 0) == is_whole
         assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+    }
+}
+test "with a definition that changes nearby, what does not do is not read several times" {
+    // The mark above a table joins it to a quote again, so a first attempt ends too early.
+    for (tail, is_whole) in [("[a]: /1 \"mark\"\n\n***\n\n", true), ("mark\n\n***\n\n[a]: /1\n\n***\n\n", false)] {
+        let rows = "> |a|b|\n".repeat(2000)
+        let filler = "x\n\n```\ncode\n```\n\n${"Some text.\n\n".repeat(9000)}"
+        let text = "${filler}${tail}> mark\n>\n> |a|b|\n> |-|-|\n${rows}\n***\n\n${filler}"
+        let old = "${filler}${tail.replace("mark", "entry")}entry\n>\n> |a|b|\n> |-|-|\n${rows}\n***\n\n${filler}"
+        let a = old.find_from("entry", 0) ?? 0
+        let b = old.find_from("entry", a + 5) ?? 0
+        let blocks = barkdown.blocks.parse_blocks(old)
+        let places: Vec<barkdown.blocks.Place> = [barkdown.blocks.Place { from: a, old_to: a + 5, new_from: a, new_to: a + 4 }, barkdown.blocks.Place { from: b, old_to: b + 5, new_from: b - 1, new_to: b + 5 }]
+        let kept = barkdown.blocks.update_places(mut blocks, old, text, places)
+        assert (kept.head == 0 && kept.tail == 0) == is_whole
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(text))
     }
 }
