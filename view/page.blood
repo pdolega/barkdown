@@ -51,8 +51,9 @@ pub fn page_setting(app: barkdown.state.App, window_w: f32) -> barkdown.state.Se
 
 /// Room `k` left for blocks that are not drawn.
 pub fn gap_id(k: u64) -> ui.Id { column_id().child("skipped${k}") }
-/// Around the visible blocks, the editor and the block with the keyboard.
-pub const MAX_GAPS: u64 = 4
+/// Around the visible blocks, the caret and the block with the keyboard; and an
+/// editor over several blocks parts two of them.
+pub const MAX_GAPS: u64 = 6
 
 /// Rows that are not drawn at the upper or lower end of the editor inside `around`.
 pub fn row_gap_id(around: ui.Id, below: bool) -> ui.Id { around.child("ed").child(if below { "below" } else { "above" }).child("skipped") }
@@ -156,13 +157,15 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
         if !app.is_reading() && app.file().doc.editor is .Some(e) && e.block == i {
             // The gap is the space after its block, which itself renders.
             let h: f32 = if e.is_gap() { draw_rendered(app, i, width, mut v).1 } else { 0.0 }
-            h += draw_edited(app, e, width, mut v)
+            h += draw_edited(app, e, width, mut drawn, mut v)
             drawn.push(barkdown.state.Drawn { ix: i, height: h, editor: edited_blocks(app.file()) })
             y += h
             // A selection across blocks draws as one editor over all of them.
             i = e.last_block() + 1
         } else if !app.file().page.is_drawn(i) {
             let to = app.file().page.next_drawn(i, n)
+            // The editor is there, though maybe none of its first blocks are.
+            if edited_blocks(app.file()) is .Some(e) && i < e.from { to = std.num.min(to, e.from) }
             let h = app.file().page.gap(i, to)
             v.spacer("skipped${gaps}", .Fill, .Fixed(h))
             gaps += 1
@@ -178,7 +181,7 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
     }
     if !app.file().doc.blocks.is_empty() { return pages }
     if !app.is_reading() && app.file().doc.editor is .Some(e) {
-        let _ = draw_edited(app, e, width, mut v)
+        let _ = draw_edited(app, e, width, mut drawn, mut v)
         return pages
     }
     v.col_ix(0, ui.Box { w: .Fill, h: .Fixed(64.0) }) { mut v =>
@@ -233,8 +236,9 @@ priv fn draw_rendered(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.Vi
     ([], h + space)
 }
 
-/// Answers how tall the editor is, with the space under it.
-priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width: f32, mut v: ui.View<Msg>) -> f32 {
+/// Answers how tall the editor is, with the space under it. Of one over several
+/// blocks, `drawn` gets those that it drew.
+priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width: f32, mut drawn: Vec<barkdown.state.Drawn>, mut v: ui.View<Msg>) -> f32 {
     let look = app.look()
     let last = e.last_block()
     let h = space_after(app, last)
@@ -243,13 +247,14 @@ priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width:
     let plain = e.is_code() || !e.is_gap() && e.block == last && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].kind is .Code | .Diagram | .Raw
     let language = app.file().doc.language(e.block)
     let field = app.file().language_field()
-    let layout = lay_out(e, language, look, width, plain, mut v)
+    let layout = if last > e.block { lay_out_blocks(app.file(), e, h, look, width, mut v) } else { lay_out(e, language, look, width, plain, mut v) }
+    drawn.append_move(std.mem.take(mut layout.parts))
     layout.goal_x = app.file().goal_x ?? layout.caret_x
     if layout.caret_row + 1 == layout.rows.len() { layout.below = offset_beside(app.file().doc, true, layout.goal_x, look, width, mut v) }
     if layout.caret_row == 0 { layout.above = offset_beside(app.file().doc, false, layout.goal_x, look, width, mut v) }
     let pictures = if last == e.block && !e.is_gap() { own_pictures(app, last, width) } else { [] }
     // A selection may be the whole of a long document.
-    let part = if e.is_gap() { (0.0f32, layout.height) } else { app.file().page.part_in_reach(barkdown.state.Edited { from: e.block, last }, layout.height + h + pictures.fold(0.0f32) { sum, p => sum + p.1.h }) }
+    let part = if e.is_gap() || !layout.gaps.is_empty() { (0.0f32, layout.height) } else { app.file().page.part_in_reach(barkdown.state.Edited { from: e.block, last }, layout.height + h + pictures.fold(0.0f32) { sum, p => sum + p.1.h }) }
     if e.is_gap() {
         v.col("gap", area) { mut v => h += paint_editor(e, layout, part, language, .None, look, width, mut v) }
     } else {

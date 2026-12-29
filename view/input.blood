@@ -38,21 +38,19 @@ priv fn key_reply(key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Msg> {
 priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layout: EditorLayout, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     let rows = layout.rows
     let at = barkdown.layout.offset_at(rows, ev.x, ev.y, layout.serif)
-    let link: Option<str> = if e.is_code() { .None } else { barkdown.source.link_at(e.text, at) }
     match ev.kind {
         .Down { clicks, .. } => {
-            if ev.mods.cmd && link is .Some(target) { return .Send(Msg.Queue(.FollowLink(target.clone()))) }
+            if ev.mods.cmd && link_in(e, at) is .Some(target) { return .Send(Msg.Queue(.FollowLink(target.clone()))) }
             if clicks == 2 { return .Send(Msg.Edit(.SelectWord { at })) }
             if clicks > 2 { return .Send(Msg.Edit(.SelectBlock)) }
             .Send(if e.is_gap() { Msg.Edit(.Caret { at, extend: false }) } else { Msg.Edit(.Focus { block: e.block, at: e.start + at }) })
         }
         .Move if app.file().dragging => {
-            let last = rows[rows.len() - 1]
-            if !e.is_gap() && ev.y > last.y + last.h + 6.0 { return .Send(Msg.Edit(.ExtendSpan { down: true })) }
+            if !e.is_gap() && ev.y > layout.bottom + 6.0 { return .Send(Msg.Edit(.ExtendSpan { down: true })) }
             if !e.is_gap() && ev.y < -6.0 { return .Send(Msg.Edit(.ExtendSpan { down: false })) }
             .Send(Msg.Edit(.Caret { at, extend: true }))
         }
-        .Move => hover_reply(app.hover, link)
+        .Move => hover_reply(app.hover, link_in(e, at))
         .Leave => hover_reply(app.hover, .None)
         .Up { .. } | .Cancel => .Send(Msg.DragEnd)
         // Rows are nothing to the language field.
@@ -66,19 +64,27 @@ priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layou
     }
 }
 
+priv fn link_in(e: barkdown.document.Editor, at: u64) -> Option<str> { if e.is_code() { .None } else { barkdown.source.link_at(e.text, at) } }
+
 /// Where in the document the selection goes from the caret to the row drawn
 /// below or above, also in the next block. `.None` when there is no such row.
 priv fn row_target(doc: barkdown.document.Document, e: barkdown.document.Editor, layout: EditorLayout, down: bool) -> Option<u64> {
     let rows = layout.rows
     let k = layout.caret_row
     while !e.is_gap() && (if down { k + 1 < rows.len() } else { k > 0 }) {
+        let was = k
         if down { k += 1 } else { k -= 1 }
+        // What is between them is not laid out: the document knows the way.
+        if rows[std.num.max(k, was)].start > rows[std.num.min(k, was)].end + 1 { return .None }
         // The blank rows between two blocks are no place to stop, but for the
         // one the selection began on.
         let (from, to) = (e.start + rows[k].start, e.start + rows[k].end)
         let anchor = e.start + e.sel.anchor
-        if doc.is_between(from) && !(anchor >= from && anchor <= to) { continue }
-        return .Some(e.start + barkdown.layout.offset_on_row(rows, k, layout.goal_x, layout.serif))
+        let has_anchor = anchor >= from && anchor <= to
+        if doc.is_between(to) && !has_anchor { continue }
+        let at = e.start + barkdown.layout.offset_on_row(rows, k, layout.goal_x, layout.serif)
+        // Nor is what a block is indented by.
+        return .Some(if has_anchor { at } else { doc.past_blank(at) })
     }
     if down { layout.below } else { layout.above }
 }

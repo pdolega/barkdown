@@ -154,7 +154,13 @@ priv fn apply(mut d: Document, change: Vec<Patch>) {
     }
     out.push(d.text[at..])
     // The word after it may have been one with what went, or be with what came.
-    for p in places { d.word_count = d.word_count - words_from(d.text, p.from, p.old_to + 1) + words_from(out, p.new_from, p.new_to + 1) }
+    if places.len() == 1 && places[0].old_to - places[0].from > d.text.len() / 2 {
+        // Of most of the text, it is quicker to count what stays.
+        let p = places[0]
+        d.word_count = words_from(d.text, 0, p.from) + words_from(d.text, std.num.min(p.old_to + 1, d.text.len()), d.text.len()) + words_from(out, p.new_from, p.new_to + 1)
+    } else {
+        for p in places { d.word_count = d.word_count - words_from(d.text, p.from, p.old_to + 1) + words_from(out, p.new_from, p.new_to + 1) }
+    }
     if d.kept.len() >= RECENT { d.kept.drop_front(1) }
     d.kept.push(barkdown.blocks.update_places(mut d.blocks, d.text, out, places))
     d.text = move out

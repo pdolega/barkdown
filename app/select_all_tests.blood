@@ -1,0 +1,461 @@
+// A selection over a long document: only what is near the window and the caret is
+// laid out, copying does not draw, and what is typed over it is one step.
+namespace barkdown.tests
+
+/// Text with blocks of many kinds, `n` times.
+fn varied(n: u64) -> str {
+    std.text.join(["## Part ${i}\n\nSome **bold** words and [a link](https://x.y/${i}) in line ${i}.\n\n- one\n- *two*\n\n> quote\n\n```\ncode ${i}\n\n```\n\n" for i in 0..n], "")
+}
+
+/// How many blocks of source the editor over several blocks draws now.
+fn source_blocks(d: Desk) -> u64 {
+    let n: u64 = 0
+    let .Some(e) = barkdown.view.edited_blocks(d.app.file()) else { return n }
+    for (a, b) in d.app.file().page.drawn { for i in a..b { if i >= e.from && i <= e.last { n += 1 } } }
+    n
+}
+
+fn select_everything(mut d: Desk) { hit(mut d, .Char { ch: 'a' }, CMD) }
+
+test "of a selection over everything only what is near is drawn" {
+    let d = open(varied(400))
+    click_block(mut d, 0)
+    select_everything(mut d)
+    assert d.app.file().doc.selection() == .Some((0, d.app.file().doc.text.len()))
+    let most = source_blocks(d)
+    let nodes = d.w.slab.v.decl.id.len()
+    for dy in [0.0f32, -3000.0, -20000.0, -1000000.0, 700.0, 30000.0] {
+        wheel(mut d, dy)
+        most = std.num.max(most, source_blocks(d))
+        assert is_filled(d) && is_at_rest(mut d)
+    }
+    // Of 2,000 blocks, and few nodes for what is not drawn.
+    assert most > 5
+    assert most < 120
+    assert nodes < 2000
+}
+fn ms_since(start: u64) -> u64 needs { ui.WindowHost } { (ui.WindowHost.now_ns() - start) / 1_000_000 }
+
+test "keys and typing after selecting everything are quick in a long document" {
+    provide { ui.WindowHost } {
+        let d = open(varied(8000))
+        click_block(mut d, 2)
+        let start = ui.WindowHost.now_ns()
+        select_everything(mut d)
+        hit(mut d, .Left, SHIFT)
+        hit(mut d, .Up, SHIFT)
+        wheel(mut d, -500.0)
+        hit(mut d, .Left, PLAIN)
+        say(mut d, "x")
+        // It took many seconds when all of it was laid out each time.
+        assert ms_since(start) < 1500
+        assert d.app.file().doc.text.starts_with("x## Part 0")
+    }
+}
+test "copying everything while reading is quick in a long document" {
+    provide { ui.WindowHost } {
+        let d = reading(varied(8000))
+        select_everything(mut d)
+        let start = ui.WindowHost.now_ns()
+        let n = copied(mut d).len()
+        // Laying out each block takes several times as long.
+        assert ms_since(start) < 250 && n > 100000
+    }
+}
+test "typing over everything is one step and counts the words" {
+    for (key, left) in [(ui.KeyIn.Backspace, ""), (.Char { ch: 'x' }, "x")] {
+        let text = varied(60)
+        let d = open(text)
+        let words = d.app.file().doc.words()
+        click_block(mut d, 0)
+        select_everything(mut d)
+        hit(mut d, key, PLAIN)
+        assert d.app.file().doc.text == left && d.app.file().doc.words() == left.len()
+        hit(mut d, .Char { ch: 'z' }, CMD)
+        assert d.app.file().doc.text == text && d.app.file().doc.words() == words && is_filled(d)
+        hit(mut d, .Char { ch: 'z' }, CMD_SHIFT)
+        assert d.app.file().doc.text == left
+    }
+}
+test "rows laid out block by block are those of the whole text" {
+    let text = "\n# Head\ntext right below that wraps over rows\n- a\n- b\n\n  more\n\n\n\n> q\n>\n> r\n\n```\nx\n\ny\n```\n1. one\n\nlast\n\n"
+    let d = barkdown.document.Document.new(text)
+    d.select_all()
+    let whole = barkdown.layout.source_rows(text, 100.0, 1.0, 1.0, false) { t, _style, size => t.len().to_f32() * size * 0.5 }
+    let rows: Vec<barkdown.layout.SourceRow> = []
+    let y: f32 = 0.0
+    for k in 0..d.blocks.len() {
+        let (from, to) = d.part_of_editor(k, k)
+        rows.append_move(barkdown.layout.rows_of_part(text, from, to, y, 100.0, 1.0, 1.0) { t, _style, size => t.len().to_f32() * size * 0.5 })
+        y = rows[rows.len() - 1].y + rows[rows.len() - 1].h
+    }
+    assert d.blocks.len() > 6 && told_rows(rows) == told_rows(whole)
+}
+fn told_rows(rows: Vec<barkdown.layout.SourceRow>) -> str { std.text.join(["${r.start}-${r.end} ${r.x} ${r.y} ${r.h}" for r in rows], "\n") }
+test "blocks are as tall as before once a selection over them is gone" {
+    let d = open_in(in_folder("${lines(10)}![pic](p.png)\n\n![pic](p.png)\n\n${lines(60)}"), 800.0, 600.0)
+    d.app.files[0].pictures.push(picture(500))
+    settle(mut d)
+    let before = column_height(d)
+    d.app.files[0].doc.select_all()
+    settle(mut d)
+    // Their source is one line.
+    let selected = column_height(d)
+    d.app.files[0].doc.leave()
+    settle(mut d)
+    assert selected < before - 800.0 && (column_height(d) - before).abs() < 1.0 && is_filled(d)
+}
+test "Shift with an arrow goes on from a caret that is far out of sight" {
+    let d = open("${lines(299)}line 299")
+    click_block(mut d, 0)
+    select_everything(mut d)
+    wheel(mut d, -100000.0)
+    assert scrolled(d) == 0.0 && is_filled(d)
+    hit(mut d, .Up, SHIFT)
+    let (from, to) = d.app.file().doc.selection() ?? (1, 0)
+    assert from == 0 && d.app.file().doc.text[..to].ends_with("line 298") && is_visible_caret(d)
+    hit(mut d, .Up, SHIFT)
+    let (_, up) = d.app.file().doc.selection() ?? (1, 0)
+    assert d.app.file().doc.text[..up].ends_with("line 297")
+}
+fn is_visible_caret(d: Desk) -> bool {
+    let .Some(e) = d.app.file().doc.editor else { return false }
+    let (r, page) = (rect(d, barkdown.view.caret_id(barkdown.view.editor_id(e))), rect(d, barkdown.view.scroll_id()))
+    r.h > 0.0 && r.y >= page.y && r.y + r.h <= page.y + page.h
+}
+test "while editing the source is copied, while reading what is seen" {
+    let text = varied(30)
+    let d = open(text)
+    click_block(mut d, 0)
+    select_everything(mut d)
+    assert copied(mut d) == text
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    select_everything(mut d)
+    assert copied(mut d) == std.text.join(["Part ${i}\n\nSome bold words and a link in line ${i}.\n\none\ntwo\n\nquote\n\ncode ${i}\n" for i in 0..30], "\n\n")
+}
+test "what is copied while reading is what is drawn, in blocks of every kind" {
+    for (text, want) in [
+        ("a  \nb &amp; *c*\nd", "a\nb & c d"),
+        ("| a | b |\n|---|---|\n| | `d` |", "a\tb\n\td"),
+        ("- [ ] t\n  1. u\n\n     > v\n- w", "t\nu\nv\nw"),
+        ("x ![al *t*](none.png) y", "x al t y"),
+        ("    in\n      dent\n\nz", "in\n  dent\n\nz"),
+        ("<b>\nq\n</b>\n\n---\n\nz", "<b>\nq\n</b>\n\nz"),
+        ("```mermaid\nnot one\n```\n\nz", "not one\n\nz"),
+        ("```mermaid\ngraph TD\nA-->B\n```\n\nz", "graph TD\nA-->B\n\nz")
+    ] {
+        let d = reading(text)
+        select_everything(mut d)
+        let got = copied(mut d)
+        assert got == want
+    }
+}
+test "a wheel step into what is not drawn of a selection asks for a new draw" {
+    let d = open(lines(300))
+    click_block(mut d, 0)
+    select_everything(mut d)
+    assert !barkdown.app.has_run_out(d.w, d.app)
+    d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy: -1700.0 }, barkdown.view.draw, barkdown.app.on_cmd)
+    assert barkdown.app.has_run_out(d.w, d.app)
+}
+test "Shift with an arrow stops at indented blocks too" {
+    for block in ["  para", "  # head", " - item", "  > quote"] {
+        let d = open("${lines(250)}${block}\n\nlast")
+        let at = (d.app.file().doc.text.find(block) ?? 0) + block.len() - block.trim().len()
+        click_block(mut d, 0)
+        select_everything(mut d)
+        wheel(mut d, -100000.0)
+        hit(mut d, .Up, SHIFT)
+        let (_, up) = d.app.file().doc.selection() ?? (0, 0)
+        assert up >= at && up <= at + block.len()
+        hit(mut d, .Up, SHIFT)
+        let (_, next) = d.app.file().doc.selection() ?? (0, 0)
+        assert d.app.file().doc.text[..next].ends_with("line 249") || d.app.file().doc.text[next..].starts_with("line 249") || d.app.file().doc.text[next - 4..].starts_with("line 249")
+        hit(mut d, .Down, SHIFT)
+        let (_, down) = d.app.file().doc.selection() ?? (0, 0)
+        assert down >= at && down <= at + block.len()
+    }
+}
+test "many blocks on one line are laid out quickly" {
+    provide { ui.WindowHost } {
+        // A lone `\r` ends a block, but no line.
+        let d = open("line 0\r\r".repeat(4000))
+        assert d.app.file().doc.blocks.len() == 4000
+        d.app.files[0].doc.select_all()
+        let start = ui.WindowHost.now_ns()
+        for at in [0u64, 9, 31000] {
+            d.app.files[0].doc.set_caret(at, false)
+            settle(mut d)
+            assert d.app.file().doc.around_caret() == (0, 4000) && is_filled(d)
+        }
+        assert ms_since(start) < 1000
+    }
+}
+test "blocks that share a line are drawn all together or not at all" {
+    let text = "\n\na\r\rb\r\rc\n\n${lines(50)}${"a\r\r".repeat(800)}last\n\n${lines(50)}"
+    let d = open(text)
+    click_block(mut d, 1)
+    select_everything(mut d)
+    for dy in [-2400.0f32, -300.0, 900.0, -100000.0, 8500.0, 100000.0] {
+        wheel(mut d, dy)
+        assert is_filled(d) && !barkdown.app.has_run_out(d.w, d.app)
+    }
+    // The caret before all of it, also when that is far out of sight.
+    d.app.files[0].doc.set_caret(0, true)
+    settle(mut d)
+    assert d.app.file().doc.around_caret() == (0, 4)
+}
+test "a click in a selection over lines with many blocks stays in place" {
+    let d = open("${lines(50)}${"${"a\r\r".repeat(20)}x\n".repeat(80)}end")
+    click_block(mut d, 1)
+    select_everything(mut d)
+    wheel(mut d, -1000000.0)
+    wheel(mut d, 1000000.0)
+    wheel(mut d, -1500.0)
+    let was = scrolled(d)
+    let r = rect(d, barkdown.view.block_id(0))
+    send(mut d, ui.Input.Down { x: r.x + 10.0, y: 320.0 })
+    let caret = rect(d, barkdown.view.caret_id(barkdown.view.block_id(0)))
+    assert was > 600.0 && scrolled(d) == was && caret.y < 330.0 && caret.y + caret.h > 290.0
+}
+fn count_drawn(d: Desk) -> u64 {
+    let n: u64 = 0
+    for (a, b) in d.app.file().page.drawn { n += b - a }
+    n
+}
+test "carriage returns that share no line leave most of a selection undrawn" {
+    // Both line ends in one file, one typed into, and one far from the selection.
+    for text in ["one\n\n${"two\r\n\r\n".repeat(500)}", "one\r!\n\r\n${lines(500)}", "${lines(500)}a\r\rb"] {
+        let d = open(text)
+        click_block(mut d, 0)
+        if text.ends_with("b") { hit(mut d, .Down, SHIFT) } else { select_everything(mut d) }
+        wheel(mut d, -1000000.0)
+        assert count_drawn(d) < 100
+        wheel(mut d, 1000000.0)
+        assert count_drawn(d) < 100
+    }
+}
+test "a short selection over a shared line does not draw what is far from it" {
+    let d = open("a\r\rb\n\n${lines(500)}")
+    d.app.files[0].doc.select(0, 4)
+    settle(mut d)
+    wheel(mut d, 1000000.0)
+    assert d.app.file().doc.has_shared_line() && scrolled(d) > 1000.0 && count_drawn(d) < 100
+}
+test "a selection scrolls the same with a byte order mark as without" {
+    let ends: Vec<f32> = []
+    for mark in ["", "\u{feff}"] {
+        let d = open_in(showing("${mark}~~~\n${"word\n".repeat(14)}~~~\n\n${lines(11)}"), 800.0, 250.0)
+        wheel(mut d, 1000000.0)
+        wheel(mut d, -220.0)
+        let blocks = d.app.file().doc.blocks.len()
+        click_block(mut d, blocks - 1)
+        select_everything(mut d)
+        wheel(mut d, -790.0)
+        ends.push(scrolled(d))
+    }
+    assert ends[0] > 0.0 && ends[0] == ends[1]
+}
+test "a paragraph that shares its line stays in sight when a selection begins and ends" {
+    let d = open("${"word ".repeat(480)}\r# Next\n\n${lines(30)}")
+    click_block(mut d, 0)
+    wheel(mut d, 576.0)
+    send(mut d, ui.Input.Down { x: 83.0, y: 448.0 })
+    let (from, _) = d.app.file().doc.selection() ?? (0, 0)
+    for y in [548.0f32, 550.0] { send(mut d, ui.Input.Move { x: 83.0, y }) }
+    let (anchor, to) = d.app.file().doc.selection() ?? (0, 0)
+    assert scrolled(d) == 576.0 && anchor == from && to > from
+    let r = open("${"word ".repeat(120)}\r# Next\n\n${lines(30)}")
+    click_block(mut r, 0)
+    select_everything(mut r)
+    wheel(mut r, -1000000.0)
+    wheel(mut r, 54.0)
+    hit(mut r, .Char { ch: 'e' }, CMD)
+    assert r.app.is_reading() && scrolled(r) == 54.0
+}
+test "a drag over a shared line goes on downwards when all of it was selected before" {
+    let d = open("${"word ".repeat(480)}\r# Next")
+    click_block(mut d, 0)
+    select_everything(mut d)
+    hit(mut d, .Left, PLAIN)
+    wheel(mut d, -1000000.0)
+    wheel(mut d, 836.0)
+    send(mut d, ui.Input.Down { x: 172.0, y: 217.0 })
+    let (from, _) = d.app.file().doc.selection() ?? (0, 0)
+    for y in [314.0f32, 316.0] { send(mut d, ui.Input.Move { x: 83.0, y }) }
+    let (anchor, to) = d.app.file().doc.selection() ?? (0, 0)
+    assert scrolled(d) == 836.0 && anchor == from && to > from
+}
+test "a drag into the next block keeps the text that was pressed in place" {
+    let d = open("${lines(20)}${"word ".repeat(40)}\n\n# Next\n\n${lines(30)}")
+    wheel(mut d, 1120.0)
+    click_block(mut d, 20)
+    send(mut d, ui.Input.Down { x: 172.0, y: 158.0 })
+    let (from, _) = d.app.file().doc.selection() ?? (0, 0)
+    for y in [178.0f32, 180.0] {
+        send(mut d, ui.Input.Move { x: 172.0, y })
+        let (anchor, to) = d.app.file().doc.selection() ?? (0, 0)
+        assert scrolled(d) == 1120.0 && anchor == from && to > from
+    }
+}
+test "a selection that no longer takes in the shared line does not jump" {
+    let link = "[x](https://a.com/${"z".repeat(242)})\n\n"
+    let d = open("${link.repeat(3)}word\r# B")
+    click_block(mut d, 0)
+    select_everything(mut d)
+    for _ in 0..3 { hit(mut d, .Left, SHIFT) }
+    let was = scrolled(d)
+    hit(mut d, .Left, SHIFT)
+    assert was > 0.0 && scrolled(d) == was
+}
+test "a selection that gets shorter and longer again next to a shared line does not jump" {
+    let link = "[x](https://example.com/${"z".repeat(75)})\n\n"
+    let d = open("${link.repeat(7)}a\n\nword\r# B")
+    click_block(mut d, 0)
+    select_everything(mut d)
+    hit(mut d, .Up, SHIFT)
+    let was = scrolled(d)
+    hit(mut d, .Up, SHIFT)
+    hit(mut d, .Down, SHIFT)
+    assert was > 0.0 && scrolled(d) == was
+}
+test "reading mode shows a picture that shared its line in a selection" {
+    let d = open_in(in_folder("![pic](p.png)\r# Next\n\n${lines(30)}"), 800.0, 600.0)
+    d.app.files[0].pictures.push(picture(1200))
+    settle(mut d)
+    click_block(mut d, 0)
+    select_everything(mut d)
+    wheel(mut d, -1000000.0)
+    wheel(mut d, 54.0)
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    assert d.app.is_reading() && scrolled(d) == 54.0
+}
+test "replacing one match from the box keeps the next where it is" {
+    let d = open("${"Foo\r# Next\n\n${lines(50)}".repeat(2)}")
+    click_block(mut d, 0)
+    d.app.files[0].doc.select(0, 10)
+    settle(mut d)
+    hit(mut d, .Char { ch: 'r' }, CMD)
+    say(mut d, "word ".repeat(65))
+    wheel(mut d, -1000000.0)
+    wheel(mut d, 2700.0)
+    // The next match, counted from the end, as there may be more blocks then.
+    let k = d.app.file().doc.blocks.len() - 52
+    let was = rect(d, barkdown.view.block_id(k)).y
+    hit(mut d, .Enter, PLAIN)
+    let now = d.app.file().doc.blocks.len() - 52
+    let is = rect(d, barkdown.view.block_id(now)).y
+    assert was > 0.0 && d.app.file().doc.text.starts_with("word word") && std.num.max(was, is) - std.num.min(was, is) < 1.0
+}
+test "blocks share a line only after a lone carriage return" {
+    for (text, want) in [("# T\n[r]: /x\n\nb", false), ("a\r\n\r\n  b\n- c", false), ("\u{feff}# T\n\nb", false), ("a\nb\r\rc\n\nd", false), ("a\r\rb", true), ("a\r\r  b", true), ("# T\r[r]: /x\n\nb", true)] {
+        let d = barkdown.document.Document.new(text)
+        d.select_all()
+        assert d.blocks.len() > 1 && d.has_shared_line() == want
+    }
+}
+test "Shift with an arrow goes to the same place wherever the page is scrolled" {
+    let ends: Vec<u64> = []
+    for dy in [0.0f32, -1000000.0] {
+        let d = open("${lines(250)}${"word ".repeat(600)}\n\nx\r\ry")
+        click_block(mut d, 1)
+        select_everything(mut d)
+        if dy != 0.0 { wheel(mut d, dy) }
+        hit(mut d, .Up, SHIFT)
+        ends.push((d.app.file().doc.selection() ?? (0, 0)).1)
+    }
+    assert ends[0] == ends[1]
+}
+test "a drag far below a low window selects as far as it goes" {
+    let d = open_in(showing(lines(300)), 800.0, 250.0)
+    // Elsewhere than the press, which would make it a double-click.
+    click_block(mut d, 1)
+    select_everything(mut d)
+    wheel(mut d, -100000.0)
+    let r = rect(d, barkdown.view.block_id(0))
+    send(mut d, ui.Input.Down { x: r.x + 1.0, y: r.y + 8.0 })
+    send(mut d, ui.Input.Move { x: r.x + 1.0, y: r.y + 8.0 + 448.0 })
+    let (_, near) = d.app.file().doc.selection() ?? (0, 0)
+    send(mut d, ui.Input.Move { x: r.x + 1.0, y: r.y + 8.0 + 1200.0 })
+    let (_, far) = d.app.file().doc.selection() ?? (0, 0)
+    assert near == 64 && far == 187
+}
+test "a drag out of code goes on right below its last row" {
+    let d = open("```rust\na\n```\n\nnext")
+    click_block(mut d, 0)
+    let caret = rect(d, barkdown.view.caret_id(barkdown.view.block_id(0)))
+    send(mut d, ui.Input.Down { x: caret.x + 1.0, y: caret.y + 4.0 })
+    send(mut d, ui.Input.Move { x: caret.x + 1.0, y: caret.y + caret.h + 8.0 })
+    assert barkdown.view.edited_blocks(d.app.file()) is .Some(e) && e.last == 1
+}
+test "a click into a selection that starts with code puts the caret there" {
+    for (word, want) in [("```rust", "Y```rust\na\n```\n\nnext"), ("next", "```rust\na\n```\n\nYnext")] {
+        let d = open("```rust\na\n```\n\nnext")
+        click_block(mut d, 1)
+        select_everything(mut d)
+        let at = d.app.file().doc.text.find(word) ?? 0
+        let r = rect(d, barkdown.view.block_id(0))
+        let caret = rect(d, barkdown.view.caret_id(barkdown.view.block_id(0)))
+        let y = if at == 0 { r.y + 4.0 } else { caret.y + 4.0 }
+        send(mut d, ui.Input.Down { x: r.x + 0.5, y })
+        send(mut d, ui.Input.Up { x: r.x + 0.5, y })
+        assert d.app.file().doc.selection() == .Some((at, at))
+        say(mut d, "Y")
+        assert d.app.file().doc.text == want
+    }
+}
+test "part of a diagram copies all of it, as when it is selected whole" {
+    let d = reading("```mermaid\ngraph TD\nA-->B\n```\n\nz")
+    d.app.files[0].doc.point_at(13)
+    d.app.files[0].doc.select_to(16)
+    settle(mut d)
+    assert copied(mut d) == "graph TD\nA-->B"
+}
+test "a click into code that was selected with its fence puts the caret there" {
+    for text in ["```rust\na\n```\n\nnext", "```rust\na\n```"] {
+        let d = open(text)
+        d.app.files[0].doc.select_all()
+        if text.ends_with("next") { d.app.files[0].doc.select_to(text.find("next") ?? 0); hit(mut d, .Up, SHIFT) }
+        settle(mut d)
+        let r = rect(d, barkdown.view.block_id(0))
+        send(mut d, ui.Input.Down { x: r.x + 1.0, y: r.y + 32.0 })
+        send(mut d, ui.Input.Up { x: r.x + 1.0, y: r.y + 32.0 })
+        say(mut d, "X")
+        assert d.app.file().doc.text == text.replace("\na\n", "\nXa\n")
+    }
+}
+test "keys reach all of blocks that share a line" {
+    let d = open("a\r\rb")
+    click_block(mut d, 1)
+    select_everything(mut d)
+    for _ in 0..4 { hit(mut d, .Left, SHIFT) }
+    say(mut d, "X")
+    assert d.app.file().doc.text == "Xa\r\rb"
+}
+test "a byte order mark is on the first line of a selection" {
+    let d = open("\u{feff}hello\n\nx")
+    click_block(mut d, 1)
+    select_everything(mut d)
+    let r = rect(d, barkdown.view.block_id(0))
+    send(mut d, ui.Input.Down { x: r.x + 180.0, y: r.y + 8.0 })
+    send(mut d, ui.Input.Up { x: r.x + 180.0, y: r.y + 8.0 })
+    say(mut d, "!")
+    assert d.app.file().doc.text == "\u{feff}hello!\n\nx"
+}
+test "Shift with an arrow goes past an indent" {
+    // The end of the narrow last line is above the blanks before `para`.
+    let d = open("p\n\n  para\n\ni")
+    click_block(mut d, 0)
+    select_everything(mut d)
+    hit(mut d, .Up, SHIFT)
+    assert d.app.file().doc.selection() == .Some((0, 5))
+}
+test "copying many diagrams while reading does not draw them" {
+    provide { ui.WindowHost } {
+        let d = reading("```mermaid\ngraph TD\nA-->B\nB-->C\n```\n\n".repeat(3000))
+        select_everything(mut d)
+        let start = ui.WindowHost.now_ns()
+        let n = copied(mut d).len()
+        assert ms_since(start) < 40 && n > 60000
+    }
+}

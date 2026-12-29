@@ -70,11 +70,11 @@ priv fn delete(mut e: Editor, unit: ui.CaretUnit, right: bool) -> bool {
 /// Up and Down keep the column, counted in characters. Past the first or last
 /// line they go to the text's end.
 priv fn move_line(mut e: Editor, down: bool, extend: bool) {
-    let ix = barkdown.source.line_index(e.text, e.sel.caret)
-    if !down && ix == 0 { return e.set_caret(0, extend) }
-    if down && ix + 1 >= barkdown.source.line_count(e.text) { return e.set_caret(e.text.len(), extend) }
+    let (start, end) = (barkdown.source.line_start(e.text, e.sel.caret), barkdown.source.line_end(e.text, e.sel.caret))
+    if !down && start == 0 { return e.set_caret(0, extend) }
+    if down && end == e.text.len() { return e.set_caret(end, extend) }
     let col = barkdown.source.column_at(e.text, e.sel.caret)
-    let to = barkdown.source.line_offset(e.text, if down { ix + 1 } else { ix - 1 })
+    let to = if down { end + 1 } else { barkdown.source.line_start(e.text, start - 1) }
     to += barkdown.source.column_offset(e.text[to..barkdown.source.line_end(e.text, to)], col)
     e.set_caret(ui.edit_snap(e.text, 0, e.text.len(), to), extend)
 }

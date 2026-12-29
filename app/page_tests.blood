@@ -28,13 +28,20 @@ fn is_filled(d: Desk) -> bool {
     let page = rect(d, barkdown.view.scroll_id())
     let on = [i for i in drawn_blocks(d) if rect(d, barkdown.view.block_id(i)).y < page.y + page.h && rect(d, barkdown.view.block_id(i)).y + rect(d, barkdown.view.block_id(i)).h > page.y]
     if on.is_empty() { return false }
+    if barkdown.view.edited_blocks(d.app.file()) is .Some(e) {
+        for k in 0..barkdown.view.MAX_GAPS {
+            let gap = rect(d, barkdown.view.editor_gap_id(barkdown.view.block_id(e.from), k))
+            if gap.h > 0.6 && gap.y < page.y + page.h - 0.6 && gap.y + gap.h > page.y + 0.6 { return false }
+        }
+    }
     for k in 1..on.len() {
         let (a, b) = (rect(d, barkdown.view.block_id(on[k - 1])), rect(d, barkdown.view.block_id(on[k])))
         let next = if barkdown.view.edited_blocks(d.app.file()) is .Some(e) && e.from == on[k - 1] { e.last + 1 } else { on[k - 1] + 1 }
         if on[k] != next || (a.y + a.h - b.y).abs() > 0.6 { return false }
     }
     let (first, last) = (rect(d, barkdown.view.block_id(on[0])), rect(d, barkdown.view.block_id(on[on.len() - 1])))
-    (on[0] == 0 || first.y <= page.y + 0.6) && (on[on.len() - 1] + 1 == block_count(d) || last.y + last.h >= page.y + page.h - 0.6)
+    let end = if barkdown.view.edited_blocks(d.app.file()) is .Some(e) && e.from == on[on.len() - 1] { e.last } else { on[on.len() - 1] }
+    (on[0] == 0 || first.y <= page.y + 0.6) && (end + 1 == block_count(d) || last.y + last.h >= page.y + page.h - 0.6)
 }
 /// The block in the middle of the page and where it is.
 fn middle(d: Desk) -> (u64, f32) {
