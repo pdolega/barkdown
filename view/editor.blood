@@ -16,6 +16,8 @@ priv struct EditorLayout {
     above: Option<u64> = .None
     /// How tall all of it is, with what is not laid out.
     height: f32 = 0.0
+    /// Where its last row ends: below that a drag goes on into the next block.
+    bottom: f32 = 0.0
     /// Over several blocks, those that are laid out, and from where to where the
     /// others leave room.
     parts: Vec<barkdown.state.Drawn> = []
@@ -72,7 +74,7 @@ priv fn lay_out_blocks(f: barkdown.state.OpenFile, e: barkdown.document.Editor, 
     }
     let caret_row = barkdown.layout.row_of(rows, e.sel.caret)
     let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)
-    EditorLayout { rows, caret_row, caret_x, goal_x: caret_x, serif: look.serif, plain: false, height: y, parts, gaps }
+    EditorLayout { rows, caret_row, caret_x, goal_x: caret_x, serif: look.serif, plain: false, height: y, bottom: y, parts, gaps }
 }
 
 priv fn lay_out(e: barkdown.document.Editor, language: str, look: barkdown.state.Look, width: f32, plain: bool, mut v: ui.View<Msg>) -> EditorLayout {
@@ -95,8 +97,9 @@ priv fn lay_out(e: barkdown.document.Editor, language: str, look: barkdown.state
     }
     let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)
     let last = rows[rows.len() - 1]
-    let height = last.y + last.h + if e.is_code() { barkdown.layout.CODE_PAD_Y } else { 0.0 }
-    EditorLayout { rows, caret_row, caret_x, goal_x: caret_x, serif: look.serif, plain, height }
+    let bottom = last.y + last.h
+    let height = bottom + if e.is_code() { barkdown.layout.CODE_PAD_Y } else { 0.0 }
+    EditorLayout { rows, caret_row, caret_x, goal_x: caret_x, serif: look.serif, plain, height, bottom }
 }
 
 /// The x of offset `at` on row `r`, measured in each piece's own font.

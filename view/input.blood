@@ -47,7 +47,7 @@ priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layou
             .Send(if e.is_gap() { Msg.Edit(.Caret { at, extend: false }) } else { Msg.Edit(.Focus { block: e.block, at: e.start + at }) })
         }
         .Move if app.file().dragging => {
-            if !e.is_gap() && ev.y > layout.height + 6.0 { return .Send(Msg.Edit(.ExtendSpan { down: true })) }
+            if !e.is_gap() && ev.y > layout.bottom + 6.0 { return .Send(Msg.Edit(.ExtendSpan { down: true })) }
             if !e.is_gap() && ev.y < -6.0 { return .Send(Msg.Edit(.ExtendSpan { down: false })) }
             .Send(Msg.Edit(.Caret { at, extend: true }))
         }
@@ -71,13 +71,19 @@ priv fn row_target(doc: barkdown.document.Document, e: barkdown.document.Editor,
     let rows = layout.rows
     let k = layout.caret_row
     while !e.is_gap() && (if down { k + 1 < rows.len() } else { k > 0 }) {
+        let was = k
         if down { k += 1 } else { k -= 1 }
+        // What is between them is not laid out: the document knows the way.
+        if rows[std.num.max(k, was)].start > rows[std.num.min(k, was)].end + 1 { return .None }
         // The blank rows between two blocks are no place to stop, but for the
         // one the selection began on.
         let (from, to) = (e.start + rows[k].start, e.start + rows[k].end)
         let anchor = e.start + e.sel.anchor
-        if doc.is_between(from) && !(anchor >= from && anchor <= to) { continue }
-        return .Some(e.start + barkdown.layout.offset_on_row(rows, k, layout.goal_x, layout.serif))
+        let has_anchor = anchor >= from && anchor <= to
+        if doc.is_between(to) && !has_anchor { continue }
+        let at = e.start + barkdown.layout.offset_on_row(rows, k, layout.goal_x, layout.serif)
+        // Nor is what a block is indented by.
+        return .Some(if has_anchor { at } else { doc.past_blank(at) })
     }
     if down { layout.below } else { layout.above }
 }

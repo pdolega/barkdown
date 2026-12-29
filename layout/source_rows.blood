@@ -25,13 +25,13 @@ pub fn source_rows(text: str, max_w: f32, scale: f32, tight: f32, code: bool, me
     rows_after(text, true, max_w, scale, tight, code, measure)
 }
 
-/// The rows of `from..to` of `text`, whole lines of Markdown, on their own: laid
+/// The rows of `from..to` of `text`, one of its blocks, on their own: laid
 /// out as with all of it, the first at `y`. What comes before is over there, a
 /// fence or a list, too.
 pub fn rows_of_part(text: str, from: u64, to: u64, y: f32, max_w: f32, scale: f32, tight: f32, measure: (str, barkdown.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
-    let rows = rows_after(text[from..to], from == 0 || ends_blank(text, from - 1), max_w, scale, tight, false, measure)
+    let rows = rows_after(text[from..to], from == 0 || text.byte(from - 1) != '\n' || ends_blank(text, from - 1), max_w, scale, tight, false, measure)
     // What follows the last line feed is the first row of the next part.
-    if to < text.len() && !rows.is_empty() { rows.truncate(rows.len() - 1) }
+    if to < text.len() && to > from && text.byte(to - 1) == '\n' { rows.truncate(rows.len() - 1) }
     for r in mut rows {
         r.start += from
         r.end += from

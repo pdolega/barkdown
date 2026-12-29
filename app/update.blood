@@ -98,10 +98,11 @@ priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg,
         }
         .Compose { text, caret } => f.doc.compose(text, caret)
         .Focus { block, at } => {
-            // A press in the block being edited just moves the caret.
-            let start = f.doc.source_start(block)
+            // A press in the block being edited just moves the caret. An editor over
+            // several starts with all of the first one, also if that is code.
+            let start = if focus == .Some(block) && f.doc.editor is .Some(e) && e.last_block() > block { e.start } else { f.doc.source_start(block) }
             let here = if f.doc.editor is .Some(e) { focus == .Some(block) && !e.is_gap() && !f.doc.blocks.is_empty() } else { false }
-            if here { f.doc.set_caret(at - start, false) } else { let _ = f.doc.enter(block, std.num.max(at, start) - start) }
+            if here { f.doc.set_caret(std.num.max(at, start) - start, false) } else { let _ = f.doc.enter(block, std.num.max(at, start) - start) }
             focus_doc(mut f, mut cmds)
             // It also starts a possible drag-selection.
             f.dragging = true
