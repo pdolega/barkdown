@@ -5,7 +5,7 @@ namespace barkdown.app
 /// `follow_thumb`.
 priv fn on_scrollbar(mut app: barkdown.state.App, msg: barkdown.view.ScrollbarMsg) {
     match msg {
-        .Press { y } => app.scrollbar.held = .Some(barkdown.state.Held { file: app.file().id, y, pressed: .Some(y) })
+        .Press { y } => app.scrollbar.held = .Some(barkdown.state.Held { file: app.file().id, y, pressed: .Some(y), height: app.scrollbar.height })
         .Drag { y } => if app.scrollbar.held is .Some(held) { app.scrollbar.held = .Some(barkdown.state.Held { y, ..held }) }
         .Release { y } => if app.scrollbar.held is .Some(held) { app.scrollbar.held = .Some(barkdown.state.Held { y: y ?? held.y, released: true, ..held }) }
         .Other => ()
@@ -46,6 +46,7 @@ priv fn follow_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state
 /// for. True when it has to be drawn with another height.
 pub fn place_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, drawing: bool = false) -> bool {
     let range = app.file().page.range(visible(w, app, w.vp()))
+    app.scrollbar.height = range.height
     if drawing { app.scrollbar.settle(range) } else { app.scrollbar.notice_scroll(range.offset) }
     let thumb = app.scrollbar.thumb
     let wanted = range.thumb()

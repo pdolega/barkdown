@@ -599,3 +599,28 @@ test "in the window loop a press right after a wheel step takes hold of the thum
         assert moved > 5.0 && moved < 60.0
     }
 }
+test "in the window loop a resize that comes with the press ends the drag as well" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (reading, down) in [(true, 300i32), (true, 0), (false, 300), (false, 0)] {
+            let app = showing(lines(12))
+            app.files[0].reading = reading
+            let r = windowed(mut app)
+            defer r.close()
+            run_turns(mut r, mut app)
+            post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 180 * 16)
+            post(mut r, mut app, ui.engine.EV_SCROLL, 0, -down * 16, ui.engine.WHEEL_PRECISE)
+            run_turns(mut r, mut app)
+            let y = seen_at(mut r, thumb_id()).0.y + 11.0
+            let _ = r.with_window(ui.app.MAIN) { mut sh =>
+                let _ = sh.post_event(ui.engine.EV_DOWN, 0, 813 * 16, (y * 16.0).to_i32())
+                let _ = sh.post_event(ui.engine.EV_RESIZE, 0, 820 * 16, 300 * 16)
+            }
+            run_turns(mut r, mut app)
+            assert app.scrollbar.held is .None
+            for by in [1.0f32, 70.0] { point(mut r, mut app, ui.engine.EV_MOVE, y + by) }
+            point(mut r, mut app, ui.engine.EV_UP, y + 70.0)
+            let (thumb, wanted) = thumb_seen(mut r)
+            assert seen_at(mut r, barkdown.view.scroll_id()).1 == down.to_f32() && (thumb.y - wanted).abs() < 1.0
+        }
+    }
+}

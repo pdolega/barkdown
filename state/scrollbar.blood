@@ -11,6 +11,8 @@ priv const THUMB_LEAST: f32 = 36.0
 pub struct Scrollbar {
     /// How tall the thumb is drawn; 0 while there is no scrollbar.
     pub thumb: f32 = 0.0
+    /// The height of the visible part when the thumb was last put in its place.
+    pub height: f32 = 0.0
     pub held: Option<Held> = .None
 }
 
@@ -26,7 +28,7 @@ pub fn Scrollbar.take_hold(mut s: Scrollbar, r: Range) {
         followed: if is_on_thumb { y } else { std.f32.INFINITY }
         grip: if is_on_thumb { y - top } else { s.thumb / 2.0 }
         anchor: if is_on_thumb { .Some(Anchor { top, offset: r.offset, most: r.most }) } else { .None }
-        offset: r.offset, height: r.height, ..held
+        offset: r.offset, ..held
     })
 }
 
