@@ -270,3 +270,92 @@ test "a drag up over a tall picture, which is one line of source, does not make 
     let now = rect(d, barkdown.view.block_id(13)).y
     assert d.app.file().doc.focus() == .Some(10) && y > page.y && now >= y && now <= y + 2.0 * turns.to_f32() + 2.0
 }
+test "selecting up from the last block stays there, by drag and by key" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for text in ["# Example\n\n".repeat(40), "a\n\n\n".repeat(40), "${"one\n\n```\nx\n```\n\n".repeat(20)}end"] {
+            for by_key in [false, true] {
+                let app = showing(text)
+                let h = Held { r: windowed(mut app), app }
+                defer h.r.close()
+                hold(mut h, 1)
+                held_at(mut h, ui.engine.EV_MOVE, 400.0, 300.0)
+                post(mut h.r, mut h.app, ui.engine.EV_SCROLL, 0, -100000 * 16)
+                hold(mut h, 3)
+                post(mut h.r, mut h.app, ui.engine.EV_SCROLL, 0, 320 * 16)
+                hold(mut h, 1)
+                let last = h.app.file().doc.blocks.len() - 1
+                let r = seen_at(mut h.r, barkdown.view.block_id(last)).0
+                held_at(mut h, ui.engine.EV_DOWN, r.x + 6.0, r.y + 10.0)
+                let ((anchor, _), before) = (ends(h), offset_in(mut h))
+                if by_key {
+                    held_at(mut h, ui.engine.EV_UP, r.x + 6.0, r.y + 10.0)
+                    // Up with Shift.
+                    post(mut h.r, mut h.app, ui.engine.EV_KEY, 63232, 0, 2)
+                } else { held_at(mut h, ui.engine.EV_MOVE, r.x + 6.0, r.y - 51.0) }
+                hold(mut h, 4)
+                let (still, at) = ends(h)
+                assert still == anchor && at < anchor
+                // At most by what the block above got taller or shorter.
+                assert (offset_in(mut h) - before).abs() < 100.0
+            }
+        }
+    }
+}
+test "a drag in a very low window still shows the end that it selects" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(lines(40))
+        let h = Held { r: windowed(mut app), app }
+        defer h.r.close()
+        hold(mut h, 1)
+        let anchor = drag_out(mut h, true)
+        post(mut h.r, mut h.app, ui.engine.EV_RESIZE, 800 * 16, 100 * 16)
+        hold(mut h, 40)
+        assert ends(h) == (anchor, h.app.file().doc.text.trim_end().len()) && !h.app.is_scroll_pending()
+    }
+}
+test "a drag less than a point past either edge scrolls" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for down in [true, false] {
+            let app = showing(lines(80))
+            let h = Held { r: windowed(mut app), app }
+            defer h.r.close()
+            hold(mut h, 1)
+            wheel_to(mut h, 1300.0)
+            let page = page_in(mut h)
+            held_at(mut h, ui.engine.EV_DOWN, 400.0, page.y + page.h / 2.0)
+            held_at(mut h, ui.engine.EV_MOVE, 400.0, if down { page.y + page.h + 0.2 } else { page.y - 0.25 })
+            let before = offset_in(mut h)
+            hold(mut h, 4)
+            assert if down { offset_in(mut h) > before + 5.0 } else { offset_in(mut h) < before - 5.0 }
+        }
+    }
+}
+test "searching with the pointer held on a page that is read opens no link" {
+    for escape in [false, true] {
+        let d = reading(PAGE)
+        hit(mut d, .Char { ch: 'f' }, CMD)
+        let (a, b) = (word_rect(d, "Some"), word_rect(d, "link"))
+        send(mut d, ui.Input.Down { x: a.x + 2.0, y: a.y + 5.0 })
+        if escape { hit(mut d, .Escape, PLAIN) } else { hit(mut d, .Char { ch: 'g' }, CMD) }
+        send(mut d, ui.Input.Move { x: b.x + 3.0, y: b.y + 3.0 })
+        send(mut d, ui.Input.Up { x: b.x + 3.0, y: b.y + 3.0 })
+        assert !d.app.work.any({ job => job.work is .FollowLink(_) })
+    }
+}
+test "what is pasted under a drag ends the drag" {
+    let d = open(lines(120))
+    wheel(mut d, 1350.0)
+    let (page, r) = (page_rect(d), rect(d, barkdown.view.block_id(29)))
+    send(mut d, ui.Input.Down { x: r.x + 4.0, y: r.y + 8.0 })
+    send(mut d, ui.Input.Move { x: r.x + 4.0, y: page.y - 30.0 })
+    for _ in 0..10 { settle(mut d) }
+    assert d.app.file().dragging && scrolled(d) < 1350.0
+    let file = d.app.file().id
+    barkdown.app.paste(mut d.app, file, "one\n\ntwo")
+    settle(mut d)
+    let after = d.app.file().doc.selection()
+    send(mut d, ui.Input.Up { x: r.x + 4.0, y: page.y - 30.0 })
+    let own = rect(d, editor_node(d))
+    send(mut d, ui.Input.Move { x: own.x + 1.0, y: own.y + 5.0 })
+    assert !d.app.file().dragging && d.app.file().doc.selection() == after
+}

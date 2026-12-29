@@ -49,6 +49,8 @@ priv struct Pin {
     share: Option<f64> = .None
     /// Not further than the block goes.
     within: bool = false
+    /// The end of the text only tells how far that moved: the page is not sent there.
+    passing: bool = false
 }
 
 /// Sums are in `f64`: a long page is too tall to add it up in `f32`.
@@ -278,7 +280,7 @@ priv fn Page.pin_visible(p: Page, at: Visible, editor: Option<Edited>, caret: Op
     // Over more blocks above: what follows it shows how much taller it got there.
     if !resized && editor is .Some(e) && was is .Some(w) && e.from < w.from && e.last == w.last {
         let (block, y) = p.top_of(at.top, w.last + 1, was)
-        return Pin { block, above: offset - y }
+        return Pin { block, above: offset - y, passing: true }
     }
     let first = p.find(at.top, was) { _, end => end > offset }
     let place = first
@@ -471,7 +473,7 @@ pub fn Page.learn(mut p: Page, drawn: Vec<Drawn>, at: Visible, settled: bool) ->
     }
     let editor: Option<Edited> = if p.edited is .Some((e, _)) { .Some(e) } else { .None }
     let offset = p.offset_with(at, p.with_height(editor))
-    let is_end = p.pin is .Some(pin) && pin.block == p.heights.len()
+    let is_end = p.pin is .Some(pin) && !pin.passing && pin.block == p.heights.len()
     p.to_end = if is_end && offset != at.offset { .Some(offset) } else { .None }
     if p.to_caret is .Some((_, block)) { p.to_caret = .Some((offset, block)) }
     p.unsettled = if settled { .None } else { .Some(offset) }

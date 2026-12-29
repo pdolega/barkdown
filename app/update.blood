@@ -216,6 +216,7 @@ priv fn on_language(mut f: barkdown.state.OpenFile, msg: barkdown.view.LanguageM
 priv fn on_find(mut f: barkdown.state.OpenFile, move msg: barkdown.view.FindMsg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
     f.close_language()
     f.dragging = false
+    f.pressed = .None
     let .Some(find) = std.mem.replace(mut f.find, .None) else { return }
     match move msg {
         .Query { text } => {
