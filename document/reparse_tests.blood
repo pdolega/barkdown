@@ -9,8 +9,8 @@ fn told_node(node: barkdown.blocks.Node) -> str {
     match node {
         .Heading { level, runs } => "h${level} ${told_runs(runs)}"
         .Para { runs } => "p ${told_runs(runs)}"
-        .Code { text, lines } => "code ${told_lines(lines)} ${text}"
-        .Diagram { text, lines } => "diagram ${told_lines(lines)} ${text}"
+        .Code { text, lines, language } => "code ${language} ${told_lines(lines)} ${text}"
+        .Diagram { text, lines, language } => "diagram ${language} ${told_lines(lines)} ${text}"
         .Raw { text, lines } => "raw ${told_lines(lines)} ${text}"
         .Rule => "rule"
         .Quote { children } => "quote(${told_nodes(children)})"

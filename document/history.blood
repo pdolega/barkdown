@@ -13,6 +13,8 @@ priv enum Streak {
     Word
     /// Single Backspaces or Deletes.
     Delete
+    /// Letters of the language of a code block.
+    Language
 }
 
 /// `new` in place of `old`, which starts at `at`.
