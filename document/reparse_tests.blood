@@ -410,7 +410,7 @@ test "a definition is found after any marks in its line" {
 test "definitions that are long are not read for one place after the other" {
     // Whether that means all of the text is known by what is kept.
     // Much of them and places far apart: all of the text is parsed.
-    for (count, used, n, gap, is_whole) in [(350u64, 350u64, 3u64, 1u64, false), (350, 350, 3, 2000, false), (350, 350, 12, 1, false), (900, 900, 2, 1, false), (900, 900, 2, 2000, true), (900, 5, 3, 2000, true)] {
+    for (count, used, n, gap, is_whole) in [(350u64, 350u64, 3u64, 1u64, false), (350, 350, 3, 2000, false), (350, 350, 12, 1, false), (1200, 1200, 2, 1, false), (1200, 1200, 2, 2000, true), (1200, 5, 3, 2000, true)] {
         let uses = std.text.join(["[doc${i * (count / used)}]" for i in 0..used], " ")
         let filler = "x\n\n```\ncode\n```\n\n${"Some text.\n\n".repeat(gap)}"
         let defs = std.text.join(["[doc${i}]: https://example.org/guide/page${i}\n" for i in 0..count], "")

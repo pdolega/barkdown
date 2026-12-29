@@ -21,9 +21,9 @@ priv const FAR_ON: u64 = 1_000_000
 /// each of its lines.
 priv const MAX_NAME: u64 = 10_000
 
-/// A part of the text that takes little to parse twice: one in 32, or these bytes.
+/// A part of the text that takes little to parse twice: one in 64, or these bytes.
 priv const LITTLE: u64 = 20_000
-priv fn little(text: str) -> u64 { std.num.max(text.len() / 32, LITTLE) }
+priv fn little(text: str) -> u64 { std.num.max(text.len() / 64, LITTLE) }
 
 /// Other text in one place: up to `new_to` in the new text instead of `from..old_to`
 /// in the old one.
@@ -50,7 +50,7 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     let defs = Defs { blocks: [i for i in 0..blocks.len() if blocks[i].defines] }
     let place = places[0]
     let next: u64 = 1
-    if places.len() > 1 && !defs.find(blocks, old, little(new)) {
+    if places.len() > 1 && !defs.find(blocks, old, 2 * little(new)) {
         // Definitions would take long to read for one place after the other.
         let last = places[places.len() - 1]
         if last.old_to - place.from > little(new) || last.new_to - place.new_from > little(new) {
@@ -117,6 +117,7 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
     let goal = if first == 0 && head > new_to { head - new_to + old_to } else { old_to }
     // Reading much of the text once more would take longer than to go on a little.
     if old_to - start > little(new) { goal += little(new) }
+    let is_first = true
     loop {
         let last = first
         while last < blocks.len() && !(blocks[last].start >= goal && is_below(blocks, old, last, old_to)) { last += 1 }
@@ -127,7 +128,7 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         let lead = definitions(blocks, mut defs, old, part, start, end)
         defs.again += lead.len()
         // Rather once for all the places left than that often.
-        if below <= old.len() && defs.again > little(new) { return .Below { to: old.len() } }
+        if below <= old.len() && defs.again + (if is_first { 0 } else { part.len() }) > little(new) { return .Below { to: old.len() } }
         if lead.len() > little(new) && part.len() + lead.len() > new.len() { return .Whole }
         let fresh = parse_from(part, if first == 0 { head } else { 0 }, lead)
         for b in mut fresh {
@@ -139,6 +140,7 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
             return .Done { piece: Piece { place, first, below: met, fresh } }
         }
         defs.again += part.len()
+        is_first = false
         goal = start + 4 * (end - start) + 1
         if goal > start + FAR_ON { goal = old.len() + 1 }
     }
@@ -346,7 +348,7 @@ priv fn definitions(blocks: Vec<Block>, mut defs: Defs, text: str, part: str, st
 
 /// Each name that may be defined, as its hash and the source to read for it: a line
 /// where each is one of its own, else the block. Of copies only the first counts. And
-/// how long they are together. Ends early once that is more than `most`.
+/// how long the blocks are that it looked at. Ends early once that is more than `most`.
 priv fn names(blocks: Vec<Block>, defs: Vec<u64>, text: str, most: u64) -> (Vec<(u64, u64, u64)>, u64) {
     let bytes: u64 = 0
     let out: Vec<(u64, u64, u64)> = []
@@ -355,23 +357,20 @@ priv fn names(blocks: Vec<Block>, defs: Vec<u64>, text: str, most: u64) -> (Vec<
         let (start, end) = (definition_start(blocks, text, i), blocks[i].end)
         let found = next_name(text[..end], "]:", start)
         if found >= end || !seen.insert(text[start..end].clone()) { continue }
+        bytes += end - start
+        if bytes > most { return (out, bytes) }
         let by_line = is_plain_list(text[start..end])
-        if !by_line { bytes += end - start }
-        while found < end && bytes <= most {
+        while found < end {
             let line = if by_line { (std.num.max(barkdown.source.line_start(text, found), start), std.num.min(barkdown.source.line_end(text, found), end)) } else { (start, end) }
-            if !by_line || seen.insert("${text[line.0..line.1]}\n") {
-                out.push((label_hash(text, found), line.0, line.1))
-                if by_line { bytes += line.1 - line.0 }
-            }
+            if !by_line || seen.insert("${text[line.0..line.1]}\n") { out.push((label_hash(text, found), line.0, line.1)) }
             found = next_name(text[..end], "]:", if by_line { line.1 } else { found + 1 })
         }
-        if bytes > most { return (out, bytes) }
     }
     out.sort()
     (out, bytes)
 }
 
-/// Finds all that may define links. False if that is more than `most`, copies left out.
+/// Finds all that may define links. False if that is more than `most`.
 priv fn Defs.find(mut d: Defs, blocks: Vec<Block>, text: str, most: u64) -> bool {
     let (named, bytes) = names(blocks, d.blocks, text, most)
     d.named = move named
