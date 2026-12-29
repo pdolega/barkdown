@@ -15,6 +15,25 @@ pub struct Scrollbar {
     pub held: Option<Held> = .None
 }
 
+/// Takes over how tall the thumb should be. A held one stays as it is: it could
+/// shrink away from under the pointer.
+pub fn Scrollbar.resize(mut s: Scrollbar, thumb: f32) {
+    if s.held is .None || s.thumb <= 0.0 || thumb <= 0.0 { s.thumb = thumb }
+}
+
+/// The page went to `offset` with the thumb held where it is.
+pub fn Scrollbar.note_offset(mut s: Scrollbar, offset: f32) {
+    if s.held is .Some(held) && held.grip is .Some(_) { s.held = .Some(Held { offset: .Some(offset), ..held }) }
+}
+
+/// When something else than the held thumb scrolled the page, such as the wheel,
+/// the thumb goes along and is held from there.
+pub fn Scrollbar.take_hold_again(mut s: Scrollbar, r: Range) {
+    if s.held is .Some(held) && held.offset is .Some(was) && was != r.offset {
+        s.held = .Some(Held { grip: .Some((held.followed ?? held.y) - r.thumb_top(s.thumb)), offset: .Some(r.offset), ..held })
+    }
+}
+
 /// A press on the scrollbar that goes on, in points from its upper end.
 @derive(Copy)
 pub struct Held {
@@ -26,6 +45,8 @@ pub struct Held {
     pub grip: Option<f32> = .None
     /// Where the pointer was when the page was last put there.
     pub followed: Option<f32> = .None
+    /// The offset of the page then.
+    pub offset: Option<f32> = .None
     /// The button is up: the page still has to go there.
     pub released: bool = false
 }
@@ -55,7 +76,7 @@ pub fn Page.range(p: Page, at: Visible) -> Range {
 pub fn Range.thumb(r: Range) -> f32 {
     let track = r.height - 2.0 * THUMB_INSET
     if !r.overflows || track <= 0.0 { return 0.0 }
-    std.num.min(std.num.max(track * r.height / (r.most + r.height), THUMB_LEAST), track / 2.0)
+    std.num.max(track * r.height / (r.most + r.height), std.num.min(THUMB_LEAST, track / 2.0))
 }
 
 /// How far a thumb `thumb` tall can go.
@@ -69,6 +90,18 @@ pub fn Range.thumb_top(r: Range, thumb: f32) -> f32 {
 
 /// The nearest place to `top` that the thumb can be at.
 pub fn Range.within(r: Range, top: f32, thumb: f32) -> f32 { std.num.clamp(top, THUMB_INSET, THUMB_INSET + r.travel(thumb)) }
+
+/// Where the page is scrolled to once the thumb went from `from` to `to`: on from
+/// where it is now, by the share of what is left that way. The guesses about the
+/// page get better all the time, and with `offset_at` a small move down could take
+/// it up by as much as they were wrong.
+pub fn Range.offset_after(r: Range, from: f32, to: f32, thumb: f32) -> f32 {
+    let last = THUMB_INSET + r.travel(thumb)
+    let offset = std.num.clamp(r.offset, 0.0, r.most)
+    if to <= THUMB_INSET { return 0.0 }
+    if to >= last { return r.most }
+    if to > from { offset + (r.most - offset) * (to - from) / (last - from) } else if to < from { offset * (to - THUMB_INSET) / (from - THUMB_INSET) } else { offset }
+}
 
 /// Where the page is scrolled to with the thumb at `top`.
 pub fn Range.offset_at(r: Range, top: f32, thumb: f32) -> f32 {

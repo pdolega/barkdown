@@ -133,11 +133,10 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
         defer r.restore_slot(slot, move lease)
         let _ = lease.sh.set_cursor(pointer_over(lease.session.scene, app))
         if is_waiting && t.laid_out { after_input(mut lease.session.scene, mut app) }
-        run_out = follow_thumb(mut lease.session.scene, mut app)
         note_shown(lease.session.scene, mut app)
-        if has_run_out(lease.session.scene, app) { run_out = true }
+        run_out = has_run_out(lease.session.scene, app)
         // After a wheel step, before that is painted.
-        if place_thumb(mut lease.session.scene, app) { run_out = true }
+        if place_thumb(mut lease.session.scene, mut app) { run_out = true }
     }
     if is_waiting || run_out { redraw(mut r) }
     let now = ui.WindowHost.now_ns()

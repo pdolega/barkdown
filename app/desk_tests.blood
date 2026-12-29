@@ -25,7 +25,7 @@ fn redraw(mut d: Desk) {
     for _ in 0..8 {
         let before = scrolled(d)
         draw_once(mut d)
-        if scrolled(d) == before && !barkdown.app.has_run_out(d.w, d.app) && !barkdown.app.place_thumb(mut d.w, d.app) { return paint(mut d) }
+        if scrolled(d) == before && !barkdown.app.has_run_out(d.w, d.app) && !barkdown.app.place_thumb(mut d.w, mut d.app) { return paint(mut d) }
     }
 }
 
@@ -48,7 +48,6 @@ fn send(mut d: Desk, move input: ui.Input) {
 }
 
 fn settle(mut d: Desk) {
-    let _ = barkdown.app.follow_thumb(mut d.w, mut d.app)
     redraw(mut d)
     for _ in 0..4 {
         if !d.app.is_scroll_pending() { return }

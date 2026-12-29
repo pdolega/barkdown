@@ -12,7 +12,8 @@ fn open_reading(text: str) -> Desk {
     open_in(move app, 800.0, 600.0)
 }
 
-fn thumb(d: Desk) -> ui.Rect { rect(d, barkdown.view.thumb_id()) }
+fn thumb_id() -> ui.Id { barkdown.view.thumb_area_id().child("thumb") }
+fn thumb(d: Desk) -> ui.Rect { rect(d, thumb_id()) }
 fn bar(d: Desk) -> ui.Rect { rect(d, barkdown.view.scrollbar_id()) }
 fn page_rect(d: Desk) -> ui.Rect { rect(d, barkdown.view.scroll_id()) }
 
@@ -37,7 +38,7 @@ test "only text that goes on below the window has a scrollbar" {
     for reading in [false, true] {
         for (text, has) in [("", false), ("short", false), (lines(8), false), (lines(80), true)] {
             let d = if reading { open_reading(text) } else { open(text) }
-            assert is_drawn(d, barkdown.view.thumb_id()) == has
+            assert is_drawn(d, thumb_id()) == has
         }
     }
 }
@@ -51,7 +52,7 @@ test "the empty space under the text alone gets no scrollbar, though it still sc
         let column = rect(e, barkdown.view.column_id())
         // Under the last block is its own space, then that of the column.
         let goes_on = column.y + column.h - 54.0 - barkdown.layout.SPACE > page_rect(e).y + page_rect(e).h + 0.5
-        assert is_drawn(e, barkdown.view.thumb_id()) == goes_on
+        assert is_drawn(e, thumb_id()) == goes_on
         shown.push(goes_on)
     }
     assert shown.contains(true) && shown.contains(false)
@@ -147,7 +148,7 @@ test "the thumb follows a wheel step without a draw, also with the pointer over 
         d.w.input_with(mut d.app, ui.Input.Wheel { x, y: 300.0, dy: 3000.0 }, barkdown.view.draw, barkdown.app.on_cmd)
         assert scrolled(d) == before.0 + 3000.0
         // As the window loop does, and then it only paints.
-        let _ = barkdown.app.place_thumb(mut d.w, d.app)
+        let _ = barkdown.app.place_thumb(mut d.w, mut d.app)
         let drew = false
         let _ = d.w.step_with(d.app, mut d.sh, ui.OutlineText {}, |app, mut v| {
             drew = true
@@ -185,7 +186,7 @@ test "the scrollbar takes no text along: no caret, no selection, the same width"
     press_bar(mut r, page_rect(r).y + 400.0)
     drag_bar(mut r, page_rect(r).y + 100.0)
     let_go(mut r, page_rect(r).y + 100.0)
-    assert r.app.file().doc.selection() is .None || !r.app.file().dragging
+    assert r.app.file().doc.selection() is .None && !r.app.file().dragging
     // In the narrowest window it is beside the text.
     let narrow = open_in(showing(lines(80)), 320.0, 400.0)
     let text = rect(narrow, barkdown.view.block_id(1))
@@ -222,11 +223,73 @@ test "another file under a held thumb ends the drag and keeps its own place" {
     assert (scrolled(d) - there).abs() < 1.0
 }
 
+test "a drag never goes back, though the page above and below turns out taller or shorter" {
+    for reading in [false, true] {
+        // Wide letters: these blocks are taller than was guessed.
+        let d = open_reading("${odd(240)}\n\n".repeat(38))
+        d.app.files[0].reading = reading
+        settle(mut d)
+        let y = thumb(d).y + 6.0
+        press_bar(mut d, y)
+        for (far, step) in [(225.0f32, 1.0f32), (100.0, -1.0), (300.0, 1.0), (301.0, -1.0)] {
+            drag_bar(mut d, y + far)
+            let ix = d.app.file().page.drawn_one { ix => rect(d, barkdown.view.block_id(ix)).y > page_rect(d).y } ?? 0
+            let before = y_of(d, ix)
+            drag_bar(mut d, y + far + step)
+            let moved = (before - y_of(d, ix)) * step
+            assert moved > 0.0 && moved < 60.0
+        }
+        // The ends stay exact.
+        drag_bar(mut d, 3000.0)
+        assert (scrolled(d) - most(d)).abs() < 1.0
+        drag_bar(mut d, -100.0)
+        assert scrolled(d) == 0.0
+        let_go(mut d, -100.0)
+    }
+}
+test "a held thumb keeps its height until it is let go" {
+    let d = open_in(in_folder("${lines(32)}![pic](p.png)\n\n${lines(32)}"), 800.0, 600.0)
+    d.app.files[0].pictures.push(picture(2500))
+    settle(mut d)
+    let tall = thumb(d)
+    press_bar(mut d, tall.y + tall.h - 2.0)
+    for y in [310.0f32, 311.0, 330.0] {
+        drag_bar(mut d, y)
+        assert thumb(d).h == tall.h && (thumb(d).y + tall.h - 2.0 - y).abs() < 0.1
+    }
+    let_go(mut d, 330.0)
+    assert thumb(d).h < tall.h - 5.0 && is_in_step(d)
+}
+test "letting go somewhere else than the last move goes there" {
+    let d = open(lines(100))
+    press_bar(mut d, thumb(d).y + 8.0)
+    drag_bar(mut d, 300.0)
+    let_go(mut d, 3000.0)
+    assert (scrolled(d) - most(d)).abs() < 1.0 && d.app.scrollbar.held is .None && is_in_step(d)
+}
+test "the wheel takes the held thumb along, and the drag goes on from there" {
+    let d = open(lines(200))
+    press_bar(mut d, thumb(d).y + 8.0)
+    drag_bar(mut d, 200.0)
+    let (top, offset) = (thumb(d).y, scrolled(d))
+    wheel(mut d, 900.0)
+    assert scrolled(d) > offset + 800.0 && thumb(d).y > top + 10.0 && is_in_step(d)
+    let (top, offset) = (thumb(d).y, scrolled(d))
+    drag_bar(mut d, 205.0)
+    assert (thumb(d).y - top - 5.0).abs() < 0.5 && scrolled(d) > offset && scrolled(d) < offset + 600.0
+    let_go(mut d, 205.0)
+    assert is_in_step(d)
+}
+test "a thumb of more than half the track shows the real share" {
+    let d = open_in(showing(lines(21)), 800.0, 1270.0)
+    let track = page_rect(d).h - 6.0
+    assert thumb(d).h > 0.55 * track && (thumb(d).h - track * page_rect(d).h / (page_rect(d).h + most(d))).abs() < 1.5
+}
 // --- In the real window loop --------------------------------------------------
 
 /// Where the thumb is, and where it should be for how far the page is scrolled.
 fn thumb_seen(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> (ui.Rect, f32) needs { ui.WindowHost } {
-    let (thumb, offset) = seen_at(mut r, barkdown.view.thumb_id())
+    let (thumb, offset) = seen_at(mut r, thumb_id())
     let (page, _) = seen_at(mut r, barkdown.view.scroll_id())
     let (column, _) = seen_at(mut r, barkdown.view.column_id())
     let window_h = if r.window(ui.app.MAIN) is .Some(info) { info.h } else { 0.0 }
@@ -236,7 +299,7 @@ fn thumb_seen(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> (ui.Rect,
 
 /// Presses, drags or lets go of the scrollbar at `y`.
 fn point(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, kind: u32, y: f32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
-    let (thumb, _) = seen_at(mut r, barkdown.view.thumb_id())
+    let (thumb, _) = seen_at(mut r, thumb_id())
     post(mut r, mut app, kind, ((thumb.x + 3.0) * 16.0).to_i32(), (y * 16.0).to_i32())
     run_turns(mut r, mut app)
 }
@@ -274,7 +337,7 @@ test "in the window loop a window that fits the text has no scrollbar until it i
         for (h, has) in [(400i32, true), (1600, false), (300, true)] {
             post(mut r, mut app, ui.engine.EV_RESIZE, 800 * 16, h * 16)
             run_turns(mut r, mut app)
-            assert (seen_at(mut r, barkdown.view.thumb_id()).0.h > 0.0) == has
+            assert (seen_at(mut r, thumb_id()).0.h > 0.0) == has
         }
     }
 }
@@ -288,7 +351,7 @@ test "in the window loop the thumb is dragged to the end and back, and typing go
         post(mut r, mut app, ui.engine.EV_DOWN, 400 * 16, 95 * 16)
         post(mut r, mut app, ui.engine.EV_UP, 400 * 16, 95 * 16)
         run_turns(mut r, mut app)
-        let start = seen_at(mut r, barkdown.view.thumb_id()).0.y
+        let start = seen_at(mut r, thumb_id()).0.y
         point(mut r, mut app, ui.engine.EV_DOWN, start + 6.0)
         point(mut r, mut app, ui.engine.EV_MOVE, start + 206.0)
         let (thumb, wanted) = thumb_seen(mut r)
@@ -303,5 +366,69 @@ test "in the window loop the thumb is dragged to the end and back, and typing go
         assert focused_in(mut r) == barkdown.view.focus_target(app)
         post(mut r, mut app, ui.engine.EV_KEY, 120, 0)
         assert app.file().doc.text.len() == long_text(150).len() + 1
+    }
+}
+test "in the window loop the first frame after a drag shows the page and the thumb at the new place" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(long_text(150))
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        let start = seen_at(mut r, thumb_id()).0
+        point(mut r, mut app, ui.engine.EV_DOWN, start.y + 6.0)
+        for y in [206.0f32, 106.0, 306.0] {
+            // Only the runner's own work: takes the input, then shows one frame.
+            post(mut r, mut app, ui.engine.EV_MOVE, ((start.x + 3.0) * 16.0).to_i32(), ((start.y + y) * 16.0).to_i32())
+            pump(mut r, mut app)
+            let (thumb, wanted) = thumb_seen(mut r)
+            assert (thumb.y - start.y - y + 6.0).abs() < 0.1 && (thumb.y - wanted).abs() < 1.0
+            run_turns(mut r, mut app)
+        }
+    }
+}
+test "in the window loop a held thumb without a caret comes to rest, and leaving the window lets go" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(lines(200))
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        let start = seen_at(mut r, thumb_id()).0
+        let x = ((start.x + 3.0) * 16.0).to_i32()
+        post(mut r, mut app, ui.engine.EV_DOWN, x, ((start.y + 8.0) * 16.0).to_i32())
+        let t = barkdown.app.Turn {}
+        for _ in 0..4 {
+            barkdown.app.show_window(mut r, app)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
+        }
+        assert app.scrollbar.held is .Some(_) && !app.is_scroll_pending()
+        point(mut r, mut app, ui.engine.EV_MOVE, 300.0)
+        let there = seen_at(mut r, barkdown.view.scroll_id()).1
+        assert there > 1000.0
+        post(mut r, mut app, ui.engine.EV_BLUR, 0, 0)
+        run_turns(mut r, mut app)
+        assert app.scrollbar.held is .None
+        point(mut r, mut app, ui.engine.EV_MOVE, 100.0)
+        assert seen_at(mut r, barkdown.view.scroll_id()).1 == there
+    }
+}
+test "in the window loop another button on the scrollbar scrolls nothing and leaves the keyboard where it was" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(lines(100))
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        post(mut r, mut app, ui.engine.EV_DOWN, 400 * 16, 95 * 16)
+        post(mut r, mut app, ui.engine.EV_UP, 400 * 16, 95 * 16)
+        run_turns(mut r, mut app)
+        let x = ((seen_at(mut r, thumb_id()).0.x + 3.0) * 16.0).to_i32()
+        for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] {
+            // The upper half of the mods is the button; 1 is the right one.
+            post(mut r, mut app, kind, x, 350 * 16, 65536)
+            run_turns(mut r, mut app)
+        }
+        assert seen_at(mut r, barkdown.view.scroll_id()).1 == 0.0 && app.scrollbar.held is .None
+        post(mut r, mut app, ui.engine.EV_KEY, 120, 0)
+        assert app.file().doc.text.len() == lines(100).len() + 1
     }
 }
