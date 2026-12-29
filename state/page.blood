@@ -155,8 +155,9 @@ priv fn Page.with_whole(mut p: Page, doc: barkdown.document.Document, editor: Op
         return editor
     }
     if p.whole is .Some((version, was)) && version == doc.version && was.from == e.from && was.last == e.last { return .Some(was) }
-    // One that got shorter stays whole: the source of its blocks was not measured.
-    let was_whole = p.whole is .Some((version, was)) && version == doc.version && was.is_whole && e.from >= was.from && e.last <= was.last
+    // One that gets shorter or longer stays whole: the source of its blocks was not
+    // measured.
+    let was_whole = p.whole is .Some((version, was)) && version == doc.version && was.is_whole && e.from <= was.last && e.last >= was.from
     let now = Edited { is_whole: was_whole || doc.has_shared_line(), ..e }
     p.whole = .Some((doc.version, now))
     .Some(now)

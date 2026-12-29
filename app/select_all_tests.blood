@@ -308,6 +308,17 @@ test "a selection that no longer takes in the shared line does not jump" {
     hit(mut d, .Left, SHIFT)
     assert was > 0.0 && scrolled(d) == was
 }
+test "a selection that gets shorter and longer again next to a shared line does not jump" {
+    let link = "[x](https://example.com/${"z".repeat(75)})\n\n"
+    let d = open("${link.repeat(7)}a\n\nword\r# B")
+    click_block(mut d, 0)
+    select_everything(mut d)
+    hit(mut d, .Up, SHIFT)
+    let was = scrolled(d)
+    hit(mut d, .Up, SHIFT)
+    hit(mut d, .Down, SHIFT)
+    assert was > 0.0 && scrolled(d) == was
+}
 test "reading mode shows a picture that shared its line in a selection" {
     let d = open_in(in_folder("![pic](p.png)\r# Next\n\n${lines(30)}"), 800.0, 600.0)
     d.app.files[0].pictures.push(picture(1200))
