@@ -671,6 +671,16 @@ test "with less motion the scrollbar goes without fading, and after the same tim
     let s = hiding(true)
     let _ = look(mut s, 0)
     assert look(mut s, 899) is .Shown && look(mut s, 900) is .Hidden
+    // Also when that is chosen in the middle of fading.
+    let fading = hiding()
+    let _ = look(mut fading, 0)
+    assert look(mut fading, 900) is .Fading { .. }
+    fading.wish.still = true
+    assert look(mut fading, 910) is .Hidden
+}
+test "the settings of macOS are told apart, and the loop wakes up in time" {
+    assert [barkdown.state.Wish.of_bits(b) for b in [0u32, 1, 2, 4]] == [barkdown.state.Wish { always: a, still: s, contrast: c } for (a, s, c) in [(false, false, false), (true, false, false), (false, true, false), (false, false, true)]]
+    assert barkdown.app.sleep_ms(.Some(250_000_000)) == 251 && barkdown.app.sleep_ms(.None) == 1001 && barkdown.app.sleep_ms(.Some(5 * SECOND)) == 1001
 }
 test "text that moves without a change on screen does not show the scrollbar" {
     let s = hiding()
@@ -679,7 +689,11 @@ test "text that moves without a change on screen does not show the scrollbar" {
     let _ = look(mut s, 2000, 100.0)
     s.shift(100.0, 140.0)
     assert look(mut s, 3000, 140.0) is .Hidden
-    // Not even when the page was scrolled as well.
+    // A scroll in between counts, however far down and however short.
+    s.seen = .Some((1, 524288.0625))
+    s.shift(524288.125, 524343.125)
+    assert s.seen == .Some((1, 524343.0625))
+    s.seen = .Some((1, 140.0))
     s.shift(150.0, 160.0)
     assert look(mut s, 3100, 160.0) is .Shown
 }
@@ -764,6 +778,7 @@ test "in the window loop the page stays exactly as it is while the scrollbar sho
             one_turn(mut r, mut app, mut t)
             let (now, back) = all_seen(mut r)
             assert app.scrollbar.showing is .Shown && back == 1.0 && now == page
+            assert seen_at(mut r, thumb_id()).0.w == 9.0 && seen_at(mut r, thumb_id().child("slim")).0.w == 6.0
             // The next draw ends the animation, which would slow down every wheel
             // step, and that does not show.
             r.invalidate(ui.app.MAIN)
@@ -873,5 +888,112 @@ test "in the window loop typing leaves the scrollbar hidden, another file shows 
         r.invalidate(ui.app.MAIN)
         run_turns(mut r, mut app)
         assert app.scrollbar.showing is .Shown && all_seen(mut r).1 == 1.0
+    }
+}
+/// Several events that come in one go, each with its kind, `a` and `b`.
+fn batch(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, events: [(u32, u32, i32, i32)]) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let _ = r.with_window(ui.app.MAIN) { mut sh => for (kind, mods, a, b) in events { let _ = sh.post_event(kind, mods, a, b) } }
+    run_turns(mut r, mut app)
+}
+/// The scrollbar out of sight, with the pointer over the text.
+fn hide_bar(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    app.scrollbar.wish = barkdown.state.Wish { always: false }
+    batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, 400 * 16, 200 * 16)])
+    for _ in 0..2 {
+        pass(mut app)
+        run_turns(mut r, mut app)
+    }
+}
+const AT_BAR: (i32, i32) = (813 * 16, 500 * 16)
+
+test "in the window loop a scrollbar that was gone while it faded does not take hold unseen" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for hidden in [false, true] {
+            let app = showing(lines(12))
+            let r = windowed(mut app)
+            defer r.close()
+            run_turns(mut r, mut app)
+            app.scrollbar.wish = barkdown.state.Wish { always: false }
+            batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, 400 * 16, 200 * 16)])
+            pass(mut app)
+            run_turns(mut r, mut app)
+            assert app.scrollbar.showing is .Fading { .. }
+            if hidden { hide_bar(mut r, mut app) }
+            batch(mut r, mut app, [(ui.engine.EV_RESIZE, 0, 820 * 16, 1000 * 16)])
+            assert app.scrollbar.thumb == 0.0 && app.scrollbar.showing is .Hidden
+            batch(mut r, mut app, [(ui.engine.EV_RESIZE, 0, 820 * 16, 640 * 16)])
+            assert app.scrollbar.thumb > 0.0 && all_seen(mut r).1 == 0.0
+            batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, AT_BAR.0, AT_BAR.1), (ui.engine.EV_DOWN, 0, AT_BAR.0, AT_BAR.1)])
+            assert app.scrollbar.held is .None && seen_at(mut r, thumb_id()).1 == 0.0 && all_seen(mut r).1 == 1.0
+        }
+    }
+}
+test "in the window loop a scrollbar that still fades can be pressed as usual" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(long_text(150))
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        app.scrollbar.wish = barkdown.state.Wish { always: false }
+        batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, 400 * 16, 200 * 16)])
+        pass(mut app)
+        run_turns(mut r, mut app)
+        assert app.scrollbar.showing is .Fading { .. }
+        batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, AT_BAR.0, AT_BAR.1), (ui.engine.EV_DOWN, 0, AT_BAR.0, AT_BAR.1)])
+        assert app.scrollbar.held is .Some(_) && seen_at(mut r, thumb_id()).1 > 1000.0 && all_seen(mut r).1 == 1.0
+    }
+}
+test "in the window loop a press on the scrollbar leaves the keyboard and the caret where they are" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for hidden in [false, true] {
+            let press = [(ui.engine.EV_MOVE, 0u32, AT_BAR.0, 40i32 * 16), (ui.engine.EV_DOWN, 0, AT_BAR.0, 40 * 16), (ui.engine.EV_UP, 0, AT_BAR.0, 40 * 16)]
+            // In the text: the letter comes right behind the press.
+            let app = showing(lines(40))
+            let r = windowed(mut app)
+            defer r.close()
+            run_turns(mut r, mut app)
+            batch(mut r, mut app, [(ui.engine.EV_DOWN, 0, 400 * 16, 95 * 16), (ui.engine.EV_UP, 0, 400 * 16, 95 * 16)])
+            if hidden { hide_bar(mut r, mut app) }
+            batch(mut r, mut app, [press[0], press[1], press[2], (ui.engine.EV_TEXT, 0, 0, 120)])
+            assert app.files[0].doc.text.starts_with("line 0x\n")
+            // In the find field, with the caret in the middle.
+            batch(mut r, mut app, [(ui.engine.EV_KEY, 1, 102, 0)])
+            for c in [108i32, 105, 110, 101] { batch(mut r, mut app, [(ui.engine.EV_TEXT, 0, 0, c)]) }
+            for _ in 0..2 { batch(mut r, mut app, [(ui.engine.EV_KEY, 0, 63234, 0)]) }
+            if hidden { hide_bar(mut r, mut app) }
+            batch(mut r, mut app, [press[0], press[1]])
+            batch(mut r, mut app, [press[2]])
+            batch(mut r, mut app, [(ui.engine.EV_TEXT, 0, 0, 120)])
+            assert app.files[0].find is .Some(find) && find.query == "lixne"
+        }
+    }
+}
+test "in the window loop the scrollbar stays under a pointer that does not move" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for reading in [false, true] {
+            let app = showing(lines(40))
+            app.files[0].reading = reading
+            let r = windowed(mut app)
+            defer r.close()
+            run_turns(mut r, mut app)
+            hide_bar(mut r, mut app)
+            batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, 813 * 16, 300 * 16)])
+            batch(mut r, mut app, [(ui.engine.EV_KEY, 0, 63277, 0)])
+            assert seen_at(mut r, thumb_id()).1 > 300.0
+            for _ in 0..2 {
+                pass(mut app)
+                run_turns(mut r, mut app)
+            }
+            assert app.scrollbar.showing is .Shown
+            // The window grows, so the bar is elsewhere, and comes back.
+            batch(mut r, mut app, [(ui.engine.EV_RESIZE, 0, 900 * 16, 640 * 16)])
+            for _ in 0..2 {
+                pass(mut app)
+                run_turns(mut r, mut app)
+            }
+            assert app.scrollbar.showing is .Hidden
+            batch(mut r, mut app, [(ui.engine.EV_RESIZE, 0, 820 * 16, 640 * 16)])
+            assert app.scrollbar.showing is .Shown
+        }
     }
 }

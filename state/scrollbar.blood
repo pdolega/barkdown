@@ -34,6 +34,9 @@ pub struct Wish {
     pub contrast: bool = false
 }
 
+/// From what `Mac.scrollbar_wish` gives.
+pub fn Wish.of_bits(bits: u32) -> Wish { Wish { always: bits & 1 != 0, still: bits & 2 != 0, contrast: bits & 4 != 0 } }
+
 @derive(Copy, Eq, Show)
 pub enum Showing {
     Shown
@@ -58,7 +61,7 @@ pub fn Scrollbar.look_again(mut s: Scrollbar, now: u64, seen: (u64, f32), over: 
     s.showing = if now < s.active_at + IDLE_NS { .Shown } else {
         match was {
             .Shown => if s.wish.still { .Hidden } else { .Fading { since: now } }
-            .Fading { since } => if now < since + FADE_NS { was } else { .Hidden }
+            .Fading { since } => if !s.wish.still && now < since + FADE_NS { was } else { .Hidden }
             .Hidden => .Hidden
         }
     }
@@ -68,7 +71,7 @@ pub fn Scrollbar.look_again(mut s: Scrollbar, now: u64, seen: (u64, f32), over: 
 /// The page went from offset `from` to `to` without anything on screen moving,
 /// which is no reason to show the scrollbar.
 pub fn Scrollbar.shift(mut s: Scrollbar, from: f32, to: f32) {
-    if s.seen is .Some((file, offset)) { s.seen = .Some((file, if offset == from { to } else { offset + to - from })) }
+    if s.seen is .Some((file, offset)) { s.seen = .Some((file, if offset == from { to } else { offset + (to - from) })) }
 }
 
 /// How long until `look_again` has something to do though nothing happens.

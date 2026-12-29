@@ -270,5 +270,9 @@ priv fn set_scroll(mut w: ui.Scene<barkdown.view.Msg>, id: ui.Id, y: f32) {
 /// scroll-to in this version.
 priv fn scroll_by(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect, dy: f32) {
     if dy == 0.0 { return }
+    let (x, y) = (w.eph.pointer_x, w.eph.pointer_y)
     w.input_with(mut app, ui.Input.Wheel { x: view.x + view.w / 2.0, y: view.y + view.h / 2.0, dy }, barkdown.view.draw, on_cmd)
+    // The pointer itself never went there.
+    w.eph.pointer_x = x
+    w.eph.pointer_y = y
 }
