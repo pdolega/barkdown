@@ -409,10 +409,11 @@ test "a definition is found after any marks in its line" {
 }
 test "definitions that are long are not read for one place after the other" {
     // Whether that means all of the text is known by what is kept.
-    for (count, n, is_whole) in [(350u64, 3u64, false), (350, 12, false), (900, 2, true), (900, 3, true)] {
-        let uses = std.text.join(["[doc${i}]" for i in 0..count], " ")
-        let filler = "x\n\n```\ncode\n```\n\n${lines(3)}"
-        let defs = std.text.join(["[doc${i}]: <https://example.org/guide/${i}>\n" for i in 0..count], "")
+    // Only the names used near a place count, unless much of the text is near one.
+    for (count, used, n, gap, is_whole) in [(350u64, 350u64, 3u64, 1u64, false), (350, 350, 3, 2000, true), (350, 350, 12, 1, false), (900, 900, 2, 1, true), (900, 900, 3, 1, true), (900, 5, 3, 1, false)] {
+        let uses = std.text.join(["[doc${i * (count / used)}]" for i in 0..used], " ")
+        let filler = "x\n\n```\ncode\n```\n\n${"Some text.\n\n".repeat(gap)}"
+        let defs = std.text.join(["[doc${i}]: https://example.org/guide/page${i}\n" for i in 0..count], "")
         let text = "${filler}${"mark ${uses}\n\n${filler}".repeat(n)}${defs}\n${filler}"
         let places: Vec<barkdown.blocks.Place> = []
         let at = text.find_from("mark", 0) ?? text.len()

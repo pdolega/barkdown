@@ -47,12 +47,13 @@ priv enum Reread {
 /// from top to bottom. The outcome is that of `parse_blocks`.
 pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Kept {
     let head = front_matter_end(new)
-    let defs = Defs { blocks: [i for i in 0..blocks.len() if blocks[i].defines], asked: places.len() - 1 }
+    let defs = Defs { blocks: [i for i in 0..blocks.len() if blocks[i].defines] }
     // Else what is read twice, or in vain before all of it is, is little.
-    if places.len() > 1 && changes_much(blocks, new, places) && defs.size(blocks, old) > little(new) {
+    if places.len() > 1 && !defs.find(blocks, old, names_near(blocks, old, new, places), little(new)) {
         blocks = parse_blocks(new)
         return Kept { head: 0, tail: 0 }
     }
+    let bottom = places[places.len() - 1].old_to
     let pieces: Vec<Piece> = []
     let place = places[0]
     let next: u64 = 1
@@ -64,7 +65,7 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
         }
         // What is next to a block matters for it, so one that stays is between places.
         let least = if pieces.is_empty() { 0 } else { pieces[pieces.len() - 1].below + 1 }
-        match reread(blocks, mut defs, old, new, head, place, least, if next < places.len() { places[next].from } else { old.len() + 1 }) {
+        match reread(blocks, mut defs, old, new, head, place, least, if next < places.len() { places[next].from } else { old.len() + 1 }, bottom) {
             .Done { piece } => {
                 pieces.push(piece)
                 if next == places.len() { break }
@@ -96,24 +97,41 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
     Kept { head: 0, tail: 0 }
 }
 
-/// Whether the blocks at and next to `places` are more than a little of the text.
-priv fn changes_much(blocks: Vec<Block>, new: str, places: Vec<Place>) -> bool {
-    if blocks.is_empty() { return false }
-    let (sum, next) = (0u64, 0u64)
-    for p in places {
-        let i = std.num.max(next, std.num.max(block_at(blocks, p.from), 1) - 1)
-        let to = std.num.min(block_at(blocks, p.old_to) + 2, blocks.len())
-        if i >= to { continue }
-        sum += blocks[to - 1].end - blocks[i].start
-        if sum > little(new) { return true }
-        next = to
+/// The names that links have in what is read for `places`, or `.None` if that is more
+/// than a little.
+priv fn names_near(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Option<Labels> {
+    let out = Labels {}
+    let (sum, i) = (0u64, 0u64)
+    while i < places.len() {
+        // Up to the last place that shares some of it.
+        let top = places[i]
+        let first = first_changed(blocks, old, top.from)
+        let start = if first == 0 { 0 } else { row_start(old, blocks[first].start) }
+        // What the place above has was read for it.
+        if i > 0 { start = std.num.max(start, places[i - 1].old_to) }
+        let end = read_end(blocks, old, top.old_to)
+        while i + 1 < places.len() && places[i + 1].from <= end {
+            i += 1
+            end = read_end(blocks, old, places[i].old_to)
+        }
+        let part = new[start + top.new_from - top.from..end - places[i].old_to + places[i].new_to]
+        sum += part.len()
+        if sum > little(new) { return .None }
+        out.add(part, "]")
+        i += 1
     }
-    false
+    .Some(out)
+}
+
+/// Where what is read for an edit up to `to` ends.
+priv fn read_end(blocks: Vec<Block>, text: str, to: u64) -> u64 {
+    let last = next_below(blocks, text, to)
+    if last < blocks.len() { row_end(text, blocks[last].end) } else { text.len() }
 }
 
 /// Parses `new` around `place`. That may begin at block `least`, and not go on to
-/// `below` in the old text, where the next place is.
-priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64, place: Place, least: u64, below: u64) -> Reread {
+/// `below` in the old text, where the next place is. The last one ends at `bottom`.
+priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64, place: Place, least: u64, below: u64, bottom: u64) -> Reread {
     let Place { from, old_to, new_to, new_from } = place
     // Front matter only shows at its end, so an edit may turn all above it into some.
     let first = if new_from <= head { 0 } else { first_changed(blocks, old, from) }
@@ -132,9 +150,13 @@ priv fn reread(blocks: Vec<Block>, mut defs: Defs, old: str, new: str, head: u64
         let part = new[new_start..end - old_to + new_to].clone()
         // Links are all that definitions elsewhere matter for.
         let lead = definitions(blocks, mut defs, old, part, start, end)
-        // Rather once for all the places left than that often.
         defs.read += lead.len()
-        if below <= old.len() && defs.read > little(new) { return if defs.size(blocks, old) > little(new) { Reread.Whole } else { Reread.Below { to: old.len() } } }
+        defs.parsed += part.len()
+        if below <= old.len() && (defs.read > little(new) || defs.parsed > 2 * little(new) && defs.only is .Some(_)) {
+            // Rather once for all the places left than that often, and rather all of the
+            // text than much of it with definitions not looked for yet.
+            return if defs.only is .Some(_) && bottom - start > little(new) { Reread.Whole } else { Reread.Below { to: old.len() } }
+        }
         if lead.len() > little(new) && part.len() + lead.len() > new.len() { return .Whole }
         let fresh = parse_from(part, if first == 0 { head } else { 0 }, lead)
         for b in mut fresh {
@@ -293,15 +315,16 @@ priv const APART: str = "<!-- -->\n\n"
 priv struct Defs {
     /// The blocks with definitions.
     blocks: Vec<u64>
-    /// Where they are by the hash of a name, in that order. Only if asked for more than
-    /// once.
+    /// Where they are by the hash of a name, in that order, once that is known.
     named: Vec<(u64, u64, u64)> = []
-    asked: u64 = 0
-    /// How much of them was read so far.
-    read: u64 = 0
-    /// How long all that is in `named` is.
-    bytes: u64 = 0
     is_known: bool = false
+    /// The names that `named` has, all if none.
+    only: Option<Labels> = .None
+    /// For how many parts they were asked for.
+    asked: u64 = 0
+    /// How much of them and of the text was read so far.
+    read: u64 = 0
+    parsed: u64 = 0
 }
 
 /// The source that may define a link in `part`, to be read before it. `part` was at
@@ -312,12 +335,12 @@ priv fn definitions(blocks: Vec<Block>, mut defs: Defs, text: str, part: str, st
     let wanted = labels(part, "]")
     defs.asked += 1
     let found: Vec<(u64, u64)> = []
-    if defs.asked == 1 {
+    if defs.asked == 1 && !defs.is_known {
         for i in defs.blocks { if wanted.any_in(text[blocks[i].start..blocks[i].end], "]:") { found.push((definition_start(blocks, text, i), blocks[i].end)) } }
         // One further down may not come before one in `part`.
         if !(found.any { f => f.1 > end }) { found.retain { f => f.0 < start } }
     } else {
-        let _ = defs.size(blocks, text)
+        if !defs.is_known || !defs.has_all(wanted) { let _ = defs.find(blocks, text, .None, std.u64.MAX) }
         // Names with a definition both in `part` and further down.
         let both: Vec<u64> = []
         for h in wanted.hashes.items_view() {
@@ -353,23 +376,37 @@ priv fn definitions(blocks: Vec<Block>, mut defs: Defs, text: str, part: str, st
 }
 
 /// Each name that may be defined, as its hash and the source to read for it: a line
-/// where each is one of its own, else the block. Of copies only the first counts.
-/// And how long they are together.
-priv fn names(blocks: Vec<Block>, defs: Vec<u64>, text: str) -> (Vec<(u64, u64, u64)>, u64) {
+/// where each is one of its own, else the block. Of copies only the first counts. And
+/// how long they are together. Ends early once that is more than `most`.
+priv fn names(blocks: Vec<Block>, defs: Vec<u64>, text: str, only: Option<Labels>, most: u64) -> (Vec<(u64, u64, u64)>, u64) {
     let bytes: u64 = 0
     let out: Vec<(u64, u64, u64)> = []
+    if only is .Some(l) && l.hashes.is_empty() { return (out, bytes) }
     let seen = Set.new<str>()
     for i in defs {
         let (start, end) = (definition_start(blocks, text, i), blocks[i].end)
-        if !seen.insert(text[start..end].clone()) { continue }
         let by_line = is_plain_list(text[start..end])
+        // Whether the block was found to be no copy.
+        let is_new = by_line
         let found = next_name(text[..end], "]:", start)
-        if !by_line && found < end { bytes += end - start }
         while found < end {
             let line = if by_line { (std.num.max(barkdown.source.line_start(text, found), start), std.num.min(barkdown.source.line_end(text, found), end)) } else { (start, end) }
-            if !by_line || seen.insert("${text[line.0..line.1]}\n") {
-                out.push((label_hash(text, found), line.0, line.1))
-                if by_line { bytes += line.1 - line.0 }
+            let h = label_hash(text, found)
+            if if only is .Some(l) { l.hashes.contains(h) } else { true } {
+                if by_line {
+                    if seen.insert("${text[line.0..line.1]}\n") {
+                        out.push((h, line.0, line.1))
+                        bytes += line.1 - line.0
+                    }
+                } else {
+                    if !is_new {
+                        if !seen.insert(text[start..end].clone()) { break }
+                        is_new = true
+                        bytes += end - start
+                    }
+                    out.push((h, start, end))
+                }
+                if bytes > most { return (out, bytes) }
             }
             found = next_name(text[..end], "]:", if by_line { line.1 } else { found + 1 })
         }
@@ -378,15 +415,19 @@ priv fn names(blocks: Vec<Block>, defs: Vec<u64>, text: str) -> (Vec<(u64, u64, 
     (out, bytes)
 }
 
-/// How long all that may define links is, copies left out. Finds the names, too.
-priv fn Defs.size(mut d: Defs, blocks: Vec<Block>, text: str) -> u64 {
-    if !d.is_known {
-        let (named, bytes) = names(blocks, d.blocks, text)
-        d.named = move named
-        d.bytes = bytes
-        d.is_known = true
-    }
-    d.bytes
+/// Finds what may define `only` those names, or all if none. False if that is more than
+/// `most`, copies left out.
+priv fn Defs.find(mut d: Defs, blocks: Vec<Block>, text: str, move only: Option<Labels>, most: u64) -> bool {
+    let (named, bytes) = names(blocks, d.blocks, text, only, most)
+    d.named = move named
+    d.only = move only
+    d.is_known = bytes <= most
+    d.is_known
+}
+
+/// Whether `named` has all of `wanted` that there is.
+priv fn Defs.has_all(d: Defs, wanted: Labels) -> bool {
+    if d.only is .Some(only) { !(wanted.hashes.items_view().any { h => !only.hashes.contains(h) }) } else { true }
 }
 
 /// All in `named` with the hash `h`.
@@ -458,12 +499,16 @@ priv fn is_mark(c: u8) -> bool {
 /// The names in `text` that `end` comes after.
 priv fn labels(text: str, end: str) -> Labels {
     let out = Labels {}
+    out.add(text, end)
+    out
+}
+
+priv fn Labels.add(mut l: Labels, text: str, end: str) {
     let found = next_name(text, end, 0)
     while found < text.len() {
-        let _ = out.hashes.insert(label_hash(text, found))
+        let _ = l.hashes.insert(label_hash(text, found))
         found = next_name(text, end, found + 1)
     }
-    out
 }
 
 /// Whether one of them is in `text`, too, before an `end`.
