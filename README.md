@@ -6,9 +6,7 @@
 
 Based on & inspired by [mostr/barkdown](https://github.com/mostr/barkdown)
 
-<img src="assets/painting.jpg" alt="Ink painting of a shrike on a bare, forked branch" width="400">
-
-<sub>Detail of <i>Shrike in a Barren Tree</i> by Miyamoto Musashi, before 1645</sub>
+<img src="assets/demo.gif" alt="Shrike demo: Musashi's shrike intro, then editing a Markdown note with live rendering and ⌘⇧O heading jump" width="720">
 
 </div>
 
@@ -143,12 +141,6 @@ A shortcut is `cmd`, `ctrl`, `opt` and `shift` with a character, `f1` to `f12`, 
 Nothing in the file can keep Shrike from starting: a wrong line is named at the bottom of the window and its setting keeps the default. The same goes for reloading. A file that cannot be read at all changes nothing then.
 
 </details>
-
-## Not there yet
-
-Code has no colours, and Mermaid diagrams show as code.
-
-**Planned:** colours in code and Mermaid diagrams.
 
 ## Contributing
 
