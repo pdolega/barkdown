@@ -5,6 +5,8 @@ priv const ABOUT_W: f32 = 320.0
 /// Half of the painting's pixels, which is sharp on a Retina screen.
 priv const PAINTING_W: f32 = 288.0
 priv const PAINTING_H: f32 = 200.0
+/// In a narrower panel it would be too small to see, and the lines under it wrap.
+priv const LEAST_PAINTING_W: f32 = 64.0
 priv const NAME_PT: f32 = 26.0
 /// Where there is little room.
 priv const SMALL_NAME_PT: f32 = 18.0
@@ -22,7 +24,7 @@ priv fn draw_about(app: shrike.state.App, page_w: f32, mut v: ui.View<Msg>) {
     let page_h = v.vp().h - app.bars
     let painting_w = std.num.max(std.num.min(PAINTING_W, width - 32.0), 0.0)
     let painting = ui.Size { w: painting_w, h: painting_w * PAINTING_H / PAINTING_W }
-    let is_low = page_h < ABOUT_H + painting.h + BOX_TOP
+    let is_low = painting.w < LEAST_PAINTING_W || page_h < ABOUT_H + painting.h + BOX_TOP
     let name_pt = if is_low || width < 200.0 { SMALL_NAME_PT } else { NAME_PT }
     v.stack("about", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }), pad: top_left((page_w - width) / 2.0, if is_low { 4.0 } else { BOX_TOP }) }) { mut v =>
         // A press beside the panel closes it.
