@@ -21,8 +21,7 @@ test "a click under the text starts a new line there" {
     for is_editing in [false, true] {
         let d = open("one")
         if is_editing { click_block(mut d, 0) }
-        send(mut d, ui.Input.Down { x: 400.0, y: 400.0 })
-        send(mut d, ui.Input.Up { x: 400.0, y: 400.0 })
+        click_xy(mut d, 400.0, 400.0)
         say(mut d, "two")
         assert d.app.files[0].doc.text == "one\n\ntwo"
     }

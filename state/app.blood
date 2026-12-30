@@ -11,8 +11,6 @@ pub struct App {
     /// Every setting as it is now.
     pub config: shrike.config.Config = shrike.config.Config {}
     pub settings_file: shrike.config.SettingsFile = shrike.config.SettingsFile {}
-    /// The config file is ready to be opened in a text editor, which the loop does.
-    pub edit_settings: bool = false
     /// Which of the bundled fonts are registered; others stand in for them.
     pub has_plex: bool = false
     pub has_literata: bool = false
@@ -80,9 +78,6 @@ pub enum Work {
     FollowLink(str)
     Close
     Quit
-    /// The config file: open it for the user, take over what it says now.
-    EditSettings
-    ReloadSettings
     /// The answers to the question about unsaved text.
     SaveFirst
     DropText

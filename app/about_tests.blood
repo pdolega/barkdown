@@ -3,7 +3,7 @@ namespace shrike.tests
 
 /// What the loop does when About Shrike is chosen in the menu bar.
 fn choose_about(mut d: Desk) {
-    let _ = shrike.app.open_about(mut d.app)
+    shrike.app.open_about(mut d.app)
     settle(mut d)
 }
 
@@ -55,8 +55,7 @@ test "the panel closes in every way and gives the keyboard back" {
         if way == "close" { click(mut d, shrike.view.about_id().child("close")) }
         if way == "outside" {
             let page = rect(d, shrike.view.scroll_id())
-            send(mut d, ui.Input.Down { x: page.x + 5.0, y: page.y + page.h - 5.0 })
-            send(mut d, ui.Input.Up { x: page.x + 5.0, y: page.y + page.h - 5.0 })
+            click_xy(mut d, page.x + 5.0, page.y + page.h - 5.0)
         }
         assert about(d) == "closed" && shown_text(d) == "one" && !d.app.is_reading()
         say(mut d, "!")
@@ -116,22 +115,20 @@ test "the panel stays open while the look changes, and inside a narrow page" {
 }
 test "the picture is read when the panel first opens, and a missing one is not tried again" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing("one")
-        let r = windowed(mut app)
-        defer r.close()
-        run_turns(mut r, mut app)
-        assert app.painting is .None
-        app.show_about(true)
-        run_turns(mut r, mut app)
-        assert app.painting == .Some(ui.ImageId.none())
+        let h = held("one")
+        defer h.r.close()
+        assert h.app.painting is .None
+        h.app.show_about(true)
+        run_turns(mut h)
+        assert h.app.painting == .Some(ui.ImageId.none())
         png("assets/about.jpg", 576, 400)?
-        run_turns(mut r, mut app)
-        assert app.painting == .Some(ui.ImageId.none())
-        app.painting = .None
-        run_turns(mut r, mut app)
-        let .Some(id) = app.painting else { assert false; return }
+        run_turns(mut h)
+        assert h.app.painting == .Some(ui.ImageId.none())
+        h.app.painting = .None
+        run_turns(mut h)
+        let .Some(id) = h.app.painting else { assert false; return }
         assert !id.is_none()
-        assert focused_in(mut r) == shrike.view.about_id()
+        assert focused_in(mut h) == shrike.view.about_id()
     }
 }
 test "the picture is drawn, but not where the page is too low for it" {
@@ -213,25 +210,24 @@ test "the name is set in the wordmark's own face, and in bold mono without it" {
     }
 }
 /// How wide the name in the panel is once the window has `file` as the wordmark.
-fn name_width(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, file: str) -> f32 needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn name_width(mut h: Held, file: str) -> f32 needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let found = false
-    let _ = r.with_window(ui.app.MAIN) { mut sh => found = sh.font(shrike.view.WORDMARK, file, 0) }
+    let _ = h.r.with_window(ui.app.MAIN) { mut sh => found = sh.font(shrike.view.WORDMARK, file, 0) }
     assert found
-    run_turns(mut r, mut app)
-    seen_at(mut r, shrike.view.about_id().child("name")).0.w
+    run_turns(mut h)
+    seen_at(mut h, shrike.view.about_id().child("name")).0.w
 }
 test "the window sets the name in New York, not in the Georgia that stands in for it" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing("one")
-        let r = windowed(mut app)
-        defer r.close()
-        let _ = shrike.app.load_fonts(mut r, mut app)
-        app.show_about(true)
-        run_turns(mut r, mut app)
-        let width = seen_at(mut r, shrike.view.about_id().child("name")).0.w
-        assert app.has_wordmark && width > 0.0
-        assert width != name_width(mut r, mut app, "Georgia")
-        assert width == name_width(mut r, mut app, shrike.view.NEW_YORK)
+        let h = windowed(showing("one"))
+        defer h.r.close()
+        let _ = shrike.app.load_fonts(mut h.r, mut h.app)
+        h.app.show_about(true)
+        run_turns(mut h)
+        let width = seen_at(mut h, shrike.view.about_id().child("name")).0.w
+        assert h.app.has_wordmark && width > 0.0
+        assert width != name_width(mut h, "Georgia")
+        assert width == name_width(mut h, shrike.view.NEW_YORK)
     }
 }
 test "Close stays on a page with little room, whichever face the name has" {
@@ -269,36 +265,30 @@ test "beside a sidebar in a small window the commit and the date still show" {
 }
 test "Find goes on in sight after the panel, and a clicked field gets the keyboard back" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing("needle\n\n${lines(80)}needle")
-        let r = windowed(mut app)
-        defer r.close()
-        run_turns(mut r, mut app)
+        let h = held("needle\n\n${lines(80)}needle")
+        defer h.r.close()
         // Cmd+R, then what to look for.
-        post(mut r, mut app, ui.engine.EV_KEY, 114, 0, 1)
-        run_turns(mut r, mut app)
-        shrike.app.on(mut app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<shrike.view.Msg>())
-        run_turns(mut r, mut app)
-        app.show_about(true)
-        run_turns(mut r, mut app)
+        key_in(mut h, 114, 1)
+        shrike.app.on(mut h.app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<shrike.view.Msg>())
+        run_turns(mut h)
+        h.app.show_about(true)
+        run_turns(mut h)
         // Cmd+G.
-        post(mut r, mut app, ui.engine.EV_KEY, 103, 0, 1)
-        run_turns(mut r, mut app)
-        assert !app.about && seen_at(mut r, shrike.view.scroll_id()).1 > 1000.0
+        key_in(mut h, 103, 1)
+        assert !h.app.about && seen_at(mut h, shrike.view.scroll_id()).1 > 1000.0
         // The caret goes to the text, then a click into either field.
         for field in [shrike.view.find_id(), shrike.view.replace_id()] {
-            app.files[0].in_find = false
-            app.files[0].scroll.focus_turns = 0
-            let (at, _) = seen_at(mut r, field)
-            post(mut r, mut app, ui.engine.EV_DOWN, (at.x + 20.0).to_i32() * 16, (at.y + 10.0).to_i32() * 16)
-            post(mut r, mut app, ui.engine.EV_UP, (at.x + 20.0).to_i32() * 16, (at.y + 10.0).to_i32() * 16)
-            run_turns(mut r, mut app)
-            assert focused_in(mut r) == field
-            app.show_about(true)
-            run_turns(mut r, mut app)
-            assert focused_in(mut r) == shrike.view.about_id()
-            app.show_about(false)
-            run_turns(mut r, mut app)
-            assert focused_in(mut r) == field
+            h.app.files[0].in_find = false
+            h.app.files[0].scroll.focus_turns = 0
+            let (at, _) = seen_at(mut h, field)
+            tap(mut h, at.x + 20.0, at.y + 10.0)
+            assert focused_in(mut h) == field
+            h.app.show_about(true)
+            run_turns(mut h)
+            assert focused_in(mut h) == shrike.view.about_id()
+            h.app.show_about(false)
+            run_turns(mut h)
+            assert focused_in(mut h) == field
         }
     }
 }
@@ -327,137 +317,138 @@ test "a question about unsaved text comes before the panel" {
         assert about(d) == "closed"
     }
 }
-/// Presses and lets go in the window at a point.
-fn tap(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, x: f32, y: f32) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
-    post(mut r, mut app, ui.engine.EV_DOWN, (x * 16.0).to_i32(), (y * 16.0).to_i32())
-    post(mut r, mut app, ui.engine.EV_UP, (x * 16.0).to_i32(), (y * 16.0).to_i32())
-    run_turns(mut r, mut app)
-}
-/// Turns of one loop that goes on, as in the app: a new one draws again by itself.
-fn go_on(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: shrike.app.Turn, turns: u64 = 8) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
-    for _ in 0..turns {
-        shrike.app.show_window(mut r, app)
-        let _ = shrike.app.pump(mut r, mut app, mut t)
-        shrike.app.finish_turn(mut r, mut app, mut t)
-    }
-}
 test "the next match behind the search box over all files is shown, not hidden" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing("needle\n\n${lines(80)}needle last")
-        let r = windowed(mut app)
-        defer r.close()
-        run_turns(mut r, mut app)
-        post(mut r, mut app, ui.engine.EV_KEY, 114, 0, 1)
-        run_turns(mut r, mut app)
-        shrike.app.on(mut app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<shrike.view.Msg>())
-        run_turns(mut r, mut app)
-        let (field, _) = seen_at(mut r, shrike.view.replace_id())
-        tap(mut r, mut app, field.x + 20.0, field.y + 10.0)
+        let h = held("needle\n\n${lines(80)}needle last")
+        defer h.r.close()
+        key_in(mut h, 114, 1)
+        shrike.app.on(mut h.app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<shrike.view.Msg>())
+        run_turns(mut h)
+        let (field, _) = seen_at(mut h, shrike.view.replace_id())
+        tap(mut h, field.x + 20.0, field.y + 10.0)
         // Cmd+P, then Cmd+G.
-        post(mut r, mut app, ui.engine.EV_KEY, 112, 0, 1)
-        run_turns(mut r, mut app)
-        assert app.switcher is .Some(_)
+        key_in(mut h, 112, 1)
+        assert h.app.switcher is .Some(_)
         let t = shrike.app.Turn {}
-        go_on(mut r, mut app, mut t)
+        turns(mut h, mut t)
         // Let go in the same turn, which is before the box is gone.
-        let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 1, 103, 0) } }
-        let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY_UP, 1, 103, 0) } }
-        go_on(mut r, mut app, mut t)
-        assert app.switcher is .None && seen_at(mut r, shrike.view.scroll_id()).1 > 1000.0
+        put(mut h, ui.engine.EV_KEY, 103, 0, 1)
+        put(mut h, ui.engine.EV_KEY_UP, 103, 0, 1)
+        turns(mut h, mut t)
+        assert h.app.switcher is .None && seen_at(mut h, shrike.view.scroll_id()).1 > 1000.0
     }
 }
 test "a click back on the blank line of the caret takes the keyboard from Find for good" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing("one")
-        let r = windowed(mut app)
-        defer r.close()
-        run_turns(mut r, mut app)
+        let h = held("one")
+        defer h.r.close()
         // Cmd+F, a new line below, the field, that line again.
-        post(mut r, mut app, ui.engine.EV_KEY, 102, 0, 1)
-        run_turns(mut r, mut app)
-        tap(mut r, mut app, 400.0, 400.0)
-        let (field, _) = seen_at(mut r, shrike.view.find_id())
-        tap(mut r, mut app, field.x + 20.0, field.y + 10.0)
-        assert app.file().in_find && focused_in(mut r) == shrike.view.find_id()
-        let (line, _) = seen_at(mut r, shrike.view.gap_editor_id())
+        key_in(mut h, 102, 1)
+        tap(mut h, 400.0, 400.0)
+        let (field, _) = seen_at(mut h, shrike.view.find_id())
+        tap(mut h, field.x + 20.0, field.y + 10.0)
+        assert h.app.file().in_find && focused_in(mut h) == shrike.view.find_id()
+        let (line, _) = seen_at(mut h, shrike.view.gap_editor_id())
         assert line.h > 0.0
-        tap(mut r, mut app, line.x + 5.0, line.y + 8.0)
-        assert !app.file().in_find
-        app.show_about(true)
-        run_turns(mut r, mut app)
-        app.show_about(false)
-        run_turns(mut r, mut app)
-        assert focused_in(mut r) != shrike.view.find_id()
+        tap(mut h, line.x + 5.0, line.y + 8.0)
+        assert !h.app.file().in_find
+        h.app.show_about(true)
+        run_turns(mut h)
+        h.app.show_about(false)
+        run_turns(mut h)
+        assert focused_in(mut h) != shrike.view.find_id()
     }
 }
 test "while reading, the first key after a click back into Find is the field's" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(80))
         app.set_reading(true)
-        let r = windowed(mut app)
-        defer r.close()
-        run_turns(mut r, mut app)
-        post(mut r, mut app, ui.engine.EV_KEY, 102, 0, 1)
-        run_turns(mut r, mut app)
-        tap(mut r, mut app, 400.0, 300.0)
-        assert !app.file().in_find
-        let (field, _) = seen_at(mut r, shrike.view.find_id())
+        let h = running(move app)
+        defer h.r.close()
+        key_in(mut h, 102, 1)
+        tap(mut h, 400.0, 300.0)
+        assert !h.app.file().in_find
+        let (field, _) = seen_at(mut h, shrike.view.find_id())
         let t = shrike.app.Turn {}
-        go_on(mut r, mut app, mut t)
-        post(mut r, mut app, ui.engine.EV_DOWN, ((field.x + 20.0) * 16.0).to_i32(), ((field.y + 10.0) * 16.0).to_i32())
-        post(mut r, mut app, ui.engine.EV_UP, ((field.x + 20.0) * 16.0).to_i32(), ((field.y + 10.0) * 16.0).to_i32())
-        go_on(mut r, mut app, mut t)
-        assert app.file().in_find
-        let before = seen_at(mut r, shrike.view.scroll_id()).1
+        turns(mut h, mut t)
+        post(mut h, ui.engine.EV_DOWN, ((field.x + 20.0) * 16.0).to_i32(), ((field.y + 10.0) * 16.0).to_i32())
+        post(mut h, ui.engine.EV_UP, ((field.x + 20.0) * 16.0).to_i32(), ((field.y + 10.0) * 16.0).to_i32())
+        turns(mut h, mut t)
+        assert h.app.file().in_find
+        let before = seen_at(mut h, shrike.view.scroll_id()).1
         // The End key.
-        post(mut r, mut app, ui.engine.EV_KEY, 63275, 0)
-        run_turns(mut r, mut app)
-        assert seen_at(mut r, shrike.view.scroll_id()).1 == before
+        key_in(mut h, 63275)
+        assert seen_at(mut h, shrike.view.scroll_id()).1 == before
     }
 }
 test "at the top of the page, a next match or Page Down right after typing in the box counts" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for key in [103i32, 63277] {
             for delay in 1..7u64 {
-                let app = showing("needle first\n\n${lines(50)}needle last")
-                let r = windowed(mut app)
-                defer r.close()
+                let h = windowed(showing("needle first\n\n${lines(50)}needle last"))
+                defer h.r.close()
                 let t = shrike.app.Turn {}
-                go_on(mut r, mut app, mut t)
-                let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 1, 114, 0) } }
-                go_on(mut r, mut app, mut t)
-                shrike.app.on(mut app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<shrike.view.Msg>())
-                r.invalidate(ui.app.MAIN)
-                go_on(mut r, mut app, mut t, delay)
-                let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, if key == 103 { 1 } else { 0 }, key, 0) } }
-                go_on(mut r, mut app, mut t, 20)
-                assert seen_at(mut r, shrike.view.scroll_id()).1 > 300.0
+                turns(mut h, mut t)
+                put(mut h, ui.engine.EV_KEY, 114, 0, 1)
+                turns(mut h, mut t)
+                shrike.app.on(mut h.app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<shrike.view.Msg>())
+                h.r.invalidate(ui.app.MAIN)
+                turns(mut h, mut t, delay)
+                put(mut h, ui.engine.EV_KEY, key, 0, if key == 103 { 1 } else { 0 })
+                turns(mut h, mut t, 20)
+                assert seen_at(mut h, shrike.view.scroll_id()).1 > 300.0
             }
         }
     }
 }
-test "About Shrike is first in the application menu, and only choosing that one asks for the panel" {
-    provide { shrike.app.Mac } {
-        let raw = std.bytes.Bytes.zeroed(400)
-        let out: [u8] = raw.slice_mut(0, 400)
-        let len = shrike.app.Mac.try_menu(0, mut out)
-        assert (std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "") == "About Shrike chooseAbout: \n-\nHide Shrike hide: h\nHide Others hideOtherApplications: opt+h\nShow All unhideAllApplications: \n-\nQuit Shrike terminate: q"
-        assert shrike.app.Mac.about_chosen()
-        assert !shrike.app.Mac.about_chosen()
+/// Only the tests ask for this, so it is no part of `shrike.app.Mac`.
+extern service AppMenu {
+    /// Chooses item `at` of a menu like the one `ui` makes, and writes down its items,
+    /// one a line: title, action, key. Gives the length.
+    fn choose(at: u64, mut out: [u8]) -> u64 = "shrike_try_app_menu"
+    /// The same for the first item of the View menu, with `keys` as its shortcut.
+    fn choose_headings(keys: [u8], mut out: [u8]) -> u64 = "shrike_try_view_menu"
+}
+test "the application menu has our items in their places, and tells which was chosen" {
+    provide { shrike.app.Mac, AppMenu } {
+        for (at, bit) in [(0u64, 1u32), (2, 2), (3, 4), (1, 0)] {
+            let raw = std.bytes.Bytes.zeroed(400)
+            let out: [u8] = raw.slice_mut(0, 400)
+            let len = AppMenu.choose(at, mut out)
+            assert (std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "") == "About Shrike choose: cmd+\n-\nSettings… choose: cmd+,\nReload Configuration choose: cmd+\n-\nHide Shrike hide: cmd+h\nHide Others hideOtherApplications: cmd+opt+h\nShow All unhideAllApplications: cmd+\n-\nQuit Shrike terminate: cmd+q"
+            assert shrike.app.Mac.menu_chosen() == bit && shrike.app.Mac.menu_chosen() == 0
+        }
     }
 }
 test "the panel is there in the turn after About Shrike is chosen, without another event" {
-    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing("one")
-        let r = windowed(mut app)
-        defer r.close()
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = windowed(showing("one"))
+        defer h.r.close()
         let t = shrike.app.Turn {}
-        go_on(mut r, mut app, mut t, 12)
+        turns(mut h, mut t, 12)
         let raw = std.bytes.Bytes.zeroed(1)
         let out: [u8] = raw.slice_mut(0, 1)
-        let _ = shrike.app.Mac.try_menu(0, mut out)
-        shrike.app.take_about(mut r, mut app)
-        go_on(mut r, mut app, mut t, 1)
-        assert seen_at(mut r, shrike.view.about_id()).0.h > 0.0
+        let _ = AppMenu.choose(0, mut out)
+        shrike.app.take_calls(mut h.r, mut h.app, mut t)
+        turns(mut h, mut t, 1)
+        assert seen_at(mut h, shrike.view.about_id()).0.h > 0.0
+    }
+}
+test "the two items for the settings do what they say" {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        write_config("theme = light\n")?
+        // Where its folder should be is a file, so none opens in a text editor.
+        std.sys.write_text("/blocked", "x")?
+        for (item, path, said) in [(2u64, "/blocked/config", "Could not create"), (3, CONFIG, "Reloaded")] {
+            let app = showing("one")
+            app.configure(shrike.config.load(path), path)
+            let h = windowed(move app)
+            defer h.r.close()
+            let raw = std.bytes.Bytes.zeroed(1)
+            let out: [u8] = raw.slice_mut(0, 1)
+            let _ = AppMenu.choose(item, mut out)
+            shrike.app.take_calls(mut h.r, mut h.app, mut shrike.app.Turn {})
+            assert h.app.status.contains(said)
+        }
     }
 }

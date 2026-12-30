@@ -50,25 +50,23 @@ priv struct History {
     undo: Vec<Step> = []
     redo: Vec<Undone> = []
     streak: Streak = .None
-    /// The step being made, from `begin` to `record`.
+    /// The step being made: see `as_step`.
     open: Option<Step> = .None
 }
 
 priv fn mark(d: Document) -> Mark {
-    let caret = match d.editor { .Some(e) => e.start + e.sel.caret, .None => 0 }
-    Mark { caret, crlf: d.file.crlf, epoch: d.file.epoch }
+    Mark { caret: (d.selection() ?? (0, 0)).1, crlf: d.file.crlf, epoch: d.file.epoch }
 }
 
-/// All changes from here to `record` are one undo step.
-priv fn begin(mut d: Document) { d.history.open = .Some(Step { mark: mark(d) }) }
-
-/// Ends the undo step if the text changed. An edit that carries on a `streak`
-/// joins the step before it.
-priv fn record(mut d: Document, streak: Streak) {
-    let .Some(step) = std.mem.replace(mut d.history.open, .None) else { return }
+/// Runs `edit`, all changes of which are one undo step. One that carries on a
+/// `streak` joins the step before it.
+priv fn as_step<T>(mut d: Document, streak: Streak, edit: |mut Document| -> T) -> T {
+    d.history.open = .Some(Step { mark: mark(d) })
+    let out = edit(mut d)
+    let .Some(step) = std.mem.replace(mut d.history.open, .None) else { return out }
     if step.changes.is_empty() {
         d.history.streak = .None
-        return
+        return out
     }
     let last = d.history.undo.len()
     if streak is .None || streak != d.history.streak || last == 0 {
@@ -79,6 +77,7 @@ priv fn record(mut d: Document, streak: Streak) {
     }
     d.history.redo.clear()
     d.history.streak = streak
+    out
 }
 
 /// Takes one step back, or forward again, with the caret where it was.
@@ -210,20 +209,13 @@ priv fn Lines.same(mut l: Lines, i: u64, k: u64) -> bool {
     i + 1 < l.a.len() && k + 1 < l.b.len() && l.old[l.a[i]..l.a[i + 1]] == l.new[l.b[k]..l.b[k + 1]]
 }
 
-/// The same change without the lines that stay.
+/// The same change without the lines that stay. Where the shortest way takes too long it
+/// makes two of them, as either can hold many times as much as the other: with the lines
+/// kept that are there once, and without, as one of those may have moved far.
 priv fn by_lines(move whole: Patch, most: u64 = MOST_LINES) -> Vec<Patch> {
     let at = whole.at
     let l = Lines { a: line_starts(whole.old), b: line_starts(whole.new), old: whole.old, new: whole.new }
-    if l.shortest(most) is .Some(stay) {
-        let out: Vec<Patch> = []
-        let (i, k) = (0u64, 0u64)
-        for s in stay {
-            l.pair_up(mut out, at, (i, k), s)
-            i = s.0 + 1
-            k = s.1 + 1
-        }
-        return out
-    }
+    if l.shortest(most) is .Some(stay) { return l.paired(at, stay) }
     let stay = l.anchors()
     let none = stay.is_empty()
     if most < MOST_LINES {
@@ -231,13 +223,13 @@ priv fn by_lines(move whole: Patch, most: u64 = MOST_LINES) -> Vec<Patch> {
         let out = l.paired(at, stay)
         if none || size(out) < LONG { return out }
         let other = l.paired(at, [])
-        return if size(out) <= size(other) { out } else { other }
+        return smaller(move out, move other)
     }
     let one = l.looked_up(at, move stay)
     if none { return one }
     l.looks = 0
     let other = l.looked_up(at, [])
-    if size(one) <= size(other) { one } else { other }
+    smaller(move one, move other)
 }
 
 /// The same with the lines of `stay` kept and those between them in pairs.
@@ -272,7 +264,7 @@ priv fn Lines.pair_up(mut l: Lines, mut out: Vec<Patch>, at: u64, from: (u64, u6
     }
     if i < to.0 || k < to.1 { pairs.push(l.patch(at, (i, k), to)) }
     // Lines that only end elsewhere are no pairs.
-    if size(one) <= size(pairs) { out.append_move(move one) } else { out.append_move(move pairs) }
+    out.append_move(smaller(move one, move pairs))
 }
 
 /// How many lines on, in the old text and the new one, two are much alike. None
@@ -301,16 +293,16 @@ priv fn Lines.alike(mut l: Lines, i: u64, k: u64) -> bool {
 priv fn half_alike(a: str, b: str) -> u64 {
     let n = a.floor_char_boundary(std.bytes.common_prefix_len(a, b))
     let most = std.num.min((a.len() + b.len()) / 4 + 4, std.num.min(a.len(), b.len()))
-    let tail: u64 = 0
-    while n + tail < most && a.byte(a.len() - 1 - tail) == b.byte(b.len() - 1 - tail) { tail += 1 }
-    while !a.is_char_boundary(a.len() - tail) { tail -= 1 }
-    n + tail
+    n + alike_at_end(a, b, most - std.num.min(n, most))
 }
 
 /// What makes the old lines `from.0..to.0` the new ones `from.1..to.1`.
 priv fn Lines.patch(l: Lines, at: u64, from: (u64, u64), to: (u64, u64)) -> Patch {
     difference(l.old[l.a[from.0]..l.a[to.0]], l.new[l.b[from.1]..l.b[to.1]], at + l.a[from.0])
 }
+
+/// The one of two changes that holds less text.
+priv fn smaller(move a: Vec<Patch>, move b: Vec<Patch>) -> Vec<Patch> { if size(a) <= size(b) { a } else { b } }
 
 /// How much text the patches hold.
 priv fn size(change: Vec<Patch>) -> u64 {
@@ -325,7 +317,7 @@ priv const MOST_LINES: u64 = 2500
 priv const FEW_LINES: u64 = 300
 
 /// The lines that stay when as few as can be go and come, each as its place in the
-/// old and the new text, and the end of both. (Myers, "An O(ND) Difference Algorithm")
+/// old and the new text. (Myers, "An O(ND) Difference Algorithm")
 priv fn Lines.shortest(l: Lines, most: u64) -> Option<Vec<(u64, u64)>> {
     let ids = Map.new<str, u64>()
     let (a, b) = (numbered(l.old, l.a, mut ids), numbered(l.new, l.b, mut ids))
@@ -355,7 +347,7 @@ priv fn Lines.shortest(l: Lines, most: u64) -> Option<Vec<(u64, u64)>> {
 
 /// The lines that stay on the way that `trace` found.
 priv fn way_back(trace: Vec<Vec<u32>>, n: u64, m: u64) -> Vec<(u64, u64)> {
-    let out: Vec<(u64, u64)> = [(n, m)]
+    let out: Vec<(u64, u64)> = []
     let (x, y) = (n, m)
     let round = trace.len() - 1
     while x > 0 || y > 0 {
@@ -382,9 +374,9 @@ priv fn way_back(trace: Vec<Vec<u32>>, n: u64, m: u64) -> Vec<(u64, u64)> {
 priv fn numbered(text: str, starts: Vec<u64>, mut ids: Map<str, u64>) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in 0..starts.len() - 1 {
-        let line = text[starts[i]..starts[i + 1]].clone()
+        let line: view str = text[starts[i]..starts[i + 1]]
         let id = ids.lookup(line) ?? ids.len()
-        if id == ids.len() { ids.insert(move line, id) }
+        if id == ids.len() { ids.insert(line.to_owned(), id) }
         out.push(id)
     }
     out
@@ -404,7 +396,7 @@ priv fn Lines.looked_up(mut l: Lines, at: u64, move stay: Vec<(u64, u64)>) -> Ve
             continue
         }
         let (gone, come) = l.next_same(i, k, stay[next])
-        out.push(difference(l.old[l.a[i]..l.a[i + gone]], l.new[l.b[k]..l.b[k + come]], at + l.a[i]))
+        out.push(l.patch(at, (i, k), (i + gone, k + come)))
         i += gone
         k += come
     }
@@ -439,12 +431,12 @@ priv fn Lines.anchors(l: Lines) -> Vec<(u64, u64)> {
         seen.insert(move line, Seen { i, olds: s.olds + 1, ..s })
     }
     for k in 0..l.b.len() - 1 {
-        let line = l.new[l.b[k]..l.b[k + 1]].clone()
-        if seen.lookup(line) is .Some(s) { seen.insert(move line, Seen { k, news: s.news + 1, ..s }) }
+        let line: view str = l.new[l.b[k]..l.b[k + 1]]
+        if seen.lookup(line) is .Some(s) { seen.insert(line.to_owned(), Seen { k, news: s.news + 1, ..s }) }
     }
     let pairs: Vec<(u64, u64)> = []
     for i in 0..l.a.len() - 1 {
-        if seen.lookup(l.old[l.a[i]..l.a[i + 1]].clone()) is .Some(s) && s.olds == 1 && s.news == 1 { pairs.push((i, s.k)) }
+        if seen.lookup(l.old[l.a[i]..l.a[i + 1]]) is .Some(s) && s.olds == 1 && s.news == 1 { pairs.push((i, s.k)) }
     }
     // `ends[n]` is the pair that a row of n + 1 can end with highest up in the new
     // text; `before` is the one that each pair comes after.

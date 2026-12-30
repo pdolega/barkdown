@@ -102,47 +102,41 @@ test "Shift with the arrows goes on beyond the rows that are painted" {
 }
 test "in the window a long selection scrolled with the wheel is painted in time" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing(lines(400))
-        let r = windowed(mut app)
-        defer r.close()
-        run_turns(mut r, mut app)
-        app.files[0].doc.select_all()
-        r.invalidate(ui.app.MAIN)
-        run_turns(mut r, mut app)
-        post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+        let h = held(lines(400))
+        defer h.r.close()
+        h.app.files[0].doc.select_all()
+        h.r.invalidate(ui.app.MAIN)
+        run_turns(mut h)
+        post(mut h, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
         let t = shrike.app.Turn {}
-        shrike.app.finish_turn(mut r, mut app, mut t)
+        shrike.app.finish_turn(mut h.r, mut h.app, mut t)
         let around = shrike.view.block_id(0)
         for _ in 0..40 {
-            post(mut r, mut app, ui.engine.EV_SCROLL, 0, -100 * 16)
-            shrike.app.finish_turn(mut r, mut app, mut t)
-            let _ = shrike.app.pump(mut r, mut app, mut t)
-            let page = seen_at(mut r, shrike.view.scroll_id()).0
-            let below = seen_at(mut r, shrike.view.row_gap_id(around, true)).0
+            step(mut h, mut t, ui.engine.EV_SCROLL, 0, -100 * 16)
+            let page = seen_at(mut h, shrike.view.scroll_id()).0
+            let below = seen_at(mut h, shrike.view.row_gap_id(around, true)).0
             assert below.h > 0.0 && below.y >= page.y + page.h
         }
-        assert seen_at(mut r, shrike.view.row_gap_id(around, false)).0.h > 0.0
+        assert seen_at(mut h, shrike.view.row_gap_id(around, false)).0.h > 0.0
         // And back up.
         for _ in 0..30 {
-            post(mut r, mut app, ui.engine.EV_SCROLL, 0, 100 * 16)
-            shrike.app.finish_turn(mut r, mut app, mut t)
-            let _ = shrike.app.pump(mut r, mut app, mut t)
-            let page = seen_at(mut r, shrike.view.scroll_id()).0
-            let above = seen_at(mut r, shrike.view.row_gap_id(around, false)).0
+            step(mut h, mut t, ui.engine.EV_SCROLL, 0, 100 * 16)
+            let page = seen_at(mut h, shrike.view.scroll_id()).0
+            let above = seen_at(mut h, shrike.view.row_gap_id(around, false)).0
             assert above.y + above.h <= page.y
         }
         // `ui` lays out one frame for another window size before it is drawn anew.
-        let bars = app.bars
-        for h in [250i32, 1000] {
-            post(mut r, mut app, ui.engine.EV_RESIZE, 800 * 16, h * 16)
-            shrike.app.finish_turn(mut r, mut app, mut t)
+        let bars = h.app.bars
+        for tall in [250i32, 1000] {
+            post(mut h, ui.engine.EV_RESIZE, 800 * 16, tall * 16)
+            shrike.app.finish_turn(mut h.r, mut h.app, mut t)
             // The bars around the page are as tall as before, whatever the window is.
-            assert (app.bars - bars).abs() < 1.0
-            let _ = shrike.app.pump(mut r, mut app, mut t)
-            let page = seen_at(mut r, shrike.view.scroll_id()).0
-            let below = seen_at(mut r, shrike.view.row_gap_id(around, true)).0
+            assert (h.app.bars - bars).abs() < 1.0
+            let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+            let page = seen_at(mut h, shrike.view.scroll_id()).0
+            let below = seen_at(mut h, shrike.view.row_gap_id(around, true)).0
             assert below.h > 0.0 && below.y >= page.y + page.h
-            run_turns(mut r, mut app)
+            run_turns(mut h)
         }
     }
 }
@@ -151,30 +145,30 @@ test "at the end of the page the text stays in sight when the window grows" {
         for selected in [true, false] {
             let app = showing(lines(1050))
             if selected { app.files[0].doc.select_all() }
-            let r = windowed(mut app)
-            defer r.close()
+            let h = windowed(move app)
+            defer h.r.close()
             let t = shrike.app.Turn {}
-            go_on(mut r, mut app, mut t)
-            post(mut r, mut app, ui.engine.EV_RESIZE, 800 * 16, 640 * 16)
-            go_on(mut r, mut app, mut t)
-            post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+            turns(mut h, mut t)
+            post(mut h, ui.engine.EV_RESIZE, 800 * 16, 640 * 16)
+            turns(mut h, mut t)
+            post(mut h, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
             for _ in 0..3 {
-                post(mut r, mut app, ui.engine.EV_SCROLL, 0, -200000 * 16)
-                shrike.app.finish_turn(mut r, mut app, mut t)
-                go_on(mut r, mut app, mut t)
+                post(mut h, ui.engine.EV_SCROLL, 0, -200000 * 16)
+                shrike.app.finish_turn(mut h.r, mut h.app, mut t)
+                turns(mut h, mut t)
             }
-            post(mut r, mut app, ui.engine.EV_RESIZE, 800 * 16, 250 * 16)
-            shrike.app.finish_turn(mut r, mut app, mut t)
-            go_on(mut r, mut app, mut t)
-            post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 120 * 16)
-            post(mut r, mut app, ui.engine.EV_SCROLL, 0, -20000 * 16)
-            shrike.app.finish_turn(mut r, mut app, mut t)
-            go_on(mut r, mut app, mut t)
-            post(mut r, mut app, ui.engine.EV_RESIZE, 800 * 16, 1300 * 16)
-            shrike.app.finish_turn(mut r, mut app, mut t)
-            go_on(mut r, mut app, mut t)
-            let page = seen_at(mut r, shrike.view.scroll_id()).0
-            let column = seen_at(mut r, shrike.view.column_id()).0
+            post(mut h, ui.engine.EV_RESIZE, 800 * 16, 250 * 16)
+            shrike.app.finish_turn(mut h.r, mut h.app, mut t)
+            turns(mut h, mut t)
+            post(mut h, ui.engine.EV_MOVE, 400 * 16, 120 * 16)
+            post(mut h, ui.engine.EV_SCROLL, 0, -20000 * 16)
+            shrike.app.finish_turn(mut h.r, mut h.app, mut t)
+            turns(mut h, mut t)
+            post(mut h, ui.engine.EV_RESIZE, 800 * 16, 1300 * 16)
+            shrike.app.finish_turn(mut h.r, mut h.app, mut t)
+            turns(mut h, mut t)
+            let page = seen_at(mut h, shrike.view.scroll_id()).0
+            let column = seen_at(mut h, shrike.view.column_id()).0
             // Only the empty space is left below the text.
             assert page.h > 1200.0 && (column.y + column.h - page.y - page.h + 1300.0 * 0.6).abs() < 2.0
         }
@@ -182,9 +176,7 @@ test "at the end of the page the text stays in sight when the window grows" {
 }
 test "a selection far shorter than what it covers has its rows in sight at once" {
     // At the end of the page, which its source moves up by more than a window.
-    let d = open_in(in_folder("start\n\n${"![pic](p.png)\n\n".repeat(4)}${lines(60)}"), 800.0, 600.0)
-    d.app.files[0].pictures.push(picture(1400))
-    settle(mut d)
+    let d = open_with_picture("start\n\n${"![pic](p.png)\n\n".repeat(4)}${lines(60)}", 1400)
     for _ in 0..5 { wheel(mut d, 5000.0) }
     let before = scrolled(d)
     click_block(mut d, block_count(d) - 1)
@@ -197,9 +189,7 @@ test "a selection far shorter than what it covers has its rows in sight at once"
     assert unpainted(d, whole) == ""
 }
 test "a paragraph with a tall picture has its rows in sight at another size at once" {
-    let d = open_in(in_folder("${"some text\n".repeat(200)}![pic](p.png)"), 800.0, 600.0)
-    d.app.files[0].pictures.push(picture(3000))
-    settle(mut d)
+    let d = open_with_picture("${"some text\n".repeat(200)}![pic](p.png)", 3000)
     click_block(mut d, 0)
     wheel(mut d, 3500.0)
     d.w.input_with(mut d.app, ui.Input.Key { key: .Char { ch: '=' }, mods: CMD }, shrike.view.draw, shrike.app.on_cmd)
@@ -210,4 +200,63 @@ test "a paragraph with a tall picture has its rows in sight at another size at o
     // Measured from where the page is scrolled to by now.
     let y = below.y - rect(d, shrike.view.column_id()).y - scrolled(d)
     assert was > 1.0 && shown > 0.0 && (below.h <= 0.0 || y >= rect(d, shrike.view.scroll_id()).h)
+}
+test "far down a page, a selection is painted and drawn again just as far as needed" {
+    let d = open_in(in_folder("${lines(7000)}# Top\n\n![pic](p.png)\n\n${lines(60)}"), 800.0, 574.0)
+    d.app.files[0].pictures.push(picture(900))
+    settle(mut d)
+    wheel(mut d, 392000.0)
+    wheel(mut d, y_of(d, 7001) - page_rect(d).y + 96.0)
+    let start = d.app.file().doc.blocks[7001].start
+    d.app.files[0].doc.select(start, d.app.file().doc.text.len())
+    draw_once(mut d)
+    // One row more with offsets rounded before they are taken from each other.
+    assert painted_rows(d).len() == 60
+    d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy: 340.0 }, shrike.view.draw, shrike.app.on_cmd)
+    assert shrike.app.has_run_out(d.w, d.app)
+}
+test "a selection that ends where the page is held is painted just as far as needed" {
+    let d = open_in(in_folder("![pic](p.png)\n\n${lines(40)}"), 800.0, 572.0)
+    let p = picture(200)
+    p.w = 1001
+    d.app.files[0].pictures.push(move p)
+    settle(mut d)
+    wheel(mut d, y_of(d, 12) - page_rect(d).y + 26.0)
+    d.app.files[0].doc.select(0, d.app.file().doc.blocks[12].start)
+    draw_once(mut d)
+    assert painted_rows(d).len() == 24
+    d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy: -340.0 }, shrike.view.draw, shrike.app.on_cmd)
+    assert shrike.app.has_run_out(d.w, d.app)
+}
+test "a block taken in above a single one leaves that where it is" {
+    let d = open_with_picture("${lines(10)}![pic](p.png)\n\n${lines(40)}", 200)
+    wheel(mut d, 500.0)
+    click_block(mut d, 11)
+    let y = y_of(d, 12)
+    d.app.files[0].doc.extend_block(false)
+    settle(mut d)
+    assert (y_of(d, 12) - y).abs() < 0.6
+}
+test "without a caret nothing waits for it to be scrolled to" {
+    let d = open("a")
+    d.app.files[0].doc.leave()
+    d.app.files[0].scroll.to_caret = true
+    shrike.app.after_input(mut d.w, mut d.app)
+    assert !d.app.file().scroll.to_caret
+}
+test "a selection that starts further up is painted just as far as needed in a narrower column" {
+    let d = open_in(in_folder("![pic](p.png)\n\n${"word\n".repeat(31)}word\n\n![pic](q.png)\n\n${lines(50)}"), 699.0, 1025.0)
+    let (p, q) = (picture(593), picture(8745))
+    p.w = 3497
+    q.w = 3752
+    q.path = "/d/q.png"
+    q.id = ui.ImageId { raw: 2 }
+    d.app.files[0].pictures.push(move p)
+    d.app.files[0].pictures.push(move q)
+    settle(mut d)
+    wheel(mut d, 274.0 + d.app.file().page.gap(1, 2))
+    d.app.config.width = .Narrow
+    d.app.files[0].doc.select_all()
+    draw_once(mut d)
+    assert painted_rows(d).len() == 172
 }

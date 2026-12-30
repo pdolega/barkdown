@@ -130,7 +130,7 @@ priv fn Follower.skip_target(mut f: Follower) {
     f.skip("]", 1)
     if f.at >= f.text.len() { return }
     if f.text.byte(f.at) == '(' {
-        f.at = shrike.source.target_end(f.text, f.at)
+        if shrike.source.target_span(f.text, f.at, f.text.len()) is .Some((_, _, end)) { f.at = end }
     } else if f.text.byte(f.at) == '[' {
         f.at = label_end(f.text, f.at)
     }

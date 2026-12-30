@@ -382,31 +382,49 @@ test "the shortcut can be another, or none" {
     assert shrike.config.parse("").keys_text(.JumpToHeading) == "cmd+shift+o"
 }
 test "Jump to Heading is first in the View menu, with its shortcut, and says when it was chosen" {
-    provide { shrike.app.Mac } {
-        for (keys, shows) in [("cmd+shift+o", "cmd+shift+o"), ("", "0000"), ("f5", "F708"), ("ctrl+opt+left", "ctrl+opt+F702"), ("cmd+plus", "cmd++"), ("cmd+f", "cmd+f")] {
+    provide { shrike.app.Mac, AppMenu } {
+        for (keys, shows) in [("cmd+shift+o", "cmd+shift+o"), ("", ""), ("f5", "F708"), ("ctrl+opt+left", "ctrl+opt+F702"), ("cmd+plus", "cmd++"), ("cmd+f", "cmd+f")] {
             let raw = std.bytes.Bytes.zeroed(400)
             let out: [u8] = raw.slice_mut(0, 400)
-            let len = shrike.app.Mac.try_view_menu(std.bytes.of_str(keys), mut out)
-            std.test.assert_eq("the menu", std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "", "Jump to Heading… chooseHeadings: ${shows}\n-\nEnter Full Screen toggleFullScreen: ctrl+cmd+f")
-            assert shrike.app.Mac.headings_chosen() && !shrike.app.Mac.headings_chosen()
+            let len = AppMenu.choose_headings(std.bytes.of_str(keys), mut out)
+            std.test.assert_eq("the menu", std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "", "Jump to Heading… choose: ${shows}\n-\nEnter Full Screen toggleFullScreen: ctrl+cmd+f")
+            assert shrike.app.Mac.menu_chosen() == 8 && shrike.app.Mac.menu_chosen() == 0
         }
     }
 }
 test "the list is there in the turn after it is chosen in the menu, with the keyboard, and goes the same way" {
-    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("# One\n")
-        let r = windowed(mut app)
-        defer r.close()
+        let h = windowed(move app)
+        defer h.r.close()
         let t = shrike.app.Turn {}
-        go_on(mut r, mut app, mut t, 12)
+        turns(mut h, mut t, 12)
         for shown in [true, false] {
             let raw = std.bytes.Bytes.zeroed(1)
             let out: [u8] = raw.slice_mut(0, 1)
-            let _ = shrike.app.Mac.try_view_menu(std.bytes.of_str(""), mut out)
-            shrike.app.take_headings(mut r, mut app)
-            go_on(mut r, mut app, mut t, 8)
-            assert (seen_at(mut r, headings_panel()).0.h > 0.0) == shown
-            assert (focused_in(mut r) == shrike.view.headings_field()) == shown
+            let _ = AppMenu.choose_headings(std.bytes.of_str(""), mut out)
+            shrike.app.take_calls(mut h.r, mut h.app, mut t)
+            turns(mut h, mut t, 8)
+            assert (seen_at(mut h, headings_panel()).0.h > 0.0) == shown
+            assert (focused_in(mut h) == shrike.view.headings_field()) == shown
+        }
+    }
+}
+test "what is chosen in the menu bar opens over a file that comes in at the same time" {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let name = std.bytes.of_str("shrike-test-${std.perf.now_ns()}")
+        assert shrike.app.Mac.listen(name)
+        std.sys.write_text("/b.md", "# Second\n")?
+        for is_about in [true, false] {
+            let h = running(showing("# First\n"))
+            defer h.r.close()
+            assert shrike.app.Mac.hand_over(name, std.bytes.of_str("/b.md\0"))
+            let raw = std.bytes.Bytes.zeroed(1)
+            let out: [u8] = raw.slice_mut(0, 1)
+            let _ = if is_about { AppMenu.choose(0, mut out) } else { AppMenu.choose_headings(std.bytes.of_str(""), mut out) }
+            shrike.app.take_calls(mut h.r, mut h.app, mut shrike.app.Turn {})
+            assert h.app.file().doc.text == "# Second\n"
+            assert h.app.about == is_about && h.app.headings_told().starts_with("Second,") != is_about
         }
     }
 }
@@ -610,22 +628,22 @@ test "a list of languages goes out of sight while the headings are listed" {
 test "each new choice is told to a screen reader, with its place in the list" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("# One\n\n## Two\n")
-        let r = windowed(mut app)
-        defer r.close()
+        let h = windowed(move app)
+        defer h.r.close()
         let t = shrike.app.Turn {}
-        go_on(mut r, mut app, mut t, 12)
+        turns(mut h, mut t, 12)
         assert t.told == ""
-        app.open_headings()
-        go_on(mut r, mut app, mut t, 1)
+        h.app.open_headings()
+        turns(mut h, mut t, 1)
         assert t.told == "One, level 1, current heading, 1 of 2"
-        app.step_headings(true)
-        go_on(mut r, mut app, mut t, 1)
+        h.app.step_headings(true)
+        turns(mut h, mut t, 1)
         assert t.told == "Two, level 2, 2 of 2"
-        app.search_headings("zz")
-        go_on(mut r, mut app, mut t, 1)
+        h.app.search_headings("zz")
+        turns(mut h, mut t, 1)
         assert t.told == "No matching headings"
-        app.close_headings()
-        go_on(mut r, mut app, mut t, 1)
+        h.app.close_headings()
+        turns(mut h, mut t, 1)
         assert t.told == ""
     }
 }
@@ -663,23 +681,22 @@ test "the choice goes along with a section that is moved" {
 test "a press that ends beside its heading leaves Enter to the choice" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("# First\n\n# Last\n")
-        let r = windowed(mut app)
-        defer r.close()
-        run_turns(mut r, mut app)
-        batch(mut r, mut app, [(ui.engine.EV_KEY, 3, 111, 0)])
-        assert app.headings_told().starts_with("First,")
-        let a = seen_at(mut r, headings_panel().index(1)).0
-        let b = seen_at(mut r, headings_panel().child("hint")).0
+        let h = running(move app)
+        defer h.r.close()
+        batch(mut h, [(ui.engine.EV_KEY, 3, 111, 0)])
+        assert h.app.headings_told().starts_with("First,")
+        let a = seen_at(mut h, headings_panel().index(1)).0
+        let b = seen_at(mut h, headings_panel().child("hint")).0
         assert a.h > 0.0 && b.h > 0.0
         let x = ((a.x + 5.0) * 16.0).to_i32()
         let y = ((a.y + 5.0) * 16.0).to_i32()
         let z = ((b.y + 5.0) * 16.0).to_i32()
-        batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, x, y), (ui.engine.EV_DOWN, 0, x, y)])
-        batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, x, z), (ui.engine.EV_UP, 0, x, z)])
-        assert app.headings_told().starts_with("First,")
-        batch(mut r, mut app, [(ui.engine.EV_KEY, 0, 13, 0)])
-        assert app.headings is .None
-        assert (app.file().doc.caret_block() ?? 99) == 0u64
+        batch(mut h, [(ui.engine.EV_MOVE, 0, x, y), (ui.engine.EV_DOWN, 0, x, y)])
+        batch(mut h, [(ui.engine.EV_MOVE, 0, x, z), (ui.engine.EV_UP, 0, x, z)])
+        assert h.app.headings_told().starts_with("First,")
+        batch(mut h, [(ui.engine.EV_KEY, 0, 13, 0)])
+        assert h.app.headings is .None
+        assert (h.app.file().doc.caret_block() ?? 99) == 0u64
     }
 }
 test "Tab leaves Enter to the choice" {
@@ -764,29 +781,29 @@ test "new and renamed sections beside it do not take the choice" {
     }
 }
 test "keys that come right after the menu item go into the field" {
-    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let target: Vec<str> = []
         for mode in [false, true] {
             for wait in [true, false] {
                 let app = showing("# Entry\n\n# Xeno\n")
                 app.set_reading(mode)
-                let r = windowed(mut app)
-                defer r.close()
+                let h = windowed(move app)
+                defer h.r.close()
                 let t = shrike.app.Turn {}
-                go_on(mut r, mut app, mut t, 12)
-                click_in(mut r, mut app, 400, 95)
+                turns(mut h, mut t, 12)
+                click_in(mut h, 400, 95)
                 let raw = std.bytes.Bytes.zeroed(1)
                 let out: [u8] = raw.slice_mut(0, 1)
-                let _ = shrike.app.Mac.try_view_menu(std.bytes.of_str("cmd+shift+o"), mut out)
-                shrike.app.take_headings(mut r, mut app)
-                if wait { go_on(mut r, mut app, mut t, 1) }
+                let _ = AppMenu.choose_headings(std.bytes.of_str("cmd+shift+o"), mut out)
+                shrike.app.take_calls(mut h.r, mut h.app, mut t)
+                if wait { turns(mut h, mut t, 1) }
                 for c in [120i32, 101] {
-                    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_TEXT, 0, 0, c) } }
-                    go_on(mut r, mut app, mut t)
+                    put(mut h, ui.engine.EV_TEXT, 0, c)
+                    turns(mut h, mut t)
                 }
-                if app.headings is .Some(h) { target.push(h.query.clone()) }
-                batch(mut r, mut app, [(ui.engine.EV_KEY, 0, 13, 0)])
-                assert app.file().doc.text == "# Entry\n\n# Xeno\n"
+                if h.app.headings is .Some(list) { target.push(list.query.clone()) }
+                batch(mut h, [(ui.engine.EV_KEY, 0, 13, 0)])
+                assert h.app.file().doc.text == "# Entry\n\n# Xeno\n"
             }
         }
         assert std.text.join(target, " | ") == "xe | xe | xe | xe"
@@ -830,36 +847,34 @@ test "a heading under one of the same name keeps the choice when all around it c
 test "Enter is for the choice also right after a press that ended beside its heading" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("# First\n\n# Last\n")
-        let r = windowed(mut app)
-        defer r.close()
-        run_turns(mut r, mut app)
-        batch(mut r, mut app, [(ui.engine.EV_KEY, 3, 111, 0)])
-        assert app.headings_told().starts_with("First,")
-        let a = seen_at(mut r, headings_panel().index(1)).0
-        let b = seen_at(mut r, headings_panel().child("hint")).0
+        let h = running(move app)
+        defer h.r.close()
+        batch(mut h, [(ui.engine.EV_KEY, 3, 111, 0)])
+        assert h.app.headings_told().starts_with("First,")
+        let a = seen_at(mut h, headings_panel().index(1)).0
+        let b = seen_at(mut h, headings_panel().child("hint")).0
         assert a.h > 0.0 && b.h > 0.0
         let x = ((a.x + 5.0) * 16.0).to_i32()
         let y = ((a.y + 5.0) * 16.0).to_i32()
         let z = ((b.y + 5.0) * 16.0).to_i32()
-        batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, x, y), (ui.engine.EV_DOWN, 0, x, y), (ui.engine.EV_MOVE, 0, x, z), (ui.engine.EV_UP, 0, x, z), (ui.engine.EV_KEY, 0, 13, 0)])
-        assert app.headings is .None
-        assert (app.file().doc.caret_block() ?? 99) == 0u64
+        batch(mut h, [(ui.engine.EV_MOVE, 0, x, y), (ui.engine.EV_DOWN, 0, x, y), (ui.engine.EV_MOVE, 0, x, z), (ui.engine.EV_UP, 0, x, z), (ui.engine.EV_KEY, 0, 13, 0)])
+        assert h.app.headings is .None
+        assert (h.app.file().doc.caret_block() ?? 99) == 0u64
     }
 }
 test "a name and Enter typed right after the menu item go to that heading" {
-    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("# Entry\n\n# Xeno\n")
-        let r = windowed(mut app)
-        defer r.close()
-        run_turns(mut r, mut app)
+        let h = running(move app)
+        defer h.r.close()
         let raw = std.bytes.Bytes.zeroed(1)
         let out: [u8] = raw.slice_mut(0, 1)
-        let _ = shrike.app.Mac.try_view_menu(std.bytes.of_str("cmd+shift+o"), mut out)
-        shrike.app.take_headings(mut r, mut app)
-        batch(mut r, mut app, [(ui.engine.EV_TEXT, 0, 0, 120), (ui.engine.EV_TEXT, 0, 0, 101), (ui.engine.EV_KEY, 0, 13, 0)])
-        assert app.file().doc.text == "# Entry\n\n# Xeno\n"
-        assert app.headings is .None
-        assert (app.file().doc.caret_block() ?? 99) == 1u64
+        let _ = AppMenu.choose_headings(std.bytes.of_str("cmd+shift+o"), mut out)
+        shrike.app.take_calls(mut h.r, mut h.app, mut shrike.app.Turn {})
+        batch(mut h, [(ui.engine.EV_TEXT, 0, 0, 120), (ui.engine.EV_TEXT, 0, 0, 101), (ui.engine.EV_KEY, 0, 13, 0)])
+        assert h.app.file().doc.text == "# Entry\n\n# Xeno\n"
+        assert h.app.headings is .None
+        assert (h.app.file().doc.caret_block() ?? 99) == 1u64
     }
 }
 test "a new heading between the choice and its text does not take the choice" {
@@ -1082,7 +1097,7 @@ test "Shift+click after a jump selects from the start of the title" {
             defer h.r.close()
             click_on(mut h, "bee")
             key_in(mut h, 111, 3)
-            batch(mut h.r, mut h.app, [(ui.engine.EV_TEXT, 0, 0, 119)])
+            batch(mut h, [(ui.engine.EV_TEXT, 0, 0, 119)])
             key_in(mut h, 13)
             assert h.app.headings is .None && chosen(h) == ("", true)
             shift_click_on(mut h, "dog")
@@ -1102,7 +1117,7 @@ test "the list of headings ends a press with Shift, and one beside it selects no
         assert h.app.headings is .Some(_) && h.app.file().pressed is .None && !h.app.file().dragging
         shift_at(mut h, ui.engine.EV_UP, at)
         assert h.app.headings is .Some(_) && !h.app.file().scroll.to_caret && chosen(h) == ("bee ", true)
-        let page = seen_at(mut h.r, shrike.view.scroll_id()).0
+        let page = seen_at(mut h, shrike.view.scroll_id()).0
         shift_click_at(mut h, (page.x + 20.0, page.y + page.h - 20.0))
         assert h.app.headings is .None && chosen(h) == ("bee ", true)
     }

@@ -41,16 +41,26 @@ test "a click after a character the source spells out lands right after it" {
 test "ticking a nested task ticks that one" {
     let d = open("- [x] aa\n  - [ ] bb\n  - [ ] cc\n- [ ] dd")
     let r = word_rect(d, "cc")
-    send(mut d, ui.Input.Down { x: r.x - 12.0, y: r.y + r.h / 2.0 })
-    send(mut d, ui.Input.Up { x: r.x - 12.0, y: r.y + r.h / 2.0 })
+    click_xy(mut d, r.x - 12.0, r.y + r.h / 2.0)
     assert d.app.files[0].doc.text == "- [x] aa\n  - [ ] bb\n  - [x] cc\n- [ ] dd"
 }
 test "a click on an empty line of code goes to that line, one in a wide table to its word" {
     let d = open("```\naa\n\nbb\n```")
     let (a, b) = (word_rect(d, "aa"), word_rect(d, "bb"))
     let y = (a.y + b.y + b.h) / 2.0
-    send(mut d, ui.Input.Down { x: a.x + 40.0, y })
-    send(mut d, ui.Input.Up { x: a.x + 40.0, y })
+    click_xy(mut d, a.x + 40.0, y)
     assert d.app.file().doc.selection() == .Some((7, 7))
     assert lands("| a${" ".repeat(70)}| b |\n|${"-".repeat(72)}|---|\n| x${" ".repeat(70)}| needle |", "needle")
+}
+test "a click on a word behind marks puts the caret there" {
+    for (text, word) in [
+        ("Run ~*.txt files~ today.", "files"), ("Run ~*.txt files~ today.", "*.txt"), ("one [r][ two three\n\n[r]: /x", "three"), ("Try ~*[r][*a~ again today.\n\n[r]: /x", "again"), ("a [r][b [c] d] e f\n\n[r]: /x", "f"), ("a [r][ ] e f\n\n[r]: /x", "f"), ("See [me][\u{c}]*]* again today.\n\n[\u{c}]: /u", "again"), ("a [r][ *]* f\n\n[r]: /x", "f"), ("a [b][R] e f\n\n[r]: /x", "f"), ("Run ~*.txt files~", "files"), ("~b~*c d* e", "c"), ("a ~b~ c ~~d e~~ f", "f"), ("a ~b~ c ~~d e~~ f", "e"),
+        ("one \\*two &amp; three", "three"), ("*a* **b c** `d e` f g", "g"), ("[a b][r] c d\n\n[r]: /x", "d")
+    ] {
+        let d = open(text)
+        assert click_word(mut d, word).starts_with(word)
+    }
+    // Not at the bracket of the label.
+    let d = open("See [me][\u{c}]*]* again.\n\n[\u{c}]: /u")
+    assert click_word(mut d, "]").starts_with("]* again")
 }

@@ -55,6 +55,3 @@ priv fn take_last_word(mut line: Vec<Piece>, room: f32) -> Vec<Piece> {
     line.truncate(from)
     word
 }
-
-/// Whether a forced break ends `line`.
-pub fn is_broken(line: Vec<Piece>) -> bool { !line.is_empty() && line[line.len() - 1].hard }

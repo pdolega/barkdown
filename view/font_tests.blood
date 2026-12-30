@@ -58,8 +58,7 @@ test "the shortcut and the button change the font, without the font file it stay
     let mono = font_of(d, "text")
     assert text_of(d, button) == "mono" && mono != serif
     let r = rect(d, button)
-    send(mut d, ui.Input.Down { x: r.x + 5.0, y: r.y + 5.0 })
-    send(mut d, ui.Input.Up { x: r.x + 5.0, y: r.y + 5.0 })
+    click_xy(mut d, r.x + 5.0, r.y + 5.0)
     assert font_of(d, "text") == serif
     d.app.has_literata = false
     redraw(mut d)

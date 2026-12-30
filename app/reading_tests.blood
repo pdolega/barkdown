@@ -24,8 +24,7 @@ test "Cmd+E shows the finished page and goes back to the caret, the footer says 
     say(mut d, "X")
     assert d.app.file().doc.text.contains("**Xbold**")
     let r = rect(d, ui.key("root").child("footer").child("mode"))
-    send(mut d, ui.Input.Down { x: r.x + 5.0, y: r.y + 5.0 })
-    send(mut d, ui.Input.Up { x: r.x + 5.0, y: r.y + 5.0 })
+    click_xy(mut d, r.x + 5.0, r.y + 5.0)
     assert mode(d) == "read"
 }
 test "while reading nothing edits: clicks, typing, Enter, Backspace, paste, bold" {
@@ -44,12 +43,10 @@ test "while reading nothing edits: clicks, typing, Enter, Backspace, paste, bold
 test "a task can be ticked while reading, and a link opens with a plain click" {
     let d = reading(PAGE)
     let r = word_rect(d, "task")
-    send(mut d, ui.Input.Down { x: r.x - 14.0, y: r.y + r.h / 2.0 })
-    send(mut d, ui.Input.Up { x: r.x - 14.0, y: r.y + r.h / 2.0 })
+    click_xy(mut d, r.x - 14.0, r.y + r.h / 2.0)
     assert d.app.file().doc.text.contains("- [x] task") && !is_editing(d)
     let l = word_rect(d, "link")
-    send(mut d, ui.Input.Down { x: l.x + 3.0, y: l.y + 3.0 })
-    send(mut d, ui.Input.Up { x: l.x + 3.0, y: l.y + 3.0 })
+    click_xy(mut d, l.x + 3.0, l.y + 3.0)
     assert d.app.work.any({ job => job.work == .FollowLink("https://e.com") })
 }
 test "finding marks the match on the finished page and scrolls there" {
@@ -184,6 +181,10 @@ test "empty cells are copied, too, wherever the table is" {
     let d = reading("An introductory paragraph with more than fifty characters.\n\n| a | b |\n|---|---|\n|  | x |\n| y |  |")
     drag(mut d, "a", "y")
     assert copied(mut d) == "a\tb\n\tx\ny"
+    // Taken whole, the table keeps the last column, too.
+    let whole = reading("| a | b |\n|---|---|\n|  | x |\n| y |  |")
+    hit(mut whole, .Char { ch: 'a' }, CMD)
+    assert copied(mut whole) == "a\tb\n\tx\ny\t"
 }
 test "wrapped lines are copied as one, wherever they broke" {
     let text = "word ".repeat(60).trim_end()
@@ -235,11 +236,6 @@ test "a link opens when the hand shakes a little, not after a drag" {
         release_at(mut d, if back { x } else { x + dx }, y)
         assert d.app.work.any({ job => job.work is .FollowLink(_) }) == opens
     }
-}
-test "empty table cells keep their column when copied" {
-    let d = reading("| a | b |\n|---|---|\n|  | x |\n| y |  |")
-    hit(mut d, .Char { ch: 'a' }, CMD)
-    assert copied(mut d) == "a\tb\n\tx\ny\t"
 }
 test "after a button or a task the keyboard is back on the page" {
     let d = reading(PAGE)
