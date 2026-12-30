@@ -1,0 +1,30 @@
+name: CI without a push
+
+# For pull requests whose pushes do not run `ci.yml`: from forks and from
+# release-please. The others are skipped here, as macOS minutes are dear in a
+# private repository. The job has a name of its own, so that a skipped one
+# cannot pass for the one in `ci.yml`.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-no-push-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Fork or release, check, lint, test and build
+    if: >-
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      github.event.pull_request.user.login == 'github-actions[bot]'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/verify
+      - run: ./bundle.sh
