@@ -85,6 +85,7 @@ The prompt comes back at once. When Shrike is running already, its window takes 
 | Double-click, Esc | Write where you clicked, back to reading |
 | Cmd+Shift+L, Cmd+Shift+F | Light or dark, mono or serif |
 | Cmd+=, Cmd+-, Cmd+0 | Text size |
+| Shift+click | Select from the last click to here |
 | Cmd+click | Follow a link while editing |
 
 Good to know:

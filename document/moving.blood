@@ -46,6 +46,24 @@ pub fn Document.select_to(mut d: Document, to: u64) {
     select_in(mut d, if is_one { editor_on(d, first, 0) } else { editor_over(d, first, last, d.blocks[first].start, std.num.max(content_end(d, last), hi)) }, from, caret)
 }
 
+/// `select_to` for a press on block `block`, which `to` is in. The page knows the
+/// editor by that block then, so the pointer can drag on from there.
+pub fn Document.extend_into(mut d: Document, block: u64, to: u64) {
+    d.select_to(to)
+    on_editor(mut d) { mut e => if !e.is_gap() && block >= e.block && block <= e.last_block() { e.home = block } }
+}
+
+/// Selects from where the selection began to the end of the text. On the fresh
+/// line after it there is nothing to select.
+pub fn Document.extend_to_end(mut d: Document) {
+    let .Some(e) = d.editor else { return }
+    if d.blocks.is_empty() { return }
+    let last = d.blocks.len() - 1
+    if e.is_gap() && e.block == last { return }
+    // With the closing fence of code there, unless it began in that code.
+    d.select_to(content_end(d, last))
+}
+
 /// Goes on in `e` with `anchor` to `caret`, both in the document, selected.
 priv fn select_in(mut d: Document, move e: Editor, anchor: u64, caret: u64) {
     let end = e.start + e.text.len()

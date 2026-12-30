@@ -95,12 +95,14 @@ pub fn draw_noting(app: shrike.state.App, mut v: ui.View<Msg>) -> Vec<shrike.sta
                     }
                     // A drag may go on into any block.
                     if app.is_reading() { v.on_input(|move ev| reading_reply(app, pages, margin, move ev)) }
-                    // The empty space under the text: clicking it starts a new line.
+                    // The empty space under the text: clicking it starts a new line,
+                    // with Shift it selects down to the end.
                     v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * EMPTY) }) { mut v =>
                         v.col_ix(page_number(app.file()), ui.Box { w: .Fill, h: .Fill }) { mut v => v.spacer("pad", .Fill, .Fill) }
                     }
-                    let below = if app.is_reading() { Msg.Read(.Nothing) } else { Msg.Edit(.FocusEnd) }
-                    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(below) } else { .Pass })
+                    let below = if app.is_reading() { Msg.Read(.Nothing) } else { Msg.Edit(.FocusEnd {}) }
+                    let to_end = if app.is_reading() { Msg.Read(.ToEnd) } else { Msg.Edit(.FocusEnd { extend: true }) }
+                    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(if ev.mods.shift { to_end } else { below }) } else { .Pass })
                 }
                 draw_scrollbar(app, mut v)
                 if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.about { draw_about(app, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
@@ -233,7 +235,7 @@ priv fn draw_rendered(app: shrike.state.App, ix: u64, width: f32, mut v: ui.View
         }
     }
     if app.is_reading() { return (std.mem.take(mut ink.rows), h + space) }
-    v.on_input(|move ev| rendered_reply(ix, ink.rows, app.hover, move ev))
+    v.on_input(|move ev| rendered_reply(ix, ink.rows, app.hover, app.file().doc.editor is .Some(_), move ev))
     ([], h + space)
 }
 
