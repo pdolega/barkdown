@@ -21,19 +21,32 @@ pub fn draw_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     learn_page(mut w, mut app, drawn, !w.draft.measure_miss)
 }
 
-/// How tall the visible part of the page is, in a window `window_h` tall. While
-/// it draws, the scene may not know: then the bars are as they were.
-priv fn view_height(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, window_h: f32) -> f32 {
-    if w.rect_of(shrike.view.scroll_id()) is .Some(area) { std.num.min(area.h, window_h) } else { window_h - app.bars }
+/// How tall the bars around the page are on screen. The window may have another size
+/// by now, so both heights are from what was laid out.
+priv fn bars_shown(w: ui.Scene<shrike.view.Msg>) -> Option<f32> {
+    if w.rect_of(shrike.view.root_id()) is .Some(all) && w.rect_of(shrike.view.scroll_id()) is .Some(area) { .Some(std.num.max(all.h - area.h, 0.0)) } else { .None }
 }
 
-/// Takes note of what is on screen now: how tall the bars around the page are,
-/// and that no other widths will come for its text. True when the page has to be
-/// drawn again for keys to go where they should.
+/// How tall the visible part of the page is, in a window `window_h` tall. While
+/// it draws, the scene may not know: then it is as it was.
+priv fn view_height(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, window_h: f32) -> f32 {
+    let shown = if w.rect_of(shrike.view.scroll_id()) is .Some(area) { Option.Some(area.h) } else { app.page_h }
+    if shown is .Some(h) { std.num.min(h, window_h) } else { window_h - app.bars }
+}
+
+/// Takes note of what is on screen now: how tall the page and the bars around it
+/// are, and that no other widths will come for its text. True when the page has to
+/// be drawn again for keys to go where they should, or because it came out taller
+/// or lower than it was scrolled for.
 pub fn note_shown(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
     app.files[app.active].page.unsettled = .None
-    if w.rect_of(shrike.view.scroll_id()) is .Some(area) { app.bars = std.num.max(w.vp().h - area.h, 0.0) }
-    note_field(w, mut app)
+    if bars_shown(w) is .Some(bars) { app.bars = bars }
+    let is_off = false
+    if w.rect_of(shrike.view.scroll_id()) is .Some(area) {
+        app.page_h = .Some(area.h)
+        is_off = (area.h - app.file().page.planned_h()).abs() >= 1.0
+    }
+    note_field(w, mut app) || is_off
 }
 
 /// A click into a field of the find box, or back on the caret's line, only moves
@@ -62,7 +75,7 @@ priv fn drawn_block(app: shrike.state.App, id: ui.Id) -> Option<u64> { app.file(
 /// The visible part of the page, in a window `size` big.
 priv fn visible(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, size: ui.Size) -> shrike.state.Visible {
     let height = view_height(w, app, size.h)
-    shrike.state.Visible { top: shrike.view.page_top(app.file()), offset: w.scroll_of(shrike.view.scroll_id()), height, beyond: shrike.view.page_tail(size.h) - height }
+    shrike.state.Visible { top: shrike.view.page_top(app.file()), offset: w.scroll_of(shrike.view.scroll_id()), height, beyond: shrike.view.page_tail(size.h) - height, coming: size.h - (bars_shown(w) ?? app.bars) }
 }
 
 /// Picks the blocks to draw.

@@ -19,7 +19,7 @@ else
     ./build.sh --release -o "$app/MacOS/Shrike"
 fi
 cp -R assets/fonts "$app/Resources/assets/"
-cp assets/icon.png "$app/Resources/assets/"
+cp assets/about.jpg "$app/Resources/assets/"
 cp assets/Shrike.icns LICENSE "$app/Resources/"
 cp -R assets/licenses "$app/Resources/"
 cat > "$app/Info.plist" <<PLIST
