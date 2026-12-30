@@ -9,15 +9,15 @@ const UNAVAILABLE = { status: "Release data unavailable", label: "Latest on GitH
 export function offer(status, release) {
   if (status === 404) return NONE;
   if (status !== 200) return UNAVAILABLE;
-  const assets = release?.assets ?? [];
-  const zip = assets.find(({ name }) => /^Shrike-.+\.zip$/.test(name));
-  // `/download` counts on this name.
-  if (!zip || release.tag_name !== `v${zip.name.slice("Shrike-".length, -".zip".length)}`) return UNAVAILABLE;
+  const version = release?.tag_name?.slice(1);
+  const asset = (name) => release.assets.find((it) => it.name === name)?.browser_download_url;
+  // `/download` makes its address from this name.
+  if (!version || !asset(`Shrike-${version}.zip`)) return UNAVAILABLE;
   return {
-    version: release.tag_name,
+    version,
     date: new Date(release.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }),
     notes: release.html_url,
-    checksum: assets.find(({ name }) => name === `${zip.name}.sha256`)?.browser_download_url,
+    checksum: asset(`Shrike-${version}.zip.sha256`),
   };
 }
 

@@ -10,7 +10,9 @@ follow();
 
 const release = await latest();
 if (release.version) {
-  at("version").textContent = `${release.version} · `;
+  at("version").textContent = `v${release.version} · `;
+  // The very one that is shown, also when a newer one comes out meanwhile.
+  at("button").href = `/download?version=${release.version}`;
   at("date").textContent = ` · ${release.date}`;
   at("notes").href = release.notes;
   if (release.checksum) {

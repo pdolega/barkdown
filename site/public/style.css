@@ -28,7 +28,7 @@ a:hover { text-decoration-thickness: 2px; }
 .meta { font: 14px/20px var(--mono); color: var(--quiet); }
 .external { width: 14px; height: 14px; }
 
-.top { display: flex; justify-content: space-between; align-items: center; height: 97px; border-bottom: 1px solid var(--rule); }
+.top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; min-height: 97px; border-bottom: 1px solid var(--rule); }
 .top a { text-decoration: none; }
 .top nav a:hover, .source:hover, footer a:hover { text-decoration: underline; }
 .word { font: 38px/1 ui-serif, "New York", Georgia, serif; letter-spacing: -1.3px; }
@@ -53,7 +53,6 @@ h1 em { display: block; }
 #date { white-space: nowrap; }
 
 /* No release to offer: the button leads to GitHub, and says why. */
-#status:empty { display: none; }
 .elsewhere #status { margin-bottom: 14px; }
 .elsewhere .button { width: 276px; height: 56px; padding: 0 24px; font-weight: 400; font-size: 16px; }
 .elsewhere .button .arrow, .elsewhere .details { display: none; }
@@ -68,7 +67,7 @@ h1 em { display: block; }
 .feather-3 { stop-color: light-dark(#101619, #52656B); }
 
 .preview { display: grid; grid-template-columns: 1fr auto; align-items: center; padding-bottom: 36px; border-bottom: 1px solid var(--rule); }
-.window { grid-column: 1 / -1; position: relative; height: 448px; margin-bottom: 26px; border: 1px solid light-dark(#C6C8C1, #516065); border-radius: 16px; background: light-dark(#FAFAF8, #18181A); color: light-dark(#3A3C40, #C8C8C5); font: 20px/33px var(--mono); }
+.window { grid-column: 1 / -1; position: relative; min-height: 448px; margin-bottom: 26px; padding-bottom: 40px; border: 1px solid light-dark(#C6C8C1, #516065); border-radius: 16px; background: light-dark(#FAFAF8, #18181A); color: light-dark(#3A3C40, #C8C8C5); font: 20px/33px var(--mono); }
 .preview:has(#light:checked) .window { color-scheme: light; }
 .preview:has(#dark:checked) .window { color-scheme: dark; }
 .lights { position: absolute; left: 19px; top: 22px; width: 52px; height: 12px; }
@@ -107,13 +106,12 @@ footer nav { gap: 44px; color: var(--quiet); }
 
 @media (max-width: 900px) {
   .lead { max-width: 17em; }
-  .window { height: auto; min-height: 448px; padding-bottom: 40px; }
   .actions { flex-direction: column; align-items: flex-start; gap: 18px; }
 }
 
 @media (max-width: 700px) {
   :root { --margin: 24px; }
-  .top { height: 77px; }
+  .top { min-height: 77px; }
   .word { font-size: 30px; }
   .top .seal { width: 16px; height: 17px; }
   .top nav { gap: 29px; font-size: 14px; }

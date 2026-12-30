@@ -6,7 +6,7 @@ The website of Shrike: plain files in `public/`, and one [Pages Function](https:
 |---|---|
 | `public/` | What is served. `_headers` has the security policy |
 | `public/release.js` | What the page offers, from GitHub's answer about the latest release |
-| `functions/download.js` | `/download`: sends the click to `Shrike-<version>.zip` of the latest release |
+| `functions/download.js` | `/download`: sends the click to `Shrike-<version>.zip`, of the version that the page shows or else of the latest release |
 | `test/` | `node --test` in this folder runs them (Node 22.7 or newer) |
 
 To see it as Cloudflare serves it, in this folder:
@@ -42,7 +42,7 @@ The zone `shrike.md` is on Cloudflare already, with **SSL/TLS → Full (strict)*
    | Root directory (advanced) | `site` |
 
    The output directory is inside the root directory, so together they are `site/public`.
-2. **Settings → Build → Build watch paths**: include `site/*` in place of `*`. Other commits then deploy nothing.
+2. **Settings → Build → Build watch paths**: include `site/*` in place of `*`. Other commits then deploy nothing, except in a push of 20 commits or more, or an empty one, which Cloudflare always builds.
 3. **Metrics → Web Analytics → Enable**. Cloudflare adds its script with the next deployment, so run **Retry deployment** on the latest one. No token goes into this repository.
 4. **Custom domains → Set up a custom domain**: `shrike.md`. Cloudflare makes the DNS record.
 5. `www.shrike.md` goes to `shrike.md` ([Cloudflare's guide](https://developers.cloudflare.com/pages/how-to/www-redirect/)). Do not add it to the Pages project.
@@ -56,7 +56,7 @@ Afterwards each push to `main` that changes `site/` goes live. Other branches ge
 Without cookies, storage in the browser or a consent banner:
 
 - **Page views:** Web Analytics of the Pages project.
-- **Clicks on Download:** **Functions Metrics** of the project. `/download` is its only Function, so requests are clicks. A second one would mix the numbers.
+- **Clicks on Download:** **Functions Metrics** of the project. `/download` is its only Function, so requests are about the clicks, with those of a few bots. A second Function would mix the numbers.
 - **Finished downloads:** GitHub's `download_count`:
   `gh api repos/pdolega/shrike/releases --jq '.[].assets[] | "\(.name) \(.download_count)"'`
 

@@ -11,8 +11,8 @@ const release = (...names) => ({
 });
 
 test("a release gives its version, date, notes and checksum", () => {
-  assert.deepEqual(offer(200, release("Shrike-0.3.0.zip.sha256", "Shrike-0.3.0.zip")), {
-    version: "v0.3.0",
+  assert.deepEqual(offer(200, release("Shrike-0.3.0-symbols.zip", "Shrike-0.3.0.zip.sha256", "Shrike-0.3.0.zip")), {
+    version: "0.3.0",
     date: "31 Dec 2026",
     notes: "https://github.com/pdolega/shrike/releases/tag/v0.3.0",
     checksum: "https://github.com/pdolega/shrike/releases/download/v0.3.0/Shrike-0.3.0.zip.sha256",
@@ -21,7 +21,7 @@ test("a release gives its version, date, notes and checksum", () => {
 
 test("a release without a checksum is offered without one", () => {
   const { version, checksum } = offer(200, release("Shrike-0.3.0.zip"));
-  assert.equal(version, "v0.3.0");
+  assert.equal(version, "0.3.0");
   assert.equal(checksum, undefined);
 });
 
@@ -33,6 +33,18 @@ test("a release without the zip that /download gives is not offered", () => {
   for (const names of [[], ["Shrike-0.3.0.zip.sha256"], ["Shrike-0.2.0.zip"], ["Barkdown-0.3.0.zip"]]) {
     assert.equal(offer(200, release(...names)).status, "Release data unavailable", names.join());
   }
+});
+
+test("the page asks GitHub about the latest release, and tells it nothing else", async (t) => {
+  const github = t.mock.method(globalThis, "fetch", async () => Response.json(release("Shrike-0.3.0.zip")));
+  assert.equal((await latest()).version, "0.3.0");
+  const [address, options] = github.mock.calls[0].arguments;
+  assert.equal(address, "https://api.github.com/repos/pdolega/shrike/releases/latest");
+  assert.equal(options.credentials, "omit");
+  assert.equal(options.referrerPolicy, "no-referrer");
+
+  t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 404 }));
+  assert.equal((await latest()).status, "No stable release yet");
 });
 
 test("a refusal, a broken answer and no network all lead to the releases on GitHub", async (t) => {
