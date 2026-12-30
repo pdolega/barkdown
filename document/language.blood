@@ -1,5 +1,5 @@
 /// The language of a fenced code block: the first word after its opening fence.
-namespace barkdown.document
+namespace shrike.document
 
 /// Whether block `ix` has a place for a language that `set_language` can fill.
 pub fn Document.takes_language(d: Document, ix: u64) -> bool { ix < d.blocks.len() && is_closed_fence(d, ix) }
@@ -29,10 +29,10 @@ pub fn Document.set_language(mut d: Document, language: str, typing: bool = fals
     if !e.is_code() { return }
     let (ix, sel) = (e.block, e.sel)
     let start = d.blocks[ix].start
-    let end = barkdown.source.line_end(d.text, start)
-    let at = barkdown.source.skip_spaces(d.text, start, end)
-    at += barkdown.source.run_len(d.text, at, end, d.text.byte(at))
-    let word = barkdown.source.skip_spaces(d.text, at, end)
+    let end = shrike.source.line_end(d.text, start)
+    let at = shrike.source.skip_spaces(d.text, start, end)
+    at += shrike.source.run_len(d.text, at, end, d.text.byte(at))
+    let word = shrike.source.skip_spaces(d.text, at, end)
     let rest = word
     while rest < end && d.text.byte(rest) != ' ' { rest += 1 }
     if d.text[word..rest] == language { return }

@@ -1,9 +1,9 @@
 /// The focused block's editor, painted by hand: selection, words, caret.
-namespace barkdown.view
+namespace shrike.view
 
 /// Where everything of the editor is. Clicks and arrow keys read it too.
 priv struct EditorLayout {
-    rows: Vec<barkdown.layout.SourceRow>
+    rows: Vec<shrike.layout.SourceRow>
     caret_row: u64
     caret_x: f32
     serif: bool
@@ -20,7 +20,7 @@ priv struct EditorLayout {
     bottom: f32 = 0.0
     /// Over several blocks, those that are laid out, and from where to where the
     /// others leave room.
-    parts: Vec<barkdown.state.Drawn> = []
+    parts: Vec<shrike.state.Drawn> = []
     gaps: Vec<(f32, f32)> = []
 }
 
@@ -33,23 +33,23 @@ priv const NEAR: u64 = 4000
 
 /// The document offset at `x` on the row that follows the editor in the block
 /// below or above it.
-priv fn offset_beside(doc: barkdown.document.Document, down: bool, x: f32, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) -> Option<u64> {
+priv fn offset_beside(doc: shrike.document.Document, down: bool, x: f32, look: shrike.state.Look, width: f32, mut v: ui.View<Msg>) -> Option<u64> {
     let .Some((start, end)) = doc.line_beside(down) else { return .None }
     if end - start > NEAR {
         if down { end = doc.text.floor_char_boundary(start + NEAR) } else { start = doc.text.floor_char_boundary(end - NEAR) }
     }
-    let rows = barkdown.layout.source_rows(doc.text[start..end], width, look.scale, tight(look), false) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
-    .Some(start + barkdown.layout.offset_on_row(rows, if down { 0 } else { rows.len() - 1 }, x, look.serif))
+    let rows = shrike.layout.source_rows(doc.text[start..end], width, look.scale, tight(look), false) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+    .Some(start + shrike.layout.offset_on_row(rows, if down { 0 } else { rows.len() - 1 }, x, look.serif))
 }
 
 /// Lays out an editor over several blocks: those of them that the page draws, and
 /// those around the caret, for the keys that go by rows. The last block takes
 /// `space` more under it.
-priv fn lay_out_blocks(f: barkdown.state.OpenFile, e: barkdown.document.Editor, space: f32, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) -> EditorLayout {
+priv fn lay_out_blocks(f: shrike.state.OpenFile, e: shrike.document.Editor, space: f32, look: shrike.state.Look, width: f32, mut v: ui.View<Msg>) -> EditorLayout {
     let end = e.last_block() + 1
     let (near, far) = f.doc.around_caret()
-    let rows: Vec<barkdown.layout.SourceRow> = []
-    let parts: Vec<barkdown.state.Drawn> = []
+    let rows: Vec<shrike.layout.SourceRow> = []
+    let parts: Vec<shrike.state.Drawn> = []
     let gaps: Vec<(f32, f32)> = []
     let y: f32 = 0.0
     let i = e.block
@@ -65,34 +65,34 @@ priv fn lay_out_blocks(f: barkdown.state.OpenFile, e: barkdown.document.Editor, 
         }
         let (first, last) = f.doc.sharing_line(i)
         let (from, to) = f.doc.part_of_editor(first, last)
-        let part = barkdown.layout.rows_of_part(e.text, from, to, y, width, look.scale, tight(look)) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+        let part = shrike.layout.rows_of_part(e.text, from, to, y, width, look.scale, tight(look)) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
         let bottom = part[part.len() - 1].y + part[part.len() - 1].h
         // Of blocks that share a line, each reaches to the row the next starts on.
         let (top, j) = (y, 0u64)
         for k in first..last {
             let next = f.doc.blocks[k + 1].start - e.start
             while j + 1 < part.len() && part[j + 1].start <= next { j += 1 }
-            parts.push(barkdown.state.Drawn { ix: k, height: part[j].y - top, is_source: true })
+            parts.push(shrike.state.Drawn { ix: k, height: part[j].y - top, is_source: true })
             top = part[j].y
         }
-        parts.push(barkdown.state.Drawn { ix: last, height: bottom - top + if last + 1 == end { space } else { 0.0 }, is_source: true })
+        parts.push(shrike.state.Drawn { ix: last, height: bottom - top + if last + 1 == end { space } else { 0.0 }, is_source: true })
         rows.append_move(move part)
         y = bottom
         i = last + 1
     }
-    let caret_row = barkdown.layout.row_of(rows, e.sel.caret)
+    let caret_row = shrike.layout.row_of(rows, e.sel.caret)
     let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)
     EditorLayout { rows, caret_row, caret_x, goal_x: caret_x, serif: look.serif, plain: false, height: y, bottom: y, parts, gaps }
 }
 
-priv fn lay_out(e: barkdown.document.Editor, language: str, look: barkdown.state.Look, width: f32, plain: bool, mut v: ui.View<Msg>) -> EditorLayout {
+priv fn lay_out(e: shrike.document.Editor, language: str, look: shrike.state.Look, width: f32, plain: bool, mut v: ui.View<Msg>) -> EditorLayout {
     // Code sits inset in the same box the rendered block draws, so entering
     // and leaving it does not move its text.
-    let inset = if e.is_code() { ui.Size { w: CODE_PAD_X, h: barkdown.layout.STRIP_H * look.scale + barkdown.layout.CODE_PAD_Y } } else { ui.Size { w: 0.0, h: 0.0 } }
+    let inset = if e.is_code() { ui.Size { w: CODE_PAD_X, h: shrike.layout.STRIP_H * look.scale + shrike.layout.CODE_PAD_Y } } else { ui.Size { w: 0.0, h: 0.0 } }
     let rows = if e.is_code() { code_rows(e.text, language, width - 2.0 * inset.w, look, mut v) } else {
-        barkdown.layout.source_rows(e.text, width, look.scale, tight(look), plain) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+        shrike.layout.source_rows(e.text, width, look.scale, tight(look), plain) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
     }
-    let caret_row = barkdown.layout.row_of(rows, e.sel.caret)
+    let caret_row = shrike.layout.row_of(rows, e.sel.caret)
     if e.is_gap() {
         // The file may hold many blank lines here; one is drawn.
         rows = [rows[caret_row].clone()]
@@ -106,12 +106,12 @@ priv fn lay_out(e: barkdown.document.Editor, language: str, look: barkdown.state
     let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)
     let last = rows[rows.len() - 1]
     let bottom = last.y + last.h
-    let height = bottom + if e.is_code() { barkdown.layout.CODE_PAD_Y } else { 0.0 }
+    let height = bottom + if e.is_code() { shrike.layout.CODE_PAD_Y } else { 0.0 }
     EditorLayout { rows, caret_row, caret_x, goal_x: caret_x, serif: look.serif, plain, height, bottom }
 }
 
 /// The x of offset `at` on row `r`, measured in each piece's own font.
-priv fn x_of(r: barkdown.layout.SourceRow, at: u64, look: barkdown.state.Look, mut v: ui.View<Msg>) -> f32 {
+priv fn x_of(r: shrike.layout.SourceRow, at: u64, look: shrike.state.Look, mut v: ui.View<Msg>) -> f32 {
     let x = r.x
     let left = at - r.start
     for p in r.pieces {
@@ -126,7 +126,7 @@ priv fn x_of(r: barkdown.layout.SourceRow, at: u64, look: barkdown.state.Look, m
 
 /// Answers how tall it is. Of its rows it paints those in `part`, from where to where.
 /// While the `field` for the language is open, the caret is there.
-priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, part: (f32, f32), language: str, field: Option<view barkdown.state.LanguageField>, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) -> f32 {
+priv fn paint_editor(e: shrike.document.Editor, layout: EditorLayout, part: (f32, f32), language: str, field: Option<view shrike.state.LanguageField>, look: shrike.state.Look, width: f32, mut v: ui.View<Msg>) -> f32 {
     let height = layout.height
     let from = std.slice.partition_point(layout.rows) { r => r.y + r.h <= part.0 }
     let to = std.num.max(std.slice.partition_point(layout.rows) { r => r.y < part.1 }, from)
@@ -136,7 +136,7 @@ priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, part: (f
     for r in rows { paint_row(r, layout.plain, look, mut v) }
     let row = layout.rows[layout.caret_row]
     // As tall as the letters ask for, not the whole airy line.
-    let tall = std.num.min(row.h, barkdown.layout.letter_height(row.size))
+    let tall = std.num.min(row.h, shrike.layout.letter_height(row.size))
     if field is .None { fill(ui.Rect.new(layout.caret_x, row.y + (row.h - tall) / 2.0, 1.5, tall), strong(look.light), mut v) }
     if e.ime is .Some(pre) { paint_composition(pre.text, style_at(row, e.sel.caret), row, layout.caret_x, look, mut v) }
     v.stack("ed", ui.Box { w: .Fill, h: .Fixed(height) }) { mut v =>
@@ -162,7 +162,7 @@ priv fn leave_out(name: str, from: f32, to: f32, mut v: ui.View<Msg>) {
     v.col(name, ui.Box { w: .Hug, h: .Hug, pad: top_left(0.0, from) }) { mut v => v.spacer("skipped", .Fixed(1.0), .Fixed(to - from)) }
 }
 
-priv fn paint_selection(e: barkdown.document.Editor, rows: [barkdown.layout.SourceRow], look: barkdown.state.Look, mut v: ui.View<Msg>) {
+priv fn paint_selection(e: shrike.document.Editor, rows: [shrike.layout.SourceRow], look: shrike.state.Look, mut v: ui.View<Msg>) {
     let (lo, hi) = e.span()
     for r in rows {
         let a = std.num.max(lo, r.start)
@@ -173,7 +173,7 @@ priv fn paint_selection(e: barkdown.document.Editor, rows: [barkdown.layout.Sour
     }
 }
 
-priv fn paint_row(r: barkdown.layout.SourceRow, plain: bool, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+priv fn paint_row(r: shrike.layout.SourceRow, plain: bool, look: shrike.state.Look, mut v: ui.View<Msg>) {
     let x = r.x
     if !plain { paint_marks(r.pieces, ui.Rect.new(r.x, r.y, r.w, r.h), r.size, r.quotes > 0, look, mut v) }
     for p in r.pieces {
@@ -201,9 +201,9 @@ priv fn paint_row(r: barkdown.layout.SourceRow, plain: bool, look: barkdown.stat
 
 /// The style of the text just before offset `at`, which typing goes on in; at
 /// the start of the text, that of its first word.
-priv fn style_at(r: barkdown.layout.SourceRow, at: u64) -> barkdown.blocks.RunStyle {
+priv fn style_at(r: shrike.layout.SourceRow, at: u64) -> shrike.blocks.RunStyle {
     let end = r.start
-    let style = barkdown.blocks.RunStyle {}
+    let style = shrike.blocks.RunStyle {}
     for p in r.pieces {
         end += p.text.len()
         if !(p.ink is .Text) { continue }
@@ -214,7 +214,7 @@ priv fn style_at(r: barkdown.layout.SourceRow, at: u64) -> barkdown.blocks.RunSt
 }
 
 /// IME text being composed, underlined right after the caret.
-priv fn paint_composition(text: str, style: barkdown.blocks.RunStyle, row: barkdown.layout.SourceRow, x: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+priv fn paint_composition(text: str, style: shrike.blocks.RunStyle, row: shrike.layout.SourceRow, x: f32, look: shrike.state.Look, mut v: ui.View<Msg>) {
     let font = font_for(style, look, row.size)
     let w = v.measure_text(text, font)
     let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, row.y, w, row.h), color: muted(look.light), font })
@@ -223,7 +223,7 @@ priv fn paint_composition(text: str, style: barkdown.blocks.RunStyle, row: barkd
 
 /// The bars of the quotes, as on the rendered page: one down all the lines that
 /// follow each other in it.
-priv fn place_bars(rows: [barkdown.layout.SourceRow], light: bool, mut v: ui.View<Msg>) {
+priv fn place_bars(rows: [shrike.layout.SourceRow], light: bool, mut v: ui.View<Msg>) {
     v.stack("bars", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let n: u64 = 0
         let deepest: u64 = 0
@@ -235,7 +235,7 @@ priv fn place_bars(rows: [barkdown.layout.SourceRow], light: bool, mut v: ui.Vie
                 while k < rows.len() && rows[k].quotes > depth { k += 1 }
                 if k > top {
                     let h = rows[k - 1].y + rows[k - 1].h - rows[top].y
-                    v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(depth.to_f32() * barkdown.layout.QUOTE_INDENT, rows[top].y) }) { mut v => draw_bar(h, light, mut v) }
+                    v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(depth.to_f32() * shrike.layout.QUOTE_INDENT, rows[top].y) }) { mut v => draw_bar(h, light, mut v) }
                     n += 1
                 }
                 k += 1
@@ -244,7 +244,7 @@ priv fn place_bars(rows: [barkdown.layout.SourceRow], light: bool, mut v: ui.Vie
     }
 }
 
-priv fn place_emoji(rows: [barkdown.layout.SourceRow], mut v: ui.View<Msg>) {
+priv fn place_emoji(rows: [shrike.layout.SourceRow], mut v: ui.View<Msg>) {
     let n: u64 = 0
     for r in rows {
         let x = r.x

@@ -6,7 +6,7 @@
 ///
 /// Numbers and flags are below 128, which keeps it valid text. Short ones fit into
 /// the `str` itself.
-namespace barkdown.blocks
+namespace shrike.blocks
 
 /// The source and the block in it, from whose start positions count.
 @derive(Copy)
@@ -151,7 +151,7 @@ priv fn line_starts(text: str, from: u64) -> Vec<u64> {
     let at: u64 = 0
     while at < text.len() {
         out.push(from + at)
-        at = std.num.min(barkdown.source.line_end(text, at) + 1, text.len())
+        at = std.num.min(shrike.source.line_end(text, at) + 1, text.len())
     }
     out
 }

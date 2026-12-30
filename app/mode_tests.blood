@@ -1,6 +1,6 @@
 // Reading or writing belongs to each file: a blank page is for writing, a file
 // that was opened is for reading.
-namespace barkdown.tests
+namespace shrike.tests
 
 /// The start page as it is with the config file as it is now, and `names` opened
 /// from /d on top of it.
@@ -23,9 +23,10 @@ test "a blank page can be written on from the start, whatever mode the config ha
     }
 }
 test "the start page takes typing without a click, below its text" {
-    let d = open_in(barkdown.app.start_page(), 800.0, 600.0)
+    let d = open_in(shrike.app.start_page(), 800.0, 600.0)
     settle(mut d)
     let welcome = shown_text(d)
+    assert welcome.starts_with("# Shrike\n")
     assert d.app.file().is_untouched()
     say(mut d, "mine")
     assert shown_text(d) == "${welcome}\nmine"
@@ -79,9 +80,9 @@ test "a file that is opened again keeps the mode it had" {
     provide { std.sys.MemFs } {
         let d = session_with(["a.md", "b.md"])?
         hit(mut d, .Char { ch: 'e' }, CMD)
-        barkdown.app.open_all(mut d.app, ["/d/b.md"])
+        shrike.app.open_all(mut d.app, ["/d/b.md"])
         settle(mut d)
-        barkdown.app.open_all(mut d.app, ["/d/a.md"])
+        shrike.app.open_all(mut d.app, ["/d/a.md"])
         settle(mut d)
         assert d.app.files.len() == 2 && mode(d) == "edit"
     }
@@ -102,18 +103,18 @@ test "what is chosen for an opened file is kept for opened files, not for blank 
         let d = next_session()
         hit(mut d, .Char { ch: 'e' }, CMD)
         assert mode(d) == "read"
-        let _ = barkdown.app.save_settings(mut d.app)
+        let _ = shrike.app.save_settings(mut d.app)
         assert config_text() == "none"
         // An opened file flipped to writing does.
         let e = session_with(["a.md"])?
         hit(mut e, .Char { ch: 'e' }, CMD)
         assert mode(e) == "edit"
-        let _ = barkdown.app.save_settings(mut e.app)
+        let _ = shrike.app.save_settings(mut e.app)
         assert config_text().ends_with("\nmode = edit\n")
         assert mode(session_with(["a.md"])?) == "edit"
         // And back, with the footer's button.
         foot(mut e, "mode")
-        let _ = barkdown.app.save_settings(mut e.app)
+        let _ = shrike.app.save_settings(mut e.app)
         assert mode(session_with(["a.md"])?) == "read"
     }
 }
@@ -130,7 +131,7 @@ fn double_click(mut d: Desk, word: str) {
 fn reading_file(text: str) -> Desk needs { std.sys.Fs } fails { std.sys.IoError } {
     write("/d/x.md", text)?
     let d = next_session()
-    barkdown.app.open_all(mut d.app, ["/d/x.md"])
+    shrike.app.open_all(mut d.app, ["/d/x.md"])
     settle(mut d)
     d
 }
@@ -220,17 +221,17 @@ test "a double-click and Esc are remembered for the next file, as Cmd+E is" {
     provide { std.sys.MemFs } {
         let d = reading_file("some words")?
         double_click(mut d, "words")
-        let _ = barkdown.app.save_settings(mut d.app)
+        let _ = shrike.app.save_settings(mut d.app)
         assert mode(session_with(["a.md"])?) == "edit"
         hit(mut d, .Escape, PLAIN)
-        let _ = barkdown.app.save_settings(mut d.app)
+        let _ = shrike.app.save_settings(mut d.app)
         assert mode(session_with(["a.md"])?) == "read"
     }
 }
 /// What the pointer looks like in the middle of `r`.
 fn pointer_at(mut d: Desk, r: ui.Rect) -> ui.PointerCursor {
     send(mut d, ui.Input.Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
-    barkdown.app.pointer_over(d.w, d.app)
+    shrike.app.pointer_over(d.w, d.app)
 }
 test "the pointer is a text bar over a page that is edited, else an arrow" {
     let d = open("some words\n\n- [ ] task")
@@ -239,11 +240,11 @@ test "the pointer is a text bar over a page that is edited, else an arrow" {
     assert pointer_at(mut d, button) == .Default && pointer_at(mut d, words) == .Text
     // The mode changes under a pointer that stays where it is.
     hit(mut d, .Char { ch: 'e' }, CMD)
-    assert barkdown.app.pointer_over(d.w, d.app) == .Default
+    assert shrike.app.pointer_over(d.w, d.app) == .Default
     hit(mut d, .Char { ch: 'e' }, CMD)
-    assert barkdown.app.pointer_over(d.w, d.app) == .Text
+    assert shrike.app.pointer_over(d.w, d.app) == .Text
     let task = word_rect(d, "task")
     assert pointer_at(mut d, ui.Rect.new(task.x - 18.0, task.y, 8.0, task.h)) == .Default
     hit(mut d, .Char { ch: 'f' }, CMD)
-    assert pointer_at(mut d, rect(d, barkdown.view.find_id())) == .Default
+    assert pointer_at(mut d, rect(d, shrike.view.find_id())) == .Default
 }

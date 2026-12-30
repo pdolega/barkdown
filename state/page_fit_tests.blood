@@ -1,5 +1,5 @@
 // In the namespace of the page, to look into its heights.
-namespace barkdown.state
+namespace shrike.state
 
 /// The same page, that knows nothing of which blocks changed since.
 priv fn forgetful(f: OpenFile) -> OpenFile {
@@ -26,7 +26,7 @@ priv fn fit_run(from: u64, to: u64) -> str {
     for seed in from..to {
         let r = seed * 7919 + 11
         let text = std.text.join(["# h${i}\n\npara [x][r] ${i % 7}\n\n- a\n- b\n\n" for i in 0..60 + seed % 200], "")
-        let f = OpenFile { doc: barkdown.document.Document.new("${text}[r]: /one\n") }
+        let f = OpenFile { doc: shrike.document.Document.new("${text}[r]: /one\n") }
         let at = Visible { top: 10.0, offset: 0.0, height: 500.0 }
         for step in 0..40 {
             for _ in 0..step % 3 {
@@ -72,7 +72,7 @@ test "a place on a long page is found whatever is skipped on the way" {
 test "changes too long ago to be remembered are found by comparing" {
     let setting = Setting { width: 600.0, char_w: 8.0, scale: 1.0, plex: false, reading: false }
     let at = Visible { top: 10.0, offset: 0.0, height: 500.0 }
-    let f = OpenFile { doc: barkdown.document.Document.new(std.text.join(["para ${i}" for i in 0..40], "\n\n")) }
+    let f = OpenFile { doc: shrike.document.Document.new(std.text.join(["para ${i}" for i in 0..40], "\n\n")) }
     let _ = f.plan_page(setting, .None, .None, at)
     f.doc.select(0, 0)
     let _ = f.doc.type_text("# a\n\n")

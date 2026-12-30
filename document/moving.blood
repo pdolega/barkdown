@@ -1,5 +1,5 @@
 /// Moving the caret and the selection across blocks.
-namespace barkdown.document
+namespace shrike.document
 
 /// The selection as document offsets (anchor, caret).
 pub fn Document.selection(d: Document) -> Option<(u64, u64)> {
@@ -104,7 +104,7 @@ pub fn Document.around_caret(d: Document) -> (u64, u64) {
 /// are whole lines and leave nothing out.
 pub fn Document.part_of_editor(d: Document, first: u64, last: u64) -> (u64, u64) {
     let .Some(e) = d.editor else { return (0, 0) }
-    (if first <= e.block { 0 } else { barkdown.source.line_start(d.text, d.blocks[first].start) - e.start }, if last >= e.last_block() { e.text.len() } else { barkdown.source.line_start(d.text, d.blocks[last + 1].start) - e.start })
+    (if first <= e.block { 0 } else { shrike.source.line_start(d.text, d.blocks[first].start) - e.start }, if last >= e.last_block() { e.text.len() } else { shrike.source.line_start(d.text, d.blocks[last + 1].start) - e.start })
 }
 
 priv fn has_line_end(d: Document, from: u64, to: u64) -> bool { from < to && std.text.skip_bytes(d.text[from..to], 0) { b => b != '\n' } < to - from }
@@ -125,7 +125,7 @@ pub fn Document.line_beside(d: Document, down: bool) -> Option<(u64, u64)> {
 /// The first or last line of block `ix`.
 priv fn edge_line(d: Document, ix: u64, first: bool) -> (u64, u64) {
     let (start, end) = (d.blocks[ix].start, content_end(d, ix))
-    if first { (start, std.num.min(barkdown.source.line_end(d.text, start), end)) } else { (std.num.max(barkdown.source.line_start(d.text, end), start), end) }
+    if first { (start, std.num.min(shrike.source.line_end(d.text, start), end)) } else { (std.num.max(shrike.source.line_start(d.text, end), start), end) }
 }
 
 /// Whether offset `at` is on the blank lines between two blocks, which moving
@@ -211,7 +211,7 @@ pub fn Document.step_block(mut d: Document, down: bool) {
 
 /// Puts the caret on the heading that the link fragment `slug` names.
 pub fn Document.enter_heading(mut d: Document, slug: str) -> bool {
-    match barkdown.blocks.find_heading(d.blocks, d.text, slug) {
+    match shrike.blocks.find_heading(d.blocks, d.text, slug) {
         .Some(ix) => d.enter(ix, 0)
         .None => false
     }
@@ -272,7 +272,7 @@ priv fn land(d: Document, e: Editor, key: ui.KeyIn, line: (u64, u64)) -> u64 {
         .Left => line.1
         _ => {
             let text = d.text[line.0..line.1]
-            line.0 + ui.edit_snap(text, 0, text.len(), barkdown.source.column_offset(text, barkdown.source.column_at(e.text, e.sel.caret)))
+            line.0 + ui.edit_snap(text, 0, text.len(), shrike.source.column_offset(text, shrike.source.column_at(e.text, e.sel.caret)))
         }
     }
 }
@@ -293,7 +293,7 @@ priv fn paragraph_edge(d: Document, anchor: u64, at: u64, down: bool) -> u64 {
 }
 
 priv fn is_on_edge_line(e: Editor, down: bool) -> bool {
-    if down { barkdown.source.line_end(e.text, e.sel.caret) == e.text.len() } else { barkdown.source.line_start(e.text, e.sel.caret) == 0 }
+    if down { shrike.source.line_end(e.text, e.sel.caret) == e.text.len() } else { shrike.source.line_start(e.text, e.sel.caret) == 0 }
 }
 
 /// Up and Down that leave the editor: at its first or last line they step to

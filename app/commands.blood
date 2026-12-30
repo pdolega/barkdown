@@ -1,12 +1,12 @@
 /// What each command does: the place for a new one, next to its line in
 /// `config/shortcuts.blood`.
-namespace barkdown.app
+namespace shrike.app
 
 priv const ZOOM_STEP: i64 = 15
 
-priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Command, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, mut cmds: ui.Cmds<shrike.view.Msg>) {
     match command {
-        .NewFile => app.add(barkdown.document.Document.blank())
+        .NewFile => app.add(shrike.document.Document.blank())
         .OpenFile => app.queue(.Open)
         .Save => app.queue(.Save)
         .SaveAs => app.queue(.SaveAs)
@@ -16,7 +16,7 @@ priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Comman
         .ToggleSidebar => app.toggle_sidebar()
         .SearchFiles => if app.switcher is .Some(_) { app.close_switcher() } else {
             app.open_switcher()
-            cmds.focus(barkdown.view.switcher_field())
+            cmds.focus(shrike.view.switcher_field())
         }
         .Find | .Replace => {
             // There is nothing to replace while reading, and one box at a time.
@@ -39,7 +39,7 @@ priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Comman
         // A question about unsaved text comes first; it may lie in the way.
         .About => if app.leaving is .None {
             app.show_about(!app.about)
-            if app.about { cmds.focus(barkdown.view.about_id()) }
+            if app.about { cmds.focus(shrike.view.about_id()) }
         }
         .CycleWidth => app.config.width = app.config.width.next()
         .ZoomIn => app.config.zoom_by(ZOOM_STEP)

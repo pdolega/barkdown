@@ -1,5 +1,5 @@
 /// Rows of rendered text, and which source a point on them means.
-namespace barkdown.layout
+namespace shrike.layout
 
 /// One row of rendered text in block coordinates.
 pub struct RenderedRow {

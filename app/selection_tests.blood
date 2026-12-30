@@ -1,6 +1,6 @@
 // A selection over blocks is one editor over all of them, which may be the whole of
 // a long file. Only its rows near the visible part are painted; nobody may notice.
-namespace barkdown.tests
+namespace shrike.tests
 
 /// The texts and boxes the editor paints, but for its caret, and where they are in it.
 fn painted_rows(d: Desk) -> Vec<(str, ui.Rect)> {
@@ -15,14 +15,14 @@ fn painted_rows(d: Desk) -> Vec<(str, ui.Rect)> {
     for p in decl.paints { if decl.id[p.node.to_u64()] == own && p.mark.at.w != 1.5 { out.push(("", p.mark.at)) } }
     out
 }
-fn editor_node(d: Desk) -> ui.Id { if d.app.file().doc.editor is .Some(e) { barkdown.view.editor_id(e) } else { ui.Id.none() } }
+fn editor_node(d: Desk) -> ui.Id { if d.app.file().doc.editor is .Some(e) { shrike.view.editor_id(e) } else { ui.Id.none() } }
 
 /// What a window that shows the whole page paints in the part that `d` shows, but
 /// `d` does not; "" when there is nothing.
 fn unpainted(d: Desk, whole: Desk) -> str {
-    let page = rect(d, barkdown.view.scroll_id())
+    let page = rect(d, shrike.view.scroll_id())
     // The page may have been scrolled since it was laid out, as after its first draw.
-    let upper = scrolled(d) - (rect(d, editor_node(d)).y - rect(d, barkdown.view.column_id()).y)
+    let upper = scrolled(d) - (rect(d, editor_node(d)).y - rect(d, shrike.view.column_id()).y)
     let here = painted_rows(d)
     for (text, at) in painted_rows(whole) {
         if at.y + at.h <= upper || at.y >= upper + page.h { continue }
@@ -101,7 +101,7 @@ test "Shift with the arrows goes on beyond the rows that are painted" {
     assert unpainted(d, all_of(d)) == ""
 }
 test "in the window a long selection scrolled with the wheel is painted in time" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(400))
         let r = windowed(mut app)
         defer r.close()
@@ -110,34 +110,34 @@ test "in the window a long selection scrolled with the wheel is painted in time"
         r.invalidate(ui.app.MAIN)
         run_turns(mut r, mut app)
         post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
-        let t = barkdown.app.Turn {}
-        barkdown.app.finish_turn(mut r, mut app, mut t)
-        let around = barkdown.view.block_id(0)
+        let t = shrike.app.Turn {}
+        shrike.app.finish_turn(mut r, mut app, mut t)
+        let around = shrike.view.block_id(0)
         for _ in 0..40 {
             post(mut r, mut app, ui.engine.EV_SCROLL, 0, -100 * 16)
-            barkdown.app.finish_turn(mut r, mut app, mut t)
-            let _ = barkdown.app.pump(mut r, mut app, mut t)
-            let page = seen_at(mut r, barkdown.view.scroll_id()).0
-            let below = seen_at(mut r, barkdown.view.row_gap_id(around, true)).0
+            shrike.app.finish_turn(mut r, mut app, mut t)
+            let _ = shrike.app.pump(mut r, mut app, mut t)
+            let page = seen_at(mut r, shrike.view.scroll_id()).0
+            let below = seen_at(mut r, shrike.view.row_gap_id(around, true)).0
             assert below.h > 0.0 && below.y >= page.y + page.h
         }
-        assert seen_at(mut r, barkdown.view.row_gap_id(around, false)).0.h > 0.0
+        assert seen_at(mut r, shrike.view.row_gap_id(around, false)).0.h > 0.0
         // And back up.
         for _ in 0..30 {
             post(mut r, mut app, ui.engine.EV_SCROLL, 0, 100 * 16)
-            barkdown.app.finish_turn(mut r, mut app, mut t)
-            let _ = barkdown.app.pump(mut r, mut app, mut t)
-            let page = seen_at(mut r, barkdown.view.scroll_id()).0
-            let above = seen_at(mut r, barkdown.view.row_gap_id(around, false)).0
+            shrike.app.finish_turn(mut r, mut app, mut t)
+            let _ = shrike.app.pump(mut r, mut app, mut t)
+            let page = seen_at(mut r, shrike.view.scroll_id()).0
+            let above = seen_at(mut r, shrike.view.row_gap_id(around, false)).0
             assert above.y + above.h <= page.y
         }
         // `ui` lays out one frame for another window size before it is drawn anew.
         for h in [250i32, 1000] {
             post(mut r, mut app, ui.engine.EV_RESIZE, 800 * 16, h * 16)
-            barkdown.app.finish_turn(mut r, mut app, mut t)
-            let _ = barkdown.app.pump(mut r, mut app, mut t)
-            let page = seen_at(mut r, barkdown.view.scroll_id()).0
-            let below = seen_at(mut r, barkdown.view.row_gap_id(around, true)).0
+            shrike.app.finish_turn(mut r, mut app, mut t)
+            let _ = shrike.app.pump(mut r, mut app, mut t)
+            let page = seen_at(mut r, shrike.view.scroll_id()).0
+            let below = seen_at(mut r, shrike.view.row_gap_id(around, true)).0
             assert below.h > 0.0 && below.y >= page.y + page.h
             run_turns(mut r, mut app)
         }
@@ -165,12 +165,12 @@ test "a paragraph with a tall picture has its rows in sight at another size at o
     settle(mut d)
     click_block(mut d, 0)
     wheel(mut d, 3500.0)
-    d.w.input_with(mut d.app, ui.Input.Key { key: .Char { ch: '=' }, mods: CMD }, barkdown.view.draw, barkdown.app.on_cmd)
+    d.w.input_with(mut d.app, ui.Input.Key { key: .Char { ch: '=' }, mods: CMD }, shrike.view.draw, shrike.app.on_cmd)
     let was = d.app.look().scale
     draw_once(mut d)
-    let shown = scrolled(d) + rect(d, barkdown.view.column_id()).y
-    let below = rect(d, barkdown.view.row_gap_id(editor_node(d), true))
+    let shown = scrolled(d) + rect(d, shrike.view.column_id()).y
+    let below = rect(d, shrike.view.row_gap_id(editor_node(d), true))
     // Measured from where the page is scrolled to by now.
-    let y = below.y - rect(d, barkdown.view.column_id()).y - scrolled(d)
-    assert was > 1.0 && shown > 0.0 && (below.h <= 0.0 || y >= rect(d, barkdown.view.scroll_id()).h)
+    let y = below.y - rect(d, shrike.view.column_id()).y - scrolled(d)
+    assert was > 1.0 && shown > 0.0 && (below.h <= 0.0 || y >= rect(d, shrike.view.scroll_id()).h)
 }

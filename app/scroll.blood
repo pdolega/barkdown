@@ -1,6 +1,6 @@
 /// Scrolling and keyboard focus. Both need the page laid out, so the loop does
 /// them once the result of an input has been drawn.
-namespace barkdown.app
+namespace shrike.app
 
 /// Free space kept around what is scrolled into view on the page.
 priv const MARGIN: f32 = 32.0
@@ -13,68 +13,68 @@ priv const LEAST: f32 = 0.35
 priv const MAX_WAIT: u64 = 4
 
 /// Draws the window into the scene's draft.
-pub fn draw_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+pub fn draw_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     // Only asks what an input would do and is thrown away: what is on screen stays.
-    if w.draft.is_probe { return barkdown.view.draw(app, mut w.draft) }
+    if w.draft.is_probe { return shrike.view.draw(app, mut w.draft) }
     turn_page(mut w, mut app)
-    let drawn = barkdown.view.draw_noting(app, mut w.draft)
+    let drawn = shrike.view.draw_noting(app, mut w.draft)
     learn_page(mut w, mut app, drawn, !w.draft.measure_miss)
 }
 
 /// How tall the visible part of the page is, in a window `window_h` tall. While
 /// it draws, the scene may not know: then the bars are as they were.
-priv fn view_height(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App, window_h: f32) -> f32 {
-    if w.rect_of(barkdown.view.scroll_id()) is .Some(area) { std.num.min(area.h, window_h) } else { window_h - app.bars }
+priv fn view_height(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, window_h: f32) -> f32 {
+    if w.rect_of(shrike.view.scroll_id()) is .Some(area) { std.num.min(area.h, window_h) } else { window_h - app.bars }
 }
 
 /// Takes note of what is on screen now: how tall the bars around the page are,
 /// and that no other widths will come for its text. True when the page has to be
 /// drawn again for keys to go where they should.
-pub fn note_shown(w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) -> bool {
+pub fn note_shown(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
     app.files[app.active].page.unsettled = .None
-    if w.rect_of(barkdown.view.scroll_id()) is .Some(area) { app.bars = std.num.max(w.vp().h - area.h, 0.0) }
+    if w.rect_of(shrike.view.scroll_id()) is .Some(area) { app.bars = std.num.max(w.vp().h - area.h, 0.0) }
     note_field(w, mut app)
 }
 
 /// A click into a field of the find box, or back on the caret's line, only moves
 /// the keyboard there. A box over the page has to know, to give it back. True when
 /// it is news.
-priv fn note_field(w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) -> bool {
+priv fn note_field(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
     let f = app.active
     // On its way elsewhere.
     if app.files[f].scroll.focus_turns > 0 { return false }
     let .Some(find) = std.mem.replace(mut app.files[f].find, .None) else { return false }
     let at = w.focused()
     let was = app.files[f].in_find
-    let on_page = at == barkdown.view.gap_editor_id() || at == barkdown.view.column_id() || app.files[f].page.drawn_one({ ix => barkdown.view.block_id(ix) == at }) is .Some(_)
+    let on_page = at == shrike.view.gap_editor_id() || at == shrike.view.column_id() || app.files[f].page.drawn_one({ ix => shrike.view.block_id(ix) == at }) is .Some(_)
     if on_page { app.files[f].in_find = false }
-    if at == barkdown.view.find_id() || find.replacing && at == barkdown.view.replace_id() {
+    if at == shrike.view.find_id() || find.replacing && at == shrike.view.replace_id() {
         app.files[f].in_find = true
-        find.in_with = at == barkdown.view.replace_id()
+        find.in_with = at == shrike.view.replace_id()
     }
     app.files[f].find = .Some(move find)
     app.files[f].in_find != was
 }
 
 /// The visible part of the page, in a window `size` big.
-priv fn visible(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App, size: ui.Size) -> barkdown.state.Visible {
+priv fn visible(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, size: ui.Size) -> shrike.state.Visible {
     let height = view_height(w, app, size.h)
-    barkdown.state.Visible { top: barkdown.view.page_top(app.file()), offset: w.scroll_of(barkdown.view.scroll_id()), height, beyond: barkdown.view.page_tail(size.h) - height }
+    shrike.state.Visible { top: shrike.view.page_top(app.file()), offset: w.scroll_of(shrike.view.scroll_id()), height, beyond: shrike.view.page_tail(size.h) - height }
 }
 
 /// Picks the blocks to draw.
-priv fn plan_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+priv fn plan_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     let size = w.draft.vp()
     let at = visible(w, app, size)
-    let held: Option<u64> = if w.focused().is_none() { .None } else { app.file().page.drawn_one { ix => barkdown.view.block_id(ix) == w.focused() } }
-    let offset = app.files[app.active].plan_page(barkdown.view.page_setting(app, size.w), barkdown.view.edited_blocks(app.file()), held, at)
+    let held: Option<u64> = if w.focused().is_none() { .None } else { app.file().page.drawn_one { ix => shrike.view.block_id(ix) == w.focused() } }
+    let offset = app.files[app.active].plan_page(shrike.view.page_setting(app, size.w), shrike.view.edited_blocks(app.file()), held, at)
     if offset != at.offset { correct_offset(mut w, mut app, at.offset, offset) }
-    app.scrollbar.resize(app.file().page.range(barkdown.state.Visible { offset, ..at }).thumb())
+    app.scrollbar.resize(app.file().page.range(shrike.state.Visible { offset, ..at }).thumb())
 }
 
 /// Takes over how tall the blocks came out that were drawn. What is visible stays
 /// where it is, though blocks above it are taller or shorter than was guessed.
-pub fn learn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, drawn: Vec<barkdown.state.Drawn>, settled: bool) {
+pub fn learn_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, drawn: Vec<shrike.state.Drawn>, settled: bool) {
     let at = visible(w, app, w.draft.vp())
     let offset = app.files[app.active].page.learn(drawn, at, settled)
     if offset != at.offset { correct_offset(mut w, mut app, at.offset, offset) }
@@ -82,20 +82,20 @@ pub fn learn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
 }
 
 /// Whether the page on screen is scrolled close to where no blocks are drawn.
-pub fn has_run_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> bool {
-    let .Some(column) = w.rect_of(barkdown.view.column_id()) else { return false }
-    let offset = w.scroll_of(barkdown.view.scroll_id())
+pub fn has_run_out(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool {
+    let .Some(column) = w.rect_of(shrike.view.column_id()) else { return false }
+    let offset = w.scroll_of(shrike.view.scroll_id())
     let view_h = view_height(w, app, w.vp().h)
-    let around = if !app.is_reading() && app.file().doc.editor is .Some(e) { barkdown.view.editor_id(e) } else { ui.Id.none() }
+    let around = if !app.is_reading() && app.file().doc.editor is .Some(e) { shrike.view.editor_id(e) } else { ui.Id.none() }
     for is_inside in [false, true] {
-        for k in 0..barkdown.view.MAX_GAPS {
-            let .Some(gap) = w.rect_of(if is_inside { barkdown.view.editor_gap_id(around, k) } else { barkdown.view.gap_id(k) }) else { break }
+        for k in 0..shrike.view.MAX_GAPS {
+            let .Some(gap) = w.rect_of(if is_inside { shrike.view.editor_gap_id(around, k) } else { shrike.view.gap_id(k) }) else { break }
             let y = gap.y - column.y - offset
             if y < view_h * (1.0 + LEAST) && y + gap.h > -view_h * LEAST { return true }
         }
     }
     for below in [false, true] {
-        let .Some(gap) = w.rect_of(barkdown.view.row_gap_id(around, below)) else { continue }
+        let .Some(gap) = w.rect_of(shrike.view.row_gap_id(around, below)) else { continue }
         let y = gap.y - column.y - offset
         if y < view_h * (1.0 + LEAST) && y + gap.h > -view_h * LEAST { return true }
     }
@@ -105,8 +105,8 @@ pub fn has_run_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> b
 /// Puts the page of the file being shown where it was left, and remembers where
 /// the page before it was. Comes before every draw, so a switch never shows one
 /// file at the other's place.
-pub fn turn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
-    let page = barkdown.view.scroll_id()
+pub fn turn_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    let page = shrike.view.scroll_id()
     let shown = app.file().id
     if app.on_page != shown {
         if app.find_file(app.on_page) is .Some(ix) { app.files[ix].offset = w.scroll_of(page) }
@@ -120,27 +120,27 @@ pub fn turn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App
 
 /// The find box needs room above the text. The page scrolls by as much, so what
 /// the user looks at stays where it is.
-priv fn make_room(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
-    let room = barkdown.view.find_room(app.file())
+priv fn make_room(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    let room = shrike.view.find_room(app.file())
     let more = room - app.file().inset
     if more == 0.0 { return }
     app.files[app.active].inset = room
-    let offset = w.scroll_of(barkdown.view.scroll_id())
+    let offset = w.scroll_of(shrike.view.scroll_id())
     correct_offset(mut w, mut app, offset, std.num.max(offset + more, 0.0))
     app.scrollbar.settle(app.file().page.range(visible(w, app, w.draft.vp())))
 }
 
 /// Does what the file's `scroll` asks for.
-pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+pub fn after_input(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     // Right after a switch, or when a box opens, the old page may still be the
     // one laid out.
-    if w.rect_of(barkdown.view.page_mark(app.file())) is .None { return }
+    if w.rect_of(shrike.view.page_mark(app.file())) is .None { return }
     if std.mem.replace(mut app.reveal, false) { show_row(mut w, mut app) }
     let asked = app.file().scroll
-    app.files[app.active].scroll = barkdown.state.Scroll { focus_turns: asked.focus_turns }
-    let page = barkdown.view.scroll_id()
+    app.files[app.active].scroll = shrike.state.Scroll { focus_turns: asked.focus_turns }
+    let page = shrike.view.scroll_id()
     let .Some(view) = w.rect_of(page) else { return }
-    let .Some(column) = w.rect_of(barkdown.view.column_id()) else { return }
+    let .Some(column) = w.rect_of(shrike.view.column_id()) else { return }
     // A wheel step does nothing once the text fits the window, so after the
     // text got shorter (or changed) the offset itself goes back to the top.
     if column.y + column.h < view.y { scroll_to(mut w, page, 0.0) }
@@ -151,7 +151,7 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
         app.files[app.active].scroll.waited = asked.waited + 1
     } else if asked.to_caret {
         // The box lies over the top of the page.
-        let clear = if w.rect_of(barkdown.view.find_box()) is .Some(box) { box.y + box.h - view.y } else { 0.0 }
+        let clear = if w.rect_of(shrike.view.find_box()) is .Some(box) { box.y + box.h - view.y } else { 0.0 }
         // A box that is just closing may still take the scrolling: try again then.
         if !show_caret(mut w, mut app, ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear)) && asked.waited < MAX_WAIT {
             app.files[app.active].scroll.to_caret = true
@@ -160,7 +160,7 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     }
     if asked.drag is .Some((x, y)) && app.file().dragging { follow_drag(mut w, mut app, x, y, asked.behind, view, column) }
     if asked.travel is .Some(way) {
-        let line = barkdown.layout.LINE_H * app.look().scale
+        let line = shrike.layout.LINE_H * app.look().scale
         let step = match way.by {
             .Line => 2.0 * line
             // Two lines stay in sight to read on from.
@@ -182,15 +182,15 @@ priv const DRAG_STEP: f32 = 14.0
 /// Scrolls towards a drag that is past the edge of the page, faster the further
 /// out it is, and has it select on from there. That asks for the next turn, also
 /// without scrolling while the selection is `behind`.
-priv fn follow_drag(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, x: f32, y: f32, behind: bool, view: ui.Rect, column: ui.Rect) {
+priv fn follow_drag(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, x: f32, y: f32, behind: bool, view: ui.Rect, column: ui.Rect) {
     let out = if y > view.y + view.h { y - view.y - view.h } else { std.num.min(y - view.y, 0.0) }
     // Of the space under the text, a very low window shows only a part: else its
     // last line would be out of sight.
-    let hidden = std.num.max(barkdown.view.page_tail(0.0) - view.h / 2.0, 0.0)
+    let hidden = std.num.max(shrike.view.page_tail(0.0) - view.h / 2.0, 0.0)
     // What is left of the text that way.
     let left = if out > 0.0 { std.num.max(column.y + column.h - hidden - view.y - view.h, 0.0) } else { std.num.min(column.y - view.y, 0.0) }
     let step = std.num.clamp(out / 3.0, -DRAG_STEP, DRAG_STEP)
-    let page = barkdown.view.scroll_id()
+    let page = shrike.view.scroll_id()
     let before = w.scroll_of(page)
     // Right at the edge it scrolls, too. Far down a long page a small step would be
     // lost in rounding.
@@ -202,15 +202,15 @@ priv fn follow_drag(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.
     }
     // Else this would go on and on for nothing.
     if w.scroll_of(page) == before && !behind { return }
-    w.input_with(mut app, ui.Input.Move { x, y }, barkdown.view.draw, on_cmd)
+    w.input_with(mut app, ui.Input.Move { x, y }, shrike.view.draw, on_cmd)
 }
 
 /// Waits for what should have the keyboard to be drawn, a few turns at most, and
 /// hands it over.
-priv fn retry_focus(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect) {
+priv fn retry_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, view: ui.Rect) {
     if app.file().scroll.focus_turns == 0 { return }
     app.files[app.active].scroll.focus_turns -= 1
-    let id = barkdown.view.focus_target(app)
+    let id = shrike.view.focus_target(app)
     let settled = w.focused() == id
     if settled || !id.is_none() && w.control(id) is .Some(_) {
         app.files[app.active].scroll.focus_turns = 0
@@ -221,64 +221,64 @@ priv fn retry_focus(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.
         id = block_in_sight(w, view, app.file()) ?? ui.Id.none()
         settled = id.is_none() || w.focused() == id
         // Without a caret there is nothing more to wait for.
-        if settled && !id.is_none() && barkdown.view.focus_target(app).is_none() { app.files[app.active].scroll.focus_turns = 0 }
+        if settled && !id.is_none() && shrike.view.focus_target(app).is_none() { app.files[app.active].scroll.focus_turns = 0 }
     }
-    if !settled { w.input_with(mut app, ui.Input.Focus { id }, barkdown.view.draw, on_cmd) }
+    if !settled { w.input_with(mut app, ui.Input.Focus { id }, shrike.view.draw, on_cmd) }
 }
 
-priv fn block_in_sight(w: ui.Scene<barkdown.view.Msg>, view: ui.Rect, f: barkdown.state.OpenFile) -> Option<ui.Id> {
+priv fn block_in_sight(w: ui.Scene<shrike.view.Msg>, view: ui.Rect, f: shrike.state.OpenFile) -> Option<ui.Id> {
     // An empty page draws its hint as block 0.
     let ix: Option<u64> = if f.doc.blocks.is_empty() { .Some(0) } else { f.page.drawn_one { ix => is_in_sight(w, view, ix) } }
-    if ix is .Some(i) && is_in_sight(w, view, i) { .Some(barkdown.view.block_id(i)) } else { .None }
+    if ix is .Some(i) && is_in_sight(w, view, i) { .Some(shrike.view.block_id(i)) } else { .None }
 }
 
-priv fn is_in_sight(w: ui.Scene<barkdown.view.Msg>, view: ui.Rect, ix: u64) -> bool {
-    let id = barkdown.view.block_id(ix)
+priv fn is_in_sight(w: ui.Scene<shrike.view.Msg>, view: ui.Rect, ix: u64) -> bool {
+    let id = shrike.view.block_id(ix)
     w.rect_of(id) is .Some(r) && r.y + r.h > view.y && w.control(id) is .Some(_)
 }
 
 /// The node that shows the caret, or while reading the block it is in.
-priv fn caret_block(app: barkdown.state.App) -> ui.Id {
+priv fn caret_block(app: shrike.state.App) -> ui.Id {
     let .Some(e) = app.file().doc.editor else { return ui.Id.none() }
-    if app.is_reading() { barkdown.view.block_id(e.block) } else { barkdown.view.editor_id(e) }
+    if app.is_reading() { shrike.view.block_id(e.block) } else { shrike.view.editor_id(e) }
 }
 
-priv fn is_caret_laid_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> bool {
+priv fn is_caret_laid_out(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool {
     app.file().doc.editor is .None || w.rect_of(caret_block(app)) is .Some(_)
 }
 
 /// Scrolls just enough to show the caret's line, and its whole block if that
 /// fits the window. False when that is out of sight and the page did not move.
-priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect) -> bool {
+priv fn show_caret(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, view: ui.Rect) -> bool {
     let id = caret_block(app)
     let .Some(target) = w.rect_of(id) else { return true }
-    if app.file().language_field() is .Some(_) && app.file().doc.focus() is .Some(block) && w.rect_of(barkdown.view.strip_id(block)) is .Some(strip) {
+    if app.file().language_field() is .Some(_) && app.file().doc.focus() is .Some(block) && w.rect_of(shrike.view.strip_id(block)) is .Some(strip) {
         // The list hangs below the strip, over what follows.
         target = strip
-        if w.rect_of(barkdown.view.languages_id(block)) is .Some(list) { target.h = std.num.max(list.y + list.h - strip.y, strip.h) }
+        if w.rect_of(shrike.view.languages_id(block)) is .Some(list) { target.h = std.num.max(list.y + list.h - strip.y, strip.h) }
     }
     // While reading, what was found is marked instead.
-    if w.rect_of(barkdown.view.mark_id(app.file().doc.focus() ?? 0, 0)) is .Some(mark) { target = mark }
+    if w.rect_of(shrike.view.mark_id(app.file().doc.focus() ?? 0, 0)) is .Some(mark) { target = mark }
     // Of a block too tall to show whole, its start.
     if app.is_reading() { target.h = std.num.min(target.h, view.h / 2.0) }
-    if target.h + 2.0 * MARGIN > view.h && w.rect_of(barkdown.view.caret_id(id)) is .Some(line) { target = line }
+    if target.h + 2.0 * MARGIN > view.h && w.rect_of(shrike.view.caret_id(id)) is .Some(line) { target = line }
     let dy = distance_into(view, target, MARGIN)
-    let before = w.scroll_of(barkdown.view.scroll_id())
+    let before = w.scroll_of(shrike.view.scroll_id())
     scroll_by(mut w, mut app, view, dy)
     // At its ends the page cannot give the whole margin; what is in sight is fine.
-    let is_stuck = w.scroll_of(barkdown.view.scroll_id()) == before && distance_into(view, target, 0.0) != 0.0 && !(dy < 0.0 && before <= 0.0)
+    let is_stuck = w.scroll_of(shrike.view.scroll_id()) == before && distance_into(view, target, 0.0) != 0.0 && !(dy < 0.0 && before <= 0.0)
     // Far away: be there at once instead of rushing past everything.
-    if dy.abs() > view.h { scroll_to(mut w, barkdown.view.scroll_id(), w.scroll_of(barkdown.view.scroll_id())) }
+    if dy.abs() > view.h { scroll_to(mut w, shrike.view.scroll_id(), w.scroll_of(shrike.view.scroll_id())) }
     // What is around it may turn out taller or shorter once it is drawn.
-    if app.file().caret_block() is .Some(block) { app.files[app.active].page.to_caret = .Some((w.scroll_of(barkdown.view.scroll_id()), block)) }
+    if app.file().caret_block() is .Some(block) { app.files[app.active].page.to_caret = .Some((w.scroll_of(shrike.view.scroll_id()), block)) }
     !is_stuck
 }
 
 /// Scrolls the sidebar to the file being shown.
-priv fn show_row(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
-    let list = barkdown.view.sidebar_id()
+priv fn show_row(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    let list = shrike.view.sidebar_id()
     let .Some(view) = w.rect_of(list) else { return }
-    let .Some(row) = w.rect_of(barkdown.view.row_id(app.file().id)) else { return }
+    let .Some(row) = w.rect_of(shrike.view.row_id(app.file().id)) else { return }
     scroll_by(mut w, mut app, view, distance_into(view, row, 0.0))
     scroll_to(mut w, list, w.scroll_of(list))
 }
@@ -292,19 +292,19 @@ priv fn distance_into(view: ui.Rect, target: ui.Rect, margin: f32) -> f32 {
 }
 
 /// Scrolls the page along with text that moved, so on screen it stays.
-priv fn correct_offset(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, from: f32, to: f32) {
-    scroll_to(mut w, barkdown.view.scroll_id(), to)
+priv fn correct_offset(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, from: f32, to: f32) {
+    scroll_to(mut w, shrike.view.scroll_id(), to)
     app.scrollbar.shift(from, to)
 }
 
 /// Jumps area `id` to scroll offset `y` at once.
-priv fn scroll_to(mut w: ui.Scene<barkdown.view.Msg>, id: ui.Id, y: f32) {
+priv fn scroll_to(mut w: ui.Scene<shrike.view.Msg>, id: ui.Id, y: f32) {
     set_scroll(mut w, id, y)
     w.invalidate()
 }
 
 /// An area that was never scrolled is not in the list yet.
-priv fn set_scroll(mut w: ui.Scene<barkdown.view.Msg>, id: ui.Id, y: f32) {
+priv fn set_scroll(mut w: ui.Scene<shrike.view.Msg>, id: ui.Id, y: f32) {
     let to = ui.engine.Sprung.rest(y)
     for s in mut w.eph.scroll {
         if s.id == id {
@@ -317,10 +317,10 @@ priv fn set_scroll(mut w: ui.Scene<barkdown.view.Msg>, id: ui.Id, y: f32) {
 
 /// Scrolls the area at `view` by feeding it a wheel step: ui has no direct
 /// scroll-to in this version.
-priv fn scroll_by(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect, dy: f32) {
+priv fn scroll_by(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, view: ui.Rect, dy: f32) {
     if dy == 0.0 { return }
     let (x, y) = (w.eph.pointer_x, w.eph.pointer_y)
-    w.input_with(mut app, ui.Input.Wheel { x: view.x + view.w / 2.0, y: view.y + view.h / 2.0, dy }, barkdown.view.draw, on_cmd)
+    w.input_with(mut app, ui.Input.Wheel { x: view.x + view.w / 2.0, y: view.y + view.h / 2.0, dy }, shrike.view.draw, on_cmd)
     // The pointer itself never went there.
     w.eph.pointer_x = x
     w.eph.pointer_y = y

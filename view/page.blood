@@ -1,6 +1,6 @@
 /// The page: every block in or near the visible part renders, except the one
 /// holding the caret, which shows its source in an editor.
-namespace barkdown.view
+namespace shrike.view
 
 priv const TOP_PAD: f32 = 54.0
 /// The empty space under the text, in heights of the window.
@@ -14,9 +14,9 @@ pub fn column_id() -> ui.Id { scroll_id().child("blocks") }
 
 /// Laid out only while the page of `f` is, with the box it has open now: blocks
 /// of two files share their ids, so a block alone does not tell.
-pub fn page_mark(f: barkdown.state.OpenFile) -> ui.Id { scroll_id().child("tail").index(page_number(f)) }
+pub fn page_mark(f: shrike.state.OpenFile) -> ui.Id { scroll_id().child("tail").index(page_number(f)) }
 
-priv fn page_number(f: barkdown.state.OpenFile) -> u64 {
+priv fn page_number(f: shrike.state.OpenFile) -> u64 {
     let lines: u64 = if f.find is .Some(find) { if find.replacing { 2 } else { 1 } } else { 0 }
     f.id * 3 + lines
 }
@@ -28,13 +28,13 @@ pub fn block_id(ix: u64) -> ui.Id { column_id().index(ix) }
 pub fn gap_editor_id() -> ui.Id { column_id().child("gap") }
 
 /// The node around the focused editor.
-pub fn editor_id(e: barkdown.document.Editor) -> ui.Id { if e.is_gap() { gap_editor_id() } else { block_id(e.home) } }
+pub fn editor_id(e: shrike.document.Editor) -> ui.Id { if e.is_gap() { gap_editor_id() } else { block_id(e.home) } }
 
 /// The caret's line inside the node `around` the editor.
 pub fn caret_id(around: ui.Id) -> ui.Id { around.child("ed").child("caret").child("at") }
 
 /// What should have the keyboard; none without a caret.
-pub fn focus_target(app: barkdown.state.App) -> ui.Id {
+pub fn focus_target(app: shrike.state.App) -> ui.Id {
     let f = app.file()
     if app.switcher is .Some(_) { return switcher_field() }
     if app.about { return about_id() }
@@ -45,9 +45,9 @@ pub fn focus_target(app: barkdown.state.App) -> ui.Id {
 
 /// How wide the text is in a window `window_w` wide, and what else decides how
 /// tall blocks are.
-pub fn page_setting(app: barkdown.state.App, window_w: f32) -> barkdown.state.Setting {
+pub fn page_setting(app: shrike.state.App, window_w: f32) -> shrike.state.Setting {
     let look = app.look()
-    barkdown.state.Setting { width: column_width(look, window_w - sidebar_width(app, window_w)), char_w: char_width(look), scale: look.scale, plex: look.plex, reading: app.is_reading() }
+    shrike.state.Setting { width: column_width(look, window_w - sidebar_width(app, window_w)), char_w: char_width(look), scale: look.scale, plex: look.plex, reading: app.is_reading() }
 }
 
 /// Room `k` left for blocks that are not drawn.
@@ -63,12 +63,12 @@ pub fn row_gap_id(around: ui.Id, below: bool) -> ui.Id { around.child("ed").chil
 pub fn page_tail(window_h: f32) -> f32 { TOP_PAD + window_h * EMPTY }
 
 /// How far below the upper end of the column the first block is.
-pub fn page_top(f: barkdown.state.OpenFile) -> f32 { TOP_PAD + find_room(f) }
+pub fn page_top(f: shrike.state.OpenFile) -> f32 { TOP_PAD + find_room(f) }
 
-pub fn draw(app: barkdown.state.App, mut v: ui.View<Msg>) { let _ = draw_noting(app, mut v) }
+pub fn draw(app: shrike.state.App, mut v: ui.View<Msg>) { let _ = draw_noting(app, mut v) }
 
 /// Draws the window. Answers how tall the blocks came out that were drawn.
-pub fn draw_noting(app: barkdown.state.App, mut v: ui.View<Msg>) -> Vec<barkdown.state.Drawn> {
+pub fn draw_noting(app: shrike.state.App, mut v: ui.View<Msg>) -> Vec<shrike.state.Drawn> {
     let look = app.look()
     bind_keys(app, mut v)
     let window_w = v.vp().w
@@ -76,7 +76,7 @@ pub fn draw_noting(app: barkdown.state.App, mut v: ui.View<Msg>) -> Vec<barkdown
     // The column is centered: equal side margins around the chosen measure.
     let page_w = window_w - side
     let width = column_width(look, page_w)
-    let drawn: Vec<barkdown.state.Drawn> = []
+    let drawn: Vec<shrike.state.Drawn> = []
     v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(bg(look.light)) }) }) { mut v =>
         draw_title(app, mut v)
         if app.has_tabs() { draw_tabs(app, mut v) }
@@ -115,25 +115,25 @@ pub fn draw_noting(app: barkdown.state.App, mut v: ui.View<Msg>) -> Vec<barkdown
 }
 
 /// Shortcuts that work wherever the keyboard is.
-priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
+priv fn bind_keys(app: shrike.state.App, mut v: ui.View<Msg>) {
     for s in app.config.shortcuts { if s.keys is .Some(keys) { v.key(keys.key, keys.mods, Msg.Do(s.command)) } }
     // The rest cannot be changed.
     let cmd = ui.Mods { cmd: true }
     let cmd_shift = ui.Mods { cmd: true, shift: true }
     v.key(.Up, ui.Mods { opt: true }, Msg.Edit(.PrevBlock))
     v.key(.Down, ui.Mods { opt: true }, Msg.Edit(.NextBlock))
-    v.key(.PageUp, ui.Mods {}, Msg.Travel(barkdown.state.Travel { by: .Page, down: false }))
-    v.key(.PageDown, ui.Mods {}, Msg.Travel(barkdown.state.Travel { by: .Page, down: true }))
+    v.key(.PageUp, ui.Mods {}, Msg.Travel(shrike.state.Travel { by: .Page, down: false }))
+    v.key(.PageDown, ui.Mods {}, Msg.Travel(shrike.state.Travel { by: .Page, down: true }))
     let in_field = app.switcher is .Some(_) || app.about || app.file().in_find && app.file().find is .Some(_)
     if app.is_reading() && !in_field {
         // Without a caret these are free, as in a browser. Here they would win
         // over a field with the keyboard.
-        for (key, by, down) in [(ui.KeyIn.Up, barkdown.state.Stretch.Line, false), (.Down, .Line, true), (.Space, .Page, true), (.Home, .All, false), (.End, .All, true)] {
-            v.key(key, ui.Mods {}, Msg.Travel(barkdown.state.Travel { by, down }))
+        for (key, by, down) in [(ui.KeyIn.Up, shrike.state.Stretch.Line, false), (.Down, .Line, true), (.Space, .Page, true), (.Home, .All, false), (.End, .All, true)] {
+            v.key(key, ui.Mods {}, Msg.Travel(shrike.state.Travel { by, down }))
         }
-        v.key(.Space, ui.Mods { shift: true }, Msg.Travel(barkdown.state.Travel { by: .Page, down: false }))
-        v.key(.Up, cmd, Msg.Travel(barkdown.state.Travel { by: .All, down: false }))
-        v.key(.Down, cmd, Msg.Travel(barkdown.state.Travel { by: .All, down: true }))
+        v.key(.Space, ui.Mods { shift: true }, Msg.Travel(shrike.state.Travel { by: .Page, down: false }))
+        v.key(.Up, cmd, Msg.Travel(shrike.state.Travel { by: .All, down: false }))
+        v.key(.Down, cmd, Msg.Travel(shrike.state.Travel { by: .All, down: true }))
     }
     // A page that is not on disk is for writing: there Escape only leaves the block.
     let leave = if app.is_reading() { Msg.Read(.Nothing) } else if app.file().doc.file.path is .Some(_) { Msg.Do(.ToggleReading) } else { Msg.Edit(.Blur) }
@@ -148,7 +148,7 @@ priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
 /// Draws the blocks near the visible part and leaves room for the others. While
 /// reading, it answers where each is in the column, the first one `top` from its
 /// upper end.
-priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Vec<barkdown.state.Drawn>, mut v: ui.View<Msg>) -> Vec<PageBlock> {
+priv fn draw_blocks(app: shrike.state.App, width: f32, top: f32, mut drawn: Vec<shrike.state.Drawn>, mut v: ui.View<Msg>) -> Vec<PageBlock> {
     let pages: Vec<PageBlock> = []
     let y = top
     let i: u64 = 0
@@ -159,7 +159,7 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
             // The gap is the space after its block, which itself renders.
             let h: f32 = if e.is_gap() { draw_rendered(app, i, width, mut v).1 } else { 0.0 }
             h += draw_edited(app, e, width, mut drawn, mut v)
-            drawn.push(barkdown.state.Drawn { ix: i, height: h, editor: edited_blocks(app.file()) })
+            drawn.push(shrike.state.Drawn { ix: i, height: h, editor: edited_blocks(app.file()) })
             y += h
             // A selection across blocks draws as one editor over all of them.
             i = e.last_block() + 1
@@ -174,7 +174,7 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
             i = to
         } else {
             let (rows, h) = draw_rendered(app, i, width, mut v)
-            drawn.push(barkdown.state.Drawn { ix: i, height: h })
+            drawn.push(shrike.state.Drawn { ix: i, height: h })
             if app.is_reading() { pages.push(PageBlock { ix: i, top: y, rows: move rows }) }
             y += h
             i += 1
@@ -198,24 +198,24 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
 }
 
 /// The blocks that are one editor now.
-pub fn edited_blocks(f: barkdown.state.OpenFile) -> Option<barkdown.state.Edited> {
+pub fn edited_blocks(f: shrike.state.OpenFile) -> Option<shrike.state.Edited> {
     if f.reading { return .None }
-    if f.doc.editor is .Some(e) { .Some(barkdown.state.Edited { from: e.block, last: e.last_block() }) } else { .None }
+    if f.doc.editor is .Some(e) { .Some(shrike.state.Edited { from: e.block, last: e.last_block() }) } else { .None }
 }
 
 /// The space under block `ix`, the same whether it is rendered or edited.
-priv fn space_after(app: barkdown.state.App, ix: u64) -> f32 {
+priv fn space_after(app: shrike.state.App, ix: u64) -> f32 {
     let look = app.look()
-    let usual = barkdown.layout.SPACE * look.scale
+    let usual = shrike.layout.SPACE * look.scale
     if ix + 1 >= app.file().doc.blocks.len() { return usual }
     // The caret stands on an empty line there.
     if !app.is_reading() && app.file().doc.editor is .Some(e) && e.is_gap() && e.block == ix { return usual }
-    barkdown.layout.space_between(app.file().doc.blocks[ix].kind, app.file().doc.blocks[ix + 1].kind, look.scale)
+    shrike.layout.space_between(app.file().doc.blocks[ix].kind, app.file().doc.blocks[ix + 1].kind, look.scale)
 }
 
 /// Block `ix` rendered; a click focuses it at the character under the pointer.
 /// While reading, it answers its rows and height, and the column takes clicks.
-priv fn draw_rendered(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) -> (Vec<barkdown.layout.RenderedRow>, f32) {
+priv fn draw_rendered(app: shrike.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) -> (Vec<shrike.layout.RenderedRow>, f32) {
     let ink = Pen { app, block: ix }
     let space = space_after(app, ix)
     let node = app.file().doc.node(ix)
@@ -239,7 +239,7 @@ priv fn draw_rendered(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.Vi
 
 /// Answers how tall the editor is, with the space under it. Of one over several
 /// blocks, `drawn` gets those that it drew.
-priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width: f32, mut drawn: Vec<barkdown.state.Drawn>, mut v: ui.View<Msg>) -> f32 {
+priv fn draw_edited(app: shrike.state.App, e: shrike.document.Editor, width: f32, mut drawn: Vec<shrike.state.Drawn>, mut v: ui.View<Msg>) -> f32 {
     let look = app.look()
     let last = e.last_block()
     let h = space_after(app, last)
@@ -254,7 +254,7 @@ priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width:
     if layout.caret_row == 0 { layout.above = offset_beside(app.file().doc, false, layout.goal_x, look, width, mut v) }
     let pictures = if last == e.block && !e.is_gap() { own_pictures(app, last, width) } else { [] }
     // A selection may be the whole of a long document.
-    let part = if e.is_gap() || !layout.gaps.is_empty() { (0.0f32, layout.height) } else { app.file().page.part_in_reach(barkdown.state.Edited { from: e.block, last }, layout.height + h + pictures.fold(0.0f32) { sum, p => sum + p.1.h }, layout.parts) }
+    let part = if e.is_gap() || !layout.gaps.is_empty() { (0.0f32, layout.height) } else { app.file().page.part_in_reach(shrike.state.Edited { from: e.block, last }, layout.height + h + pictures.fold(0.0f32) { sum, p => sum + p.1.h }, layout.parts) }
     drawn.append_move(std.mem.take(mut layout.parts))
     if e.is_gap() {
         v.col("gap", area) { mut v => h += paint_editor(e, layout, part, language, .None, look, width, mut v) }
@@ -273,12 +273,12 @@ priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width:
 
 /// The pictures of the paragraph being edited, which go under its source: they stay
 /// in sight and what follows them does not jump. Which run each is, and how big.
-priv fn own_pictures(app: barkdown.state.App, ix: u64, width: f32) -> Vec<(u64, ui.Size, ui.ImageId)> {
+priv fn own_pictures(app: shrike.state.App, ix: u64, width: f32) -> Vec<(u64, ui.Size, ui.ImageId)> {
     let out: Vec<(u64, ui.Size, ui.ImageId)> = []
     if ix >= app.file().doc.blocks.len() { return out }
     let .Para { runs, .. } = app.file().doc.node(ix) else { return out }
     for i in 0..runs.len() {
-        if runs[i].image is .Some(target) && barkdown.pictures.find_loaded(app.file().pictures, app.file().doc.file.path, target) is .Some(p) { out.push((i, p.fit(width, app.look().scale), p.id)) }
+        if runs[i].image is .Some(target) && shrike.pictures.find_loaded(app.file().pictures, app.file().doc.file.path, target) is .Some(p) { out.push((i, p.fit(width, app.look().scale), p.id)) }
     }
     out
 }

@@ -1,5 +1,5 @@
 /// Reading and decoding picture files.
-namespace barkdown.pictures
+namespace shrike.pictures
 
 /// A picture file's content. `w` and `h` are its size in the document; the pixels
 /// may be fewer, for very large files.

@@ -1,5 +1,5 @@
 // What typing, Enter, Tab, Backspace and paste do to the document.
-namespace barkdown.tests
+namespace shrike.tests
 
 test "typing goes in at the caret and replaces a selection" {
     assert after_typing("he‸o", "ll") == "hell‸o"
@@ -83,7 +83,7 @@ test "three backticks make a code block to type in" {
     assert drawn(d) == "a\n\n```\nx‸\n```"
 }
 test "Enter on an opening fence closes it, on a closing one it does not" {
-    let d = barkdown.document.Document.new("")
+    let d = shrike.document.Document.new("")
     let _ = d.enter(0, 0)
     let _ = d.paste("```js")
     press(mut d, .Enter)
@@ -132,7 +132,7 @@ test "editing never eats into a fence" {
     assert d.text.trim() == "p"
 }
 test "a fence pair with nothing between can be typed into" {
-    let d = barkdown.document.Document.new("```\n```")
+    let d = shrike.document.Document.new("```\n```")
     let _ = d.enter(0, 0)
     let _ = d.type_text("x")
     assert d.text == "```\nx\n```"
@@ -140,7 +140,7 @@ test "a fence pair with nothing between can be typed into" {
 test "only marks on a line of their own close a code block" {
     let open = ["```js\nx```", "~~~js\nx~~~", "```\n```js```", "  ```js\n  x```", "```js\n    ```", "```js\n\t```", "- ```js\n  x```", "> ```js\n> x```"]
     for text in open {
-        let d = barkdown.document.Document.new(text)
+        let d = shrike.document.Document.new(text)
         let _ = d.enter(0, text.len())
         assert d.text == text && !d.takes_language(0)
         let _ = d.type_text("y")
@@ -149,7 +149,7 @@ test "only marks on a line of their own close a code block" {
         assert d.text == text
     }
     for text in ["```js\nx\n```", "~~~js\nx\n~~~", "```js\nx\n   ```  ", "  ```js\n  x\n  ```", "```js\nx```\n```"] {
-        assert barkdown.document.Document.new(text).takes_language(0)
+        assert shrike.document.Document.new(text).takes_language(0)
     }
 }
 
@@ -187,13 +187,13 @@ test "ticking a task box ticks that one" {
     undo(mut d)
     assert d.text.contains("- [ ] c")
     // Boxes in code before the task do not count.
-    let e = barkdown.document.Document.new("- a\n\n  ~~~~\n  ```\n  - [ ] no\n  ~~~~\n- [ ] b")
+    let e = shrike.document.Document.new("- a\n\n  ~~~~\n  ```\n  - [ ] no\n  ~~~~\n- [ ] b")
     e.toggle_task(0, 0)
     assert e.text.ends_with("- [x] b")
 }
 
 test "typing with nothing to type in ends the undo step" {
-    let d = barkdown.document.Document.new("one\n\ntwo")
+    let d = shrike.document.Document.new("one\n\ntwo")
     let _ = d.enter(0, 0)
     let _ = d.type_text("X")
     d.editor = .None

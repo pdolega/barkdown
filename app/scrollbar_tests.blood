@@ -1,5 +1,5 @@
 // The scrollbar of the page: where its thumb is and what dragging it does.
-namespace barkdown.tests
+namespace shrike.tests
 
 /// Long and mixed, so that many heights are guessed wrong at first.
 fn long_text(n: u64) -> str {
@@ -7,20 +7,20 @@ fn long_text(n: u64) -> str {
 }
 
 fn open_reading(text: str) -> Desk {
-    let app = barkdown.state.App.new(barkdown.document.Document.new(text))
+    let app = shrike.state.App.new(shrike.document.Document.new(text))
     app.files[0].reading = true
     open_in(move app, 800.0, 600.0)
 }
 
-fn thumb_id() -> ui.Id { barkdown.view.thumb_id() }
+fn thumb_id() -> ui.Id { shrike.view.thumb_id() }
 fn thumb(d: Desk) -> ui.Rect { rect(d, thumb_id()) }
-fn bar(d: Desk) -> ui.Rect { rect(d, barkdown.view.scrollbar_id()) }
-fn page_rect(d: Desk) -> ui.Rect { rect(d, barkdown.view.scroll_id()) }
+fn bar(d: Desk) -> ui.Rect { rect(d, shrike.view.scrollbar_id()) }
+fn page_rect(d: Desk) -> ui.Rect { rect(d, shrike.view.scroll_id()) }
 
 /// How far the page can be scrolled, from what is laid out.
 fn most(d: Desk) -> f32 {
     let page = page_rect(d)
-    rect(d, barkdown.view.column_id()).h + 0.6 * d.w.vp().h - page.h
+    rect(d, shrike.view.column_id()).h + 0.6 * d.w.vp().h - page.h
 }
 
 /// Where the middle of the thumb should be for where the page is.
@@ -49,9 +49,9 @@ test "the empty space under the text alone gets no scrollbar, though it still sc
     let shown: Vec<bool> = []
     for n in 5..20u64 {
         let e = open(lines(n))
-        let column = rect(e, barkdown.view.column_id())
+        let column = rect(e, shrike.view.column_id())
         // Under the last block is its own space, then that of the column.
-        let goes_on = column.y + column.h - 54.0 - barkdown.layout.SPACE > page_rect(e).y + page_rect(e).h + 0.5
+        let goes_on = column.y + column.h - 54.0 - shrike.layout.SPACE > page_rect(e).y + page_rect(e).h + 0.5
         assert is_drawn(e, thumb_id()) == goes_on
         shown.push(goes_on)
     }
@@ -76,7 +76,7 @@ test "the first drag moves the page, before any wheel step" {
         assert scrolled(d) > 1000.0
         assert (thumb(d).y - t.y - 100.0).abs() < 0.01
         // What is there has been drawn.
-        assert !barkdown.app.has_run_out(d.w, d.app)
+        assert !shrike.app.has_run_out(d.w, d.app)
     }
 }
 test "a drag reaches the exact top, middle and end, and the thumb stays under the pointer" {
@@ -112,9 +112,9 @@ test "a held thumb and what is on screen stay while nothing moves" {
     let t = thumb(d)
     for _ in 0..4 { settle(mut d) }
     drag_bar(mut d, 300.0)
-    assert (rect(d, barkdown.view.block_id(ix)).y - y).abs() < 1.0 && thumb(d).y == t.y
+    assert (rect(d, shrike.view.block_id(ix)).y - y).abs() < 1.0 && thumb(d).y == t.y
     let_go(mut d, 300.0)
-    assert (rect(d, barkdown.view.block_id(ix)).y - y).abs() < 1.0
+    assert (rect(d, shrike.view.block_id(ix)).y - y).abs() < 1.0
 }
 test "a click beside the thumb puts its middle there, and a drag goes on from it" {
     let d = open(long_text(200))
@@ -136,8 +136,8 @@ test "a click beside the thumb puts its middle there, and a drag goes on from it
 test "a press and its release in one turn still jump" {
     let d = open(long_text(100))
     let y = page_rect(d).y + 300.0
-    d.w.input_with(mut d.app, ui.Input.Down { x: bar(d).x + 7.0, y }, barkdown.view.draw, barkdown.app.on_cmd)
-    d.w.input_with(mut d.app, ui.Input.Up { x: bar(d).x + 7.0, y }, barkdown.view.draw, barkdown.app.on_cmd)
+    d.w.input_with(mut d.app, ui.Input.Down { x: bar(d).x + 7.0, y }, shrike.view.draw, shrike.app.on_cmd)
+    d.w.input_with(mut d.app, ui.Input.Up { x: bar(d).x + 7.0, y }, shrike.view.draw, shrike.app.on_cmd)
     settle(mut d)
     assert scrolled(d) > 0.3 * most(d) && d.app.scrollbar.held is .None
 }
@@ -145,14 +145,14 @@ test "the thumb follows a wheel step without a draw, also with the pointer over 
     let d = open(long_text(200))
     for x in [400.0f32, bar(d).x + 7.0] {
         let before = (scrolled(d), thumb(d).y)
-        d.w.input_with(mut d.app, ui.Input.Wheel { x, y: 300.0, dy: 3000.0 }, barkdown.view.draw, barkdown.app.on_cmd)
+        d.w.input_with(mut d.app, ui.Input.Wheel { x, y: 300.0, dy: 3000.0 }, shrike.view.draw, shrike.app.on_cmd)
         assert scrolled(d) == before.0 + 3000.0
         // As the window loop does, and then it only paints.
-        let _ = barkdown.app.place_thumb(mut d.w, mut d.app)
+        let _ = shrike.app.place_thumb(mut d.w, mut d.app)
         let drew = false
         let _ = d.w.step_with(d.app, mut d.sh, ui.OutlineText {}, |app, mut v| {
             drew = true
-            barkdown.view.draw(app, mut v)
+            shrike.view.draw(app, mut v)
         })
         assert !drew && thumb(d).y > before.1 && is_in_step(d)
         redraw(mut d)
@@ -189,7 +189,7 @@ test "the scrollbar takes no text along: no caret, no selection, the same width"
     assert r.app.file().doc.selection() is .None && !r.app.file().dragging
     // In the narrowest window it is beside the text.
     let narrow = open_in(showing(lines(80)), 320.0, 400.0)
-    let text = rect(narrow, barkdown.view.block_id(1))
+    let text = rect(narrow, shrike.view.block_id(1))
     assert text.x + text.w <= bar(narrow).x
 }
 test "the find field keeps the keyboard while the scrollbar is dragged" {
@@ -200,7 +200,7 @@ test "the find field keeps the keyboard while the scrollbar is dragged" {
     drag_bar(mut d, page_rect(d).y + 100.0)
     let_go(mut d, page_rect(d).y + 100.0)
     let there = scrolled(d)
-    assert d.w.focused() == barkdown.view.find_id()
+    assert d.w.focused() == shrike.view.find_id()
     settle(mut d)
     assert scrolled(d) == there
     say(mut d, "dle")
@@ -208,7 +208,7 @@ test "the find field keeps the keyboard while the scrollbar is dragged" {
 }
 test "another file under a held thumb ends the drag and keeps its own place" {
     let d = open(lines(200))
-    d.app.files.push(barkdown.state.OpenFile { id: 77, doc: barkdown.document.Document.new(lines(300)) })
+    d.app.files.push(shrike.state.OpenFile { id: 77, doc: shrike.document.Document.new(lines(300)) })
     press_bar(mut d, thumb(d).y + 5.0)
     drag_bar(mut d, 300.0)
     let there = scrolled(d)
@@ -233,7 +233,7 @@ test "a drag never goes back, though the page above and below turns out taller o
         press_bar(mut d, y)
         for (far, step) in [(225.0f32, 1.0f32), (100.0, -1.0), (300.0, 1.0), (301.0, -1.0)] {
             drag_bar(mut d, y + far)
-            let ix = d.app.file().page.drawn_one { ix => rect(d, barkdown.view.block_id(ix)).y > page_rect(d).y } ?? 0
+            let ix = d.app.file().page.drawn_one { ix => rect(d, shrike.view.block_id(ix)).y > page_rect(d).y } ?? 0
             let before = y_of(d, ix)
             drag_bar(mut d, y + far + step)
             let moved = (before - y_of(d, ix)) * step
@@ -332,24 +332,24 @@ test "a thumb of more than half the track shows the real share" {
 // --- In the real window loop --------------------------------------------------
 
 /// Where the thumb is, and where it should be for how far the page is scrolled.
-fn thumb_seen(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> (ui.Rect, f32) needs { ui.WindowHost } {
+fn thumb_seen(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>) -> (ui.Rect, f32) needs { ui.WindowHost } {
     let (thumb, offset) = seen_at(mut r, thumb_id())
-    let (page, _) = seen_at(mut r, barkdown.view.scroll_id())
-    let (column, _) = seen_at(mut r, barkdown.view.column_id())
+    let (page, _) = seen_at(mut r, shrike.view.scroll_id())
+    let (column, _) = seen_at(mut r, shrike.view.column_id())
     let window_h = if r.window(ui.app.MAIN) is .Some(info) { info.h } else { 0.0 }
     let most = column.h + 0.6 * window_h - page.h
     (thumb, page.y + 3.0 + offset / most * (page.h - 6.0 - thumb.h))
 }
 
 /// Presses, drags or lets go of the scrollbar at `y`.
-fn point(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, kind: u32, y: f32) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn point(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, kind: u32, y: f32) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let (thumb, _) = seen_at(mut r, thumb_id())
     post(mut r, mut app, kind, ((thumb.x + 3.0) * 16.0).to_i32(), (y * 16.0).to_i32())
     run_turns(mut r, mut app)
 }
 
 test "in the window loop the thumb keeps up with wheel, zoom and window size" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for reading in [false, true] {
             let app = showing(long_text(150))
             app.files[0].reading = reading
@@ -369,12 +369,12 @@ test "in the window loop the thumb keeps up with wheel, zoom and window size" {
                 let (thumb, wanted) = thumb_seen(mut r)
                 assert thumb.h >= 36.0 && (thumb.y - wanted).abs() < 1.0
             }
-            assert seen_at(mut r, barkdown.view.scroll_id()).1 > 500.0
+            assert seen_at(mut r, shrike.view.scroll_id()).1 > 500.0
         }
     }
 }
 test "in the window loop a window that fits the text has no scrollbar until it is small again" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(20))
         let r = windowed(mut app)
         defer r.close()
@@ -386,7 +386,7 @@ test "in the window loop a window that fits the text has no scrollbar until it i
     }
 }
 test "in the window loop the thumb is dragged to the end and back, and typing goes on" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(long_text(150))
         let r = windowed(mut app)
         defer r.close()
@@ -401,19 +401,19 @@ test "in the window loop the thumb is dragged to the end and back, and typing go
         let (thumb, wanted) = thumb_seen(mut r)
         assert (thumb.y - start - 200.0).abs() < 0.1 && (thumb.y - wanted).abs() < 1.0
         point(mut r, mut app, ui.engine.EV_MOVE, 3000.0)
-        let (_, offset) = seen_at(mut r, barkdown.view.scroll_id())
-        let last = seen_at(mut r, barkdown.view.block_id(app.file().doc.blocks.len() - 1)).0
+        let (_, offset) = seen_at(mut r, shrike.view.scroll_id())
+        let last = seen_at(mut r, shrike.view.block_id(app.file().doc.blocks.len() - 1)).0
         assert offset > 10000.0 && last.h > 0.0
         point(mut r, mut app, ui.engine.EV_MOVE, -100.0)
         point(mut r, mut app, ui.engine.EV_UP, -100.0)
-        assert seen_at(mut r, barkdown.view.scroll_id()).1 == 0.0 && app.scrollbar.held is .None
-        assert focused_in(mut r) == barkdown.view.focus_target(app)
+        assert seen_at(mut r, shrike.view.scroll_id()).1 == 0.0 && app.scrollbar.held is .None
+        assert focused_in(mut r) == shrike.view.focus_target(app)
         post(mut r, mut app, ui.engine.EV_KEY, 120, 0)
         assert app.file().doc.text.len() == long_text(150).len() + 1
     }
 }
 test "in the window loop the first frame after a drag shows the page and the thumb at the new place" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(long_text(150))
         let r = windowed(mut app)
         defer r.close()
@@ -431,7 +431,7 @@ test "in the window loop the first frame after a drag shows the page and the thu
     }
 }
 test "in the window loop a held thumb without a caret comes to rest, and leaving the window lets go" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(200))
         let r = windowed(mut app)
         defer r.close()
@@ -439,25 +439,25 @@ test "in the window loop a held thumb without a caret comes to rest, and leaving
         let start = seen_at(mut r, thumb_id()).0
         let x = ((start.x + 3.0) * 16.0).to_i32()
         post(mut r, mut app, ui.engine.EV_DOWN, x, ((start.y + 8.0) * 16.0).to_i32())
-        let t = barkdown.app.Turn {}
+        let t = shrike.app.Turn {}
         for _ in 0..4 {
-            barkdown.app.show_window(mut r, app)
-            let _ = barkdown.app.pump(mut r, mut app, mut t)
-            barkdown.app.finish_turn(mut r, mut app, mut t)
+            shrike.app.show_window(mut r, app)
+            let _ = shrike.app.pump(mut r, mut app, mut t)
+            shrike.app.finish_turn(mut r, mut app, mut t)
         }
         assert app.scrollbar.held is .Some(_) && !app.is_scroll_pending()
         point(mut r, mut app, ui.engine.EV_MOVE, 300.0)
-        let there = seen_at(mut r, barkdown.view.scroll_id()).1
+        let there = seen_at(mut r, shrike.view.scroll_id()).1
         assert there > 1000.0
         post(mut r, mut app, ui.engine.EV_BLUR, 0, 0)
         run_turns(mut r, mut app)
         assert app.scrollbar.held is .None
         point(mut r, mut app, ui.engine.EV_MOVE, 100.0)
-        assert seen_at(mut r, barkdown.view.scroll_id()).1 == there
+        assert seen_at(mut r, shrike.view.scroll_id()).1 == there
     }
 }
 test "in the window loop another button on the scrollbar scrolls nothing and leaves the keyboard where it was" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(100))
         let r = windowed(mut app)
         defer r.close()
@@ -471,20 +471,20 @@ test "in the window loop another button on the scrollbar scrolls nothing and lea
             post(mut r, mut app, kind, x, 350 * 16, 65536)
             run_turns(mut r, mut app)
         }
-        assert seen_at(mut r, barkdown.view.scroll_id()).1 == 0.0 && app.scrollbar.held is .None
+        assert seen_at(mut r, shrike.view.scroll_id()).1 == 0.0 && app.scrollbar.held is .None
         post(mut r, mut app, ui.engine.EV_KEY, 120, 0)
         assert app.file().doc.text.len() == lines(100).len() + 1
     }
 }
 
 /// One turn of the loop, with the same `t` throughout, unlike `run_turns`.
-fn one_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
-    barkdown.app.show_window(mut r, app)
-    let _ = barkdown.app.pump(mut r, mut app, mut t)
-    barkdown.app.finish_turn(mut r, mut app, mut t)
+fn one_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: shrike.app.Turn) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    shrike.app.show_window(mut r, app)
+    let _ = shrike.app.pump(mut r, mut app, mut t)
+    shrike.app.finish_turn(mut r, mut app, mut t)
 }
 /// Whether the window still has something to draw.
-fn is_busy(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> bool {
+fn is_busy(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>) -> bool {
     let out = false
     let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
     if move r.take_slot(slot) is .Some(lease) {
@@ -494,12 +494,12 @@ fn is_busy(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> bool {
     out
 }
 test "in the window loop a held thumb comes to rest after better guesses, and follows a wheel without a move" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for text in ["${odd(240)}\n\n".repeat(38), lines(200)] {
             let app = showing(text)
             let r = windowed(mut app)
             defer r.close()
-            let t = barkdown.app.Turn {}
+            let t = shrike.app.Turn {}
             for _ in 0..12 { one_turn(mut r, mut app, mut t) }
             let start = seen_at(mut r, thumb_id()).0
             let x = ((start.x + 3.0) * 16.0).to_i32()
@@ -519,7 +519,7 @@ test "in the window loop a held thumb comes to rest after better guesses, and fo
     }
 }
 test "in the window loop another window height ends the drag where the page is" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for (n, y, h) in [(200u64, 380.0f32, 420i32), (12, 220.0, 300)] {
             let app = showing(lines(n))
             let r = windowed(mut app)
@@ -530,9 +530,9 @@ test "in the window loop another window height ends the drag where the page is" 
             post(mut r, mut app, ui.engine.EV_RESIZE, 820 * 16, h * 16)
             run_turns(mut r, mut app)
             assert app.scrollbar.held is .None
-            let there = seen_at(mut r, barkdown.view.scroll_id()).1
+            let there = seen_at(mut r, shrike.view.scroll_id()).1
             point(mut r, mut app, ui.engine.EV_MOVE, y - 1.0)
-            assert there > 0.0 && seen_at(mut r, barkdown.view.scroll_id()).1 == there
+            assert there > 0.0 && seen_at(mut r, shrike.view.scroll_id()).1 == there
             point(mut r, mut app, ui.engine.EV_UP, y - 1.0)
             let (thumb, wanted) = thumb_seen(mut r)
             assert (thumb.y - wanted).abs() < 1.0
@@ -540,7 +540,7 @@ test "in the window loop another window height ends the drag where the page is" 
     }
 }
 test "in the window loop both ends stay in reach when the page changes with the thumb held at one" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for reading in [false, true] {
             for change in 0..3u64 {
                 let app = opened("/a.md", lines(200))?
@@ -554,7 +554,7 @@ test "in the window loop both ends stay in reach when the page changes with the 
                 match change {
                     0 => {
                         write("/a.md", lines(300))?
-                        assert barkdown.app.check_files(mut app)
+                        assert shrike.app.check_files(mut app)
                         r.invalidate(ui.app.MAIN)
                     }
                     1 => post(mut r, mut app, ui.engine.EV_KEY, 61, 0, 1)
@@ -568,18 +568,18 @@ test "in the window loop both ends stay in reach when the page changes with the 
                 assert (near.y - right).abs() < 1.0
                 point(mut r, mut app, ui.engine.EV_MOVE, 300.0)
                 point(mut r, mut app, ui.engine.EV_MOVE, 620.0)
-                let last = seen_at(mut r, barkdown.view.block_id(app.file().doc.blocks.len() - 1)).0
+                let last = seen_at(mut r, shrike.view.block_id(app.file().doc.blocks.len() - 1)).0
                 let (thumb, wanted) = thumb_seen(mut r)
                 assert last.h > 0.0 && (thumb.y - wanted).abs() < 1.0
                 point(mut r, mut app, ui.engine.EV_MOVE, 30.0)
-                assert seen_at(mut r, barkdown.view.scroll_id()).1 == 0.0
+                assert seen_at(mut r, shrike.view.scroll_id()).1 == 0.0
                 point(mut r, mut app, ui.engine.EV_UP, 30.0)
             }
         }
     }
 }
 test "in the window loop a press right after a wheel step takes hold of the thumb where that put it" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(200))
         let r = windowed(mut app)
         defer r.close()
@@ -591,16 +591,16 @@ test "in the window loop a press right after a wheel step takes hold of the thum
             let _ = sh.post_event(ui.engine.EV_DOWN, 0, x, 53 * 16)
         }
         run_turns(mut r, mut app)
-        let (top, offset) = (seen_at(mut r, thumb_id()).0.y, seen_at(mut r, barkdown.view.scroll_id()).1)
+        let (top, offset) = (seen_at(mut r, thumb_id()).0.y, seen_at(mut r, shrike.view.scroll_id()).1)
         assert offset == 300.0
         point(mut r, mut app, ui.engine.EV_MOVE, 54.0)
         assert (seen_at(mut r, thumb_id()).0.y - top - 1.0).abs() < 0.1
-        let moved = seen_at(mut r, barkdown.view.scroll_id()).1 - offset
+        let moved = seen_at(mut r, shrike.view.scroll_id()).1 - offset
         assert moved > 5.0 && moved < 60.0
     }
 }
 test "in the window loop a resize that comes with the press ends the drag as well" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for (reading, down) in [(true, 300i32), (true, 0), (false, 300), (false, 0)] {
             let app = showing(lines(12))
             app.files[0].reading = reading
@@ -620,7 +620,7 @@ test "in the window loop a resize that comes with the press ends the drag as wel
             for by in [1.0f32, 70.0] { point(mut r, mut app, ui.engine.EV_MOVE, y + by) }
             point(mut r, mut app, ui.engine.EV_UP, y + 70.0)
             let (thumb, wanted) = thumb_seen(mut r)
-            assert seen_at(mut r, barkdown.view.scroll_id()).1 == down.to_f32() && (thumb.y - wanted).abs() < 1.0
+            assert seen_at(mut r, shrike.view.scroll_id()).1 == down.to_f32() && (thumb.y - wanted).abs() < 1.0
         }
     }
 }
@@ -628,11 +628,11 @@ test "in the window loop a resize that comes with the press ends the drag as wel
 const SECOND: u64 = 1_000_000_000
 
 /// Looks again after `ms` at the page scrolled to `offset`.
-fn look(mut s: barkdown.state.Scrollbar, ms: u64, offset: f32 = 0.0, over: bool = false) -> barkdown.state.Showing {
+fn look(mut s: shrike.state.Scrollbar, ms: u64, offset: f32 = 0.0, over: bool = false) -> shrike.state.Showing {
     let _ = s.look_again(SECOND + ms * 1_000_000, (1, offset), over)
     s.showing
 }
-fn hiding(still: bool = false) -> barkdown.state.Scrollbar { barkdown.state.Scrollbar { thumb: 50.0, wish: barkdown.state.Wish { always: false, still } } }
+fn hiding(still: bool = false) -> shrike.state.Scrollbar { shrike.state.Scrollbar { thumb: 50.0, wish: shrike.state.Wish { always: false, still } } }
 
 test "the scrollbar stays for 900 ms after the last scroll and fades for 250 ms" {
     let s = hiding()
@@ -679,8 +679,8 @@ test "with less motion the scrollbar goes without fading, and after the same tim
     assert look(mut fading, 910) is .Hidden
 }
 test "the settings of macOS are told apart, and the loop wakes up in time" {
-    assert [barkdown.state.Wish.of_bits(b) for b in [0u32, 1, 2, 4]] == [barkdown.state.Wish { always: a, still: s, contrast: c } for (a, s, c) in [(false, false, false), (true, false, false), (false, true, false), (false, false, true)]]
-    assert barkdown.app.sleep_ms(.Some(250_000_000)) == 251 && barkdown.app.sleep_ms(.None) == 1001 && barkdown.app.sleep_ms(.Some(5 * SECOND)) == 1001
+    assert [shrike.state.Wish.of_bits(b) for b in [0u32, 1, 2, 4]] == [shrike.state.Wish { always: a, still: s, contrast: c } for (a, s, c) in [(false, false, false), (true, false, false), (false, true, false), (false, false, true)]]
+    assert shrike.app.sleep_ms(.Some(250_000_000)) == 251 && shrike.app.sleep_ms(.None) == 1001 && shrike.app.sleep_ms(.Some(5 * SECOND)) == 1001
 }
 test "text that moves without a change on screen does not show the scrollbar" {
     let s = hiding()
@@ -700,7 +700,7 @@ test "text that moves without a change on screen does not show the scrollbar" {
 
 /// Everything that is laid out: what, where, how large and how visible, but for
 /// the thumb the last; and how far the page is scrolled.
-fn all_seen(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> (Vec<str>, f32) {
+fn all_seen(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>) -> (Vec<str>, f32) {
     let out: Vec<str> = []
     let alpha: f32 = -1.0
     let .Some(slot) = r.find_slot(ui.app.MAIN) else { return (out, alpha) }
@@ -708,7 +708,7 @@ fn all_seen(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> (Vec<str>, 
         defer r.restore_slot(slot, move lease)
         let w = lease.session.scene
         let shown = w.slab.shown
-        out.push("${w.vp().w} ${w.vp().h} ${w.scroll_of(barkdown.view.scroll_id())} ${w.scroll_of(barkdown.view.thumb_area_id())}")
+        out.push("${w.vp().w} ${w.vp().h} ${w.scroll_of(shrike.view.scroll_id())} ${w.scroll_of(shrike.view.thumb_area_id())}")
         for i in 0..shown.id.len() {
             let is_thumb = shown.id[i] == thumb_id() || shown.id[i] == thumb_id().child("slim")
             if is_thumb { alpha = shown.alpha[i] }
@@ -720,24 +720,24 @@ fn all_seen(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> (Vec<str>, 
 }
 
 /// Has the time until the scrollbar hides, or the fading, pass.
-fn pass(mut app: barkdown.state.App) {
+fn pass(mut app: shrike.state.App) {
     app.scrollbar.active_at = 0
     if app.scrollbar.showing is .Fading { .. } { app.scrollbar.showing = .Fading { since: 0 } }
 }
 
 test "in the window loop the page stays exactly as it is while the scrollbar shows, fades and hides" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for (reading, still) in [(false, false), (true, false), (false, true), (true, true)] {
             let app = showing(long_text(150))
             app.files[0].reading = reading
-            app.scrollbar.wish = barkdown.state.Wish { always: false, still }
+            app.scrollbar.wish = shrike.state.Wish { always: false, still }
             let r = windowed(mut app)
             defer r.close()
             run_turns(mut r, mut app)
             post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
             post(mut r, mut app, ui.engine.EV_SCROLL, 0, -4800, ui.engine.WHEEL_PRECISE)
             run_turns(mut r, mut app)
-            let t = barkdown.app.Turn {}
+            let t = shrike.app.Turn {}
             for _ in 0..4 { one_turn(mut r, mut app, mut t) }
             let (page, alpha) = all_seen(mut r)
             assert app.scrollbar.showing is .Shown && alpha == 1.0 && page.len() > 20
@@ -769,7 +769,7 @@ test "in the window loop the page stays exactly as it is while the scrollbar sho
             // Nor does painting it for a pointer that moves over the text.
             for x in [410i32, 420, 430] {
                 post(mut r, mut app, ui.engine.EV_MOVE, x * 16, 320 * 16)
-                barkdown.app.finish_turn(mut r, mut app, mut t)
+                shrike.app.finish_turn(mut r, mut app, mut t)
                 one_turn(mut r, mut app, mut t)
                 let (now, gone) = all_seen(mut r)
                 assert gone == 0.0 && now == page
@@ -782,7 +782,7 @@ test "in the window loop the page stays exactly as it is while the scrollbar sho
             assert gone == 0.0 && now == page && !is_animated(mut r)
             // The pointer brings it back, in the next frame.
             post(mut r, mut app, ui.engine.EV_MOVE, 813 * 16, 500 * 16)
-            barkdown.app.finish_turn(mut r, mut app, mut t)
+            shrike.app.finish_turn(mut r, mut app, mut t)
             one_turn(mut r, mut app, mut t)
             let (now, back) = all_seen(mut r)
             assert app.scrollbar.showing is .Shown && back == 1.0 && now == page
@@ -796,7 +796,7 @@ test "in the window loop the page stays exactly as it is while the scrollbar sho
         }
     }
 }
-fn is_animated(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> bool {
+fn is_animated(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>) -> bool {
     let out = false
     let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
     if move r.take_slot(slot) is .Some(lease) {
@@ -806,7 +806,7 @@ fn is_animated(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> bool {
     out
 }
 /// How often the window's content was declared anew.
-fn drawn_times(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> u64 {
+fn drawn_times(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>) -> u64 {
     let out: u64 = 0
     let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
     if move r.take_slot(slot) is .Some(lease) {
@@ -816,9 +816,9 @@ fn drawn_times(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> u64 {
     out
 }
 test "in the window loop a press on a hidden scrollbar only shows it" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(long_text(150))
-        app.scrollbar.wish = barkdown.state.Wish { always: false }
+        app.scrollbar.wish = shrike.state.Wish { always: false }
         let r = windowed(mut app)
         defer r.close()
         run_turns(mut r, mut app)
@@ -856,10 +856,10 @@ test "in the window loop a press on a hidden scrollbar only shows it" {
     }
 }
 test "in the window loop typing leaves the scrollbar hidden, another file shows it" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(long_text(150))
-        app.files.push(barkdown.state.OpenFile { id: 7, doc: barkdown.document.Document.new(long_text(80)) })
-        app.scrollbar.wish = barkdown.state.Wish { always: false }
+        app.files.push(shrike.state.OpenFile { id: 7, doc: shrike.document.Document.new(long_text(80)) })
+        app.scrollbar.wish = shrike.state.Wish { always: false }
         let r = windowed(mut app)
         defer r.close()
         run_turns(mut r, mut app)
@@ -888,7 +888,7 @@ test "in the window loop typing leaves the scrollbar hidden, another file shows 
             run_turns(mut r, mut app)
         }
         let before = seen_at(mut r, thumb_id()).1
-        app.files[0].find = .Some(barkdown.document.Find {})
+        app.files[0].find = .Some(shrike.document.Find {})
         r.invalidate(ui.app.MAIN)
         run_turns(mut r, mut app)
         assert seen_at(mut r, thumb_id()).1 > before && app.scrollbar.showing is .Hidden
@@ -899,13 +899,13 @@ test "in the window loop typing leaves the scrollbar hidden, another file shows 
     }
 }
 /// Several events that come in one go, each with its kind, `a` and `b`.
-fn batch(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, events: [(u32, u32, i32, i32)]) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn batch(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, events: [(u32, u32, i32, i32)]) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let _ = r.with_window(ui.app.MAIN) { mut sh => for (kind, mods, a, b) in events { let _ = sh.post_event(kind, mods, a, b) } }
     run_turns(mut r, mut app)
 }
 /// The scrollbar out of sight, with the pointer over the text.
-fn hide_bar(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
-    app.scrollbar.wish = barkdown.state.Wish { always: false }
+fn hide_bar(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    app.scrollbar.wish = shrike.state.Wish { always: false }
     batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, 400 * 16, 200 * 16)])
     for _ in 0..2 {
         pass(mut app)
@@ -915,13 +915,13 @@ fn hide_bar(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkd
 const AT_BAR: (i32, i32) = (813 * 16, 500 * 16)
 
 test "in the window loop a scrollbar that was gone while it faded does not take hold unseen" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for hidden in [false, true] {
             let app = showing(lines(12))
             let r = windowed(mut app)
             defer r.close()
             run_turns(mut r, mut app)
-            app.scrollbar.wish = barkdown.state.Wish { always: false }
+            app.scrollbar.wish = shrike.state.Wish { always: false }
             batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, 400 * 16, 200 * 16)])
             pass(mut app)
             run_turns(mut r, mut app)
@@ -937,12 +937,12 @@ test "in the window loop a scrollbar that was gone while it faded does not take 
     }
 }
 test "in the window loop a scrollbar that still fades can be pressed as usual" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(long_text(150))
         let r = windowed(mut app)
         defer r.close()
         run_turns(mut r, mut app)
-        app.scrollbar.wish = barkdown.state.Wish { always: false }
+        app.scrollbar.wish = shrike.state.Wish { always: false }
         batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, 400 * 16, 200 * 16)])
         pass(mut app)
         run_turns(mut r, mut app)
@@ -952,7 +952,7 @@ test "in the window loop a scrollbar that still fades can be pressed as usual" {
     }
 }
 test "in the window loop a press on the scrollbar leaves the keyboard and the caret where they are" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for hidden in [false, true] {
             let press = [(ui.engine.EV_MOVE, 0u32, AT_BAR.0, 40i32 * 16), (ui.engine.EV_DOWN, 0, AT_BAR.0, 40 * 16), (ui.engine.EV_UP, 0, AT_BAR.0, 40 * 16)]
             // In the text: the letter comes right behind the press.
@@ -977,7 +977,7 @@ test "in the window loop a press on the scrollbar leaves the keyboard and the ca
     }
 }
 test "in the window loop the scrollbar stays under a pointer that does not move" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for reading in [false, true] {
             let app = showing(lines(40))
             app.files[0].reading = reading
@@ -1010,31 +1010,31 @@ test "in the window loop the scrollbar stays under a pointer that does not move"
         }
     }
 }
-fn is_hovered(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> bool {
+fn is_hovered(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>) -> bool {
     let out = false
     let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
     if move r.take_slot(slot) is .Some(lease) {
         defer r.restore_slot(slot, move lease)
-        out = lease.session.scene.hovered() == barkdown.view.scrollbar_id()
+        out = lease.session.scene.hovered() == shrike.view.scrollbar_id()
     }
     out
 }
-fn click_in(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, x: i32, y: i32) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn click_in(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, x: i32, y: i32) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, x * 16, y * 16), (ui.engine.EV_DOWN, 0, x * 16, y * 16), (ui.engine.EV_UP, 0, x * 16, y * 16)])
 }
 /// Opens the find box with `key` held with Cmd, and leaves the caret after `li`.
-fn find_line(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, key: i32) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn find_line(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, key: i32) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     click_in(mut r, mut app, 400, 95)
     batch(mut r, mut app, [(ui.engine.EV_KEY, 1, key, 0)])
     for c in [108i32, 105, 110, 101] { batch(mut r, mut app, [(ui.engine.EV_TEXT, 0, 0, c)]) }
     for _ in 0..2 { batch(mut r, mut app, [(ui.engine.EV_KEY, 0, 63234, 0)]) }
 }
-fn type_x(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn type_x(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     batch(mut r, mut app, [(ui.engine.EV_TEXT, 0, 0, 120)])
 }
 
 test "in the window loop a press on the scrollbar leaves the keyboard in the field that was clicked last" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for replacing in [false, true] {
             let app = showing(lines(40))
             let r = windowed(mut app)
@@ -1055,9 +1055,9 @@ test "in the window loop a press on the scrollbar leaves the keyboard in the fie
     }
 }
 test "in the window loop a press right behind a switch to another file types into neither text" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(40))
-        app.files.push(barkdown.state.OpenFile { id: 7, doc: barkdown.document.Document.new(lines(45)) })
+        app.files.push(shrike.state.OpenFile { id: 7, doc: shrike.document.Document.new(lines(45)) })
         let r = windowed(mut app)
         defer r.close()
         run_turns(mut r, mut app)
@@ -1074,7 +1074,7 @@ test "in the window loop a press right behind a switch to another file types int
     }
 }
 test "in the window loop a press on the scrollbar while text is composed keeps the caret" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(40))
         let r = windowed(mut app)
         defer r.close()
@@ -1083,7 +1083,7 @@ test "in the window loop a press on the scrollbar while text is composed keeps t
         let slot = r.find_slot(ui.app.MAIN) ?? 0
         if move r.take_slot(slot) is .Some(lease) {
             defer r.restore_slot(slot, move lease)
-            lease.session.scene.input_with(mut app, ui.Input.Preedit { text: "あ", cursor_start: 3, cursor_end: 3 }, barkdown.view.draw, barkdown.app.on_cmd)
+            lease.session.scene.input_with(mut app, ui.Input.Preedit { text: "あ", cursor_start: 3, cursor_end: 3 }, shrike.view.draw, shrike.app.on_cmd)
         }
         click_in(mut r, mut app, 813, 500)
         type_x(mut r, mut app)
@@ -1091,7 +1091,7 @@ test "in the window loop a press on the scrollbar while text is composed keeps t
     }
 }
 test "in the window loop something laid over the scrollbar takes the pointer, and the window comes to rest" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for reading in [false, true] {
             let app = showing(lines(40))
             app.files[0].reading = reading
@@ -1103,7 +1103,7 @@ test "in the window loop something laid over the scrollbar takes the pointer, an
             assert is_hovered(mut r)
             batch(mut r, mut app, [(ui.engine.EV_KEY, 1, 112, 0)])
             assert app.switcher is .Some(_) && !is_hovered(mut r)
-            let t = barkdown.app.Turn {}
+            let t = shrike.app.Turn {}
             for _ in 0..4 { one_turn(mut r, mut app, mut t) }
             for _ in 0..8 {
                 one_turn(mut r, mut app, mut t)
@@ -1118,7 +1118,7 @@ test "in the window loop something laid over the scrollbar takes the pointer, an
     }
 }
 test "in the window loop the thumb is wide when the window shrinks to a pointer that was over the text" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(40))
         let r = windowed(mut app)
         defer r.close()
@@ -1130,7 +1130,7 @@ test "in the window loop the thumb is wide when the window shrinks to a pointer 
     }
 }
 test "in the window loop a press right behind a mode change keeps the caret of the find field" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(40))
         let r = windowed(mut app)
         defer r.close()

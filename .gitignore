@@ -6,7 +6,7 @@
 *.exp
 *.o
 *.obj
-/Barkdown
+/Shrike
 /app/build_info.h
-Barkdown.app/
-/Barkdown-*.zip
+Shrike.app/
+/Shrike-*.zip

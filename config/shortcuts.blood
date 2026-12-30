@@ -1,5 +1,5 @@
 /// The commands, and the keyboard shortcuts most of them have.
-namespace barkdown.config
+namespace shrike.config
 
 @derive(Copy, Eq, Show)
 pub enum Command {

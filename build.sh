@@ -32,5 +32,5 @@ fi
 info=app/build_info.h
 trap 'rm -f "$info"' EXIT
 trap 'exit 1' HUP INT TERM
-echo "#define BARKDOWN_BUILD \"$released|$version|$number|$commit|$date\"" > "$info"
+echo "#define SHRIKE_BUILD \"$released|$version|$number|$commit|$date\"" > "$info"
 "$blood" build "$@"

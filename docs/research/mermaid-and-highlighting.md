@@ -1,4 +1,4 @@
-# Mermaid diagrams and code highlighting in Barkdown
+# Mermaid diagrams and code highlighting in Shrike
 
 > **Update, 2026-12-25:** diagrams are in, through Blood's own `mermaid` package and not Platelet. Its version of Blood 0.0.23 draws sequence, state and pie charts too, names the line of an error, and builds with 0.0.20. Laying out takes microseconds, so nothing is cached. What is said about that package below is of 0.0.20.
 
@@ -8,25 +8,25 @@ Researched 2026-12-23 with Blood 0.0.20 on macOS (Apple Silicon). **[verified]**
 
 ## Recommendation
 
-**Highlighting: use Blood's own `syntax` package.** It is pure Blood, MIT, and in the toolchain's repository at the version Barkdown already uses. It covers 10 language families. Add a small generic lexer for the rest (Go, YAML, CSS, HTML and so on).
+**Highlighting: use Blood's own `syntax` package.** It is pure Blood, MIT, and in the toolchain's repository at the version Shrike already uses. It covers 10 language families. Add a small generic lexer for the rest (Go, YAML, CSS, HTML and so on).
 
-**Mermaid: vendor the `diagram` library from [Platelet](https://github.com/ryanmiville/platelet) and paint it with Barkdown's own palette.** It is pure Blood, MIT, about 8,900 lines without tests, and draws 17 diagram kinds as native shapes and text. There is no browser, JavaScript or image step.
+**Mermaid: vendor the `diagram` library from [Platelet](https://github.com/ryanmiville/platelet) and paint it with Shrike's own palette.** It is pure Blood, MIT, about 8,900 lines without tests, and draws 17 diagram kinds as native shapes and text. There is no browser, JavaScript or image step.
 
-Both were tried in a copy of Barkdown, through its real draw function, in light and dark, with the caret inside and outside a block **[verified]**.
+Both were tried in a copy of Shrike, through its real draw function, in light and dark, with the caret inside and outside a block **[verified]**.
 
 | Caret outside | Caret inside the first diagram, dark |
 |---|---|
-| ![Light](barkdown-trial-light.png) | ![Dark](barkdown-trial-dark-caret-inside.png) |
+| ![Light](shrike-trial-light.png) | ![Dark](shrike-trial-dark-caret-inside.png) |
 
 Three things to know first:
 
 1. **Error messages are the weak spot.** Platelet's library skips lines it cannot read and never says why. Phase 3 below deals with this.
 2. **Platelet calls itself "experimental personal software".** Copy the code in and own it. Do not depend on it as a package.
-3. **Barkdown hides the fence line while you edit.** So nobody can type or change `mermaid` or `ts` inside the app today. Both features need a small language field on the block.
+3. **Shrike hides the fence line while you edit.** So nobody can type or change `mermaid` or `ts` inside the app today. Both features need a small language field on the block.
 
 ## Mermaid: the options
 
-| Option | Kinds | Speed measured | Fits Barkdown's look | Main problem |
+| Option | Kinds | Speed measured | Fits Shrike's look | Main problem |
 |---|---|---|---|---|
 | **Platelet `diagram`** (native) | 17 | 0.15-0.5 ms each, 3 ms for the first | Yes: own fonts and colours | No error text |
 | Blood's `mermaid` package (native) | Flowchart only | not timed | Yes, through its `Scene` | All other kinds are refused |
@@ -48,7 +48,7 @@ Three things to know first:
 | Licence | MIT | MIT, icons CC BY 4.0 and CC0 | MIT | MIT |
 | Errors | None | Line, column, message | Best: line, column, hint | Same as WKWebView |
 
-`syntax` and `diagram` together took the Barkdown binary from 2.29 MB to 3.25 MB **[verified]**.
+`syntax` and `diagram` together took the Shrike binary from 2.29 MB to 3.25 MB **[verified]**.
 
 ### Coverage by kind
 
@@ -78,7 +78,7 @@ Platelet does not copy Mermaid's layout exactly. It turned one wide left-to-righ
 **`libmmd`.** Impressive: 27,500 lines of plain C. Apple clang 17 built it once I supplied a missing one-line header (`stdcountof.h`). The catch is drawing the result:
 - Blood's `svg` package has no text, markers or CSS **[read]**.
 - macOS's own `NSImage` loses the arrowheads and the font **[verified]**.
-- So it would need an SVG painter written for Barkdown, or `resvg` as well.
+- So it would need an SVG painter written for Shrike, or `resvg` as well.
 
 **WKWebView.** The most faithful to Mermaid, and the right choice if exact fidelity ever matters more than feel. Blood's `ui` has a slot for native subviews (`View.surface`), but the web view itself would have to be written in Objective-C. Scrolling, focus and click-through over live web views are extra work. An offscreen snapshot avoids that, but is a picture that must be redone on every zoom, width or theme change.
 
@@ -99,7 +99,7 @@ Platelet does not copy Mermaid's layout exactly. It turned one wide left-to-righ
 ### Large diagrams [verified]
 
 - 50 nodes: 9 ms. 150 nodes: 63 ms. 200 sequence messages: 2 ms.
-- 400 nodes: refused, with no message. Barkdown should then show the source and say it is too large.
+- 400 nodes: refused, with no message. Shrike should then show the source and say it is too large.
 - Layout must be cached, and must not run on every frame.
 
 ## Highlighting: the options
@@ -141,7 +141,7 @@ Platelet was reviewed at commit `5c973bc`. Its diagram library makes no file, ne
 
 ## Plan
 
-Sizes are rough line counts, tests not included. The trial code is in [trial-code/](trial-code/) as a guide, not for merging: Barkdown's `render_code` changed while I was working, and now returns a height and fills hit rows.
+Sizes are rough line counts, tests not included. The trial code is in [trial-code/](trial-code/) as a guide, not for merging: Shrike's `render_code` changed while I was working, and now returns a height and fills hit rows.
 
 ### Phase 1: highlighting (about 150-200 lines)
 
@@ -177,5 +177,5 @@ Sizes are rough line counts, tests not included. The trial code is in [trial-cod
 - Real scrolling speed with many diagrams on screen, and memory use.
 - Clicking and typing around a diagram in a live window. The screenshots came from an offscreen window.
 - Right-to-left text, emoji, and very long labels.
-- Barkdown's test suite in my copy had 12 failures out of 246, **the same 12 with and without my changes**. The project was being edited at the time.
-- The spikes stay in `/tmp/barkdown-research` until the system clears it. Nothing in the project changed apart from `docs/research/`.
+- Shrike's test suite in my copy had 12 failures out of 246, **the same 12 with and without my changes**. The project was being edited at the time.
+- The spikes stay in `/tmp/shrike-research` until the system clears it. Nothing in the project changed apart from `docs/research/`.

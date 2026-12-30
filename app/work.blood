@@ -1,10 +1,10 @@
 /// Work queued by messages that needs the disk, a dialog or another app.
 /// Everything here is done for one file, by its place in the list.
-namespace barkdown.app
+namespace shrike.app
 
 /// Does one piece of queued work. Clipboard work needs the window and is done
 /// by the loop.
-pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std.sys.Fs, ui.desktop.Host } {
+pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys.Fs, ui.desktop.Host } {
     match job.work {
         .ReadClipboard | .WriteClipboard(_) => return
         .Open => return open_all(mut app, ask_open(mut app))
@@ -35,11 +35,11 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
 }
 
 /// Pastes into `file`, wherever the user has gone since asking for it.
-pub fn paste(mut app: barkdown.state.App, file: u64, text: str) {
+pub fn paste(mut app: shrike.state.App, file: u64, text: str) {
     let .Some(ix) = app.find_file(file) else { return }
     // In a new block, what cannot be a language is the code, pasted right after
     // the backticks. An open list takes anything: its block has code already.
-    let is_name = barkdown.document.language_text(text) == text.trim()
+    let is_name = shrike.document.language_text(text) == text.trim()
     if app.files[ix].language_field() is .Some(l) && (is_name || !l.is_new) {
         app.files[ix].type_language(text)
     } else {
@@ -54,7 +54,7 @@ pub fn paste(mut app: barkdown.state.App, file: u64, text: str) {
 
 /// Opens `paths` beside the files that are open already and shows the first of
 /// them. The ones that cannot be opened are named and change nothing.
-pub fn open_all(mut app: barkdown.state.App, paths: Vec<str>) needs { std.sys.Fs } {
+pub fn open_all(mut app: shrike.state.App, paths: Vec<str>) needs { std.sys.Fs } {
     let first: Option<u64> = .None
     let failed: Vec<str> = []
     for path in paths {
@@ -69,14 +69,14 @@ pub fn open_all(mut app: barkdown.state.App, paths: Vec<str>) needs { std.sys.Fs
 }
 
 /// Opens `path`, or switches to it when it is open. Answers why it could not.
-priv fn open(mut app: barkdown.state.App, given: str) -> str needs { std.sys.Fs } {
+priv fn open(mut app: shrike.state.App, given: str) -> str needs { std.sys.Fs } {
     let path = std.path.normalize(given)
     if already_open(app, path) is .Some(ix) {
         app.switch_to(ix)
         return ""
     }
     try {
-        app.add(barkdown.document.Document.load(path)?)
+        app.add(shrike.document.Document.load(path)?)
         ""
     } catch {
         std.sys.IoError { .. } => "Could not open ${path}"
@@ -84,16 +84,16 @@ priv fn open(mut app: barkdown.state.App, given: str) -> str needs { std.sys.Fs 
     }
 }
 
-priv fn already_open(app: barkdown.state.App, path: str) -> Option<u64> needs { std.sys.Fs } {
+priv fn already_open(app: shrike.state.App, path: str) -> Option<u64> needs { std.sys.Fs } {
     for i in 0..app.files.len() {
-        if app.files[i].doc.file.path is .Some(p) && barkdown.paths.same_file(p, path) { return .Some(i) }
+        if app.files[i].doc.file.path is .Some(p) && shrike.paths.same_file(p, path) { return .Some(i) }
     }
     .None
 }
 
 /// Looks whether other programs changed the open files. True when there is
 /// something new to show.
-pub fn check_files(mut app: barkdown.state.App) -> bool needs { std.sys.Fs } {
+pub fn check_files(mut app: shrike.state.App) -> bool needs { std.sys.Fs } {
     let any = false
     for i in 0..app.files.len() {
         if i != app.active && !has_moved(mut app.files[i]) { continue }
@@ -111,9 +111,9 @@ pub fn check_files(mut app: barkdown.state.App) -> bool needs { std.sys.Fs } {
 
 /// Whether a background file is not the one last seen on disk. Its text stands
 /// still, so there is no need to read it again otherwise.
-priv fn has_moved(mut f: barkdown.state.OpenFile) -> bool needs { std.sys.Fs } {
+priv fn has_moved(mut f: shrike.state.OpenFile) -> bool needs { std.sys.Fs } {
     let .Some(path) = f.doc.file.path else { return false }
-    let now = barkdown.paths.stamp(path)
+    let now = shrike.paths.stamp(path)
     if now is .Some(_) && now == f.seen { return false }
     f.seen = now
     true
@@ -123,16 +123,16 @@ priv const NOT_SAVED: str = "Could not save the file"
 
 /// Writes changed settings into the config file. True when it has something to
 /// tell in the footer.
-pub fn save_settings(mut app: barkdown.state.App, leaving: bool = false) -> bool needs { std.sys.Fs } {
+pub fn save_settings(mut app: shrike.state.App, leaving: bool = false) -> bool needs { std.sys.Fs } {
     if app.settings_file.keep(app.config, leaving) { return false }
-    app.status = "Settings not saved: ${barkdown.paths.short_folder(app.settings_file.path, app.home)} cannot be written"
+    app.status = "Settings not saved: ${shrike.paths.short_folder(app.settings_file.path, app.home)} cannot be written"
     true
 }
 
 priv const NO_SETTINGS: str = "No home folder for a config file"
 
 /// Has the config file opened in a text editor. Without one there will be one.
-priv fn edit_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
+priv fn edit_settings(mut app: shrike.state.App) needs { std.sys.Fs } {
     if app.settings_file.path.is_empty() {
         app.status = NO_SETTINGS
         return
@@ -151,7 +151,7 @@ priv fn edit_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
 
 /// Takes over what the config file says now, like a new start would, but the
 /// open files stay as they are. A file that cannot be used changes nothing.
-priv fn reload_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
+priv fn reload_settings(mut app: shrike.state.App) needs { std.sys.Fs } {
     let path = app.settings_file.path.clone()
     if path.is_empty() {
         app.status = NO_SETTINGS
@@ -160,7 +160,7 @@ priv fn reload_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
     // What was just changed in the window may not be in the file yet, or could not
     // be written before. A file that is gone is not made again here.
     let lost = (std.sys.Fs.exists(path) ?? true) && save_settings(mut app, true)
-    match move barkdown.config.read(path) {
+    match move shrike.config.read(path) {
         .Missing => {
             app.config.problems = []
             app.status = "No config file yet, see Settings…"
@@ -189,12 +189,12 @@ priv fn reload_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
 
 /// Says something in the footer, with the file's name when it is not the one on
 /// the page.
-priv fn tell(mut app: barkdown.state.App, ix: u64, text: str) {
+priv fn tell(mut app: shrike.state.App, ix: u64, text: str) {
     app.status = if ix == app.active { text.clone() } else { "${app.files[ix].name()}: ${text}" }
 }
 
 /// Saves in place, with `over` whatever another program has put there.
-priv fn save(mut app: barkdown.state.App, ix: u64, over: bool = false) needs { std.sys.Fs, ui.desktop.Host } {
+priv fn save(mut app: shrike.state.App, ix: u64, over: bool = false) needs { std.sys.Fs, ui.desktop.Host } {
     let saved = try { if over { app.files[ix].doc.save_over()? } else { app.files[ix].doc.save()? } } catch { std.sys.IoError { .. } => return tell(mut app, ix, NOT_SAVED) }
     match saved {
         // An auto-save in the background is nobody's concern.
@@ -204,7 +204,7 @@ priv fn save(mut app: barkdown.state.App, ix: u64, over: bool = false) needs { s
     }
 }
 
-priv fn save_as(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, ui.desktop.Host } {
+priv fn save_as(mut app: shrike.state.App, ix: u64) needs { std.sys.Fs, ui.desktop.Host } {
     let name = app.files[ix].name()
     let suggested = if app.files[ix].doc.file.path is .None { "${name}.md" } else if app.files[ix].doc.file.conflict { "My version of ${name}" } else { name }
     let .Ok(picked) = try ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(suggested) }) else {
@@ -225,7 +225,7 @@ priv fn save_as(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, ui.des
     tell(mut app, ix, done)
 }
 
-priv fn ask_open(mut app: barkdown.state.App) -> Vec<str> needs { ui.desktop.Host } {
+priv fn ask_open(mut app: shrike.state.App) -> Vec<str> needs { ui.desktop.Host } {
     let .Ok(picked) = try ui.desktop.open_files(ui.desktop.OpenFileOptions { allows_multiple: true }) else {
         app.status = "Open dialog failed"
         return []
@@ -236,8 +236,8 @@ priv fn ask_open(mut app: barkdown.state.App) -> Vec<str> needs { ui.desktop.Hos
 /// Follows a link: web and mail addresses in their app, a heading here, a
 /// Markdown file beside this one, any other file shown in Finder. Nothing is
 /// ever run.
-priv fn follow_link(mut app: barkdown.state.App, ix: u64, target: str) needs { std.sys.Fs, ui.desktop.Host } {
-    match barkdown.paths.read_link(app.files[ix].doc.file.path, target) {
+priv fn follow_link(mut app: shrike.state.App, ix: u64, target: str) needs { std.sys.Fs, ui.desktop.Host } {
+    match shrike.paths.read_link(app.files[ix].doc.file.path, target) {
         .Outside => if (try ui.desktop.open_url(target)).is_err() { app.status = "Could not open ${target}" }
         .Heading(slug) => go_to_heading(mut app, ix, slug)
         .Homeless => app.status = "Save this document first: the link is relative to it"
@@ -245,7 +245,7 @@ priv fn follow_link(mut app: barkdown.state.App, ix: u64, target: str) needs { s
         .File { path, heading } => {
             if !(std.sys.Fs.exists(path) ?? false) {
                 app.status = "Not found: ${path}"
-            } else if barkdown.paths.is_text_file(path) {
+            } else if shrike.paths.is_text_file(path) {
                 let why = open(mut app, path)
                 app.status = why.clone()
                 if why.is_empty() && !heading.is_empty() { go_to_heading(mut app, app.active, heading) }
@@ -256,7 +256,7 @@ priv fn follow_link(mut app: barkdown.state.App, ix: u64, target: str) needs { s
     }
 }
 
-priv fn go_to_heading(mut app: barkdown.state.App, ix: u64, slug: str) {
+priv fn go_to_heading(mut app: shrike.state.App, ix: u64, slug: str) {
     if app.files[ix].doc.enter_heading(slug) {
         app.files[ix].in_find = false
         app.files[ix].scroll.to_caret = true
@@ -268,7 +268,7 @@ priv fn go_to_heading(mut app: barkdown.state.App, ix: u64, slug: str) {
 
 /// The document took over the file's text: the block that had the keyboard may
 /// be gone, and the page may be shorter than the scroll position.
-priv fn followed_file(mut f: barkdown.state.OpenFile) {
+priv fn followed_file(mut f: shrike.state.OpenFile) {
     f.scroll.check_end = true
     if f.find is .None { f.scroll.wait_for_focus() }
 }

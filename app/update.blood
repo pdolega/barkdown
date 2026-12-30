@@ -1,7 +1,7 @@
 /// What each message does to the app.
-namespace barkdown.app
+namespace shrike.app
 
-pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
     // Writing and finding go on where they are seen.
     if msg is .Edit(_) | .Find(_) && app.about { app.show_about(false) }
     if msg is .Find(_) && app.switcher is .Some(_) { app.close_switcher() }
@@ -40,7 +40,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         }
         .Hover { target } => app.hover = move target
         .SwitchTo { file } => if app.find_file(file) is .Some(ix) { app.switch_to(ix) }
-        .CloseFile { file } => app.work.push(barkdown.state.Job { file, work: .Close })
+        .CloseFile { file } => app.work.push(shrike.state.Job { file, work: .Close })
         .ResizeSidebar { width } => app.config.widen_sidebar(width)
         .SwitcherQuery { text } => app.search_files(text)
         .SwitcherStep { down } => app.step_switcher(down)
@@ -50,13 +50,13 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
     }
 }
 
-priv fn reading_hint(app: barkdown.state.App) -> str {
+priv fn reading_hint(app: shrike.state.App) -> str {
     for s in app.config.shortcuts { if s.command == .ToggleReading && s.keys is .Some(keys) { return "Reading mode, ${keys.text()} to edit" } }
     "Reading mode, click \"read\" to edit"
 }
 
 /// Selecting on a page that is only read. The text stays as it is.
-priv fn on_read(mut f: barkdown.state.OpenFile, msg: barkdown.view.ReadMsg) {
+priv fn on_read(mut f: shrike.state.OpenFile, msg: shrike.view.ReadMsg) {
     f.pressed = .None
     // A press on the page takes the keyboard from the find box.
     if !(msg is .All) { f.in_find = false }
@@ -79,8 +79,8 @@ priv fn on_read(mut f: barkdown.state.OpenFile, msg: barkdown.view.ReadMsg) {
 
 /// What editing does to the file on the page. Answers work for the loop, if
 /// there is any.
-priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg, mut cmds: ui.Cmds<barkdown.view.Msg>) -> Option<barkdown.state.Work> {
-    let work: Option<barkdown.state.Work> = .None
+priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut cmds: ui.Cmds<shrike.view.Msg>) -> Option<shrike.state.Work> {
+    let work: Option<shrike.state.Work> = .None
     if f.language_field() is .Some(_) && in_language(mut f, msg, mut work, mut cmds) { return work }
     f.close_language()
     let focus = f.doc.focus()
@@ -168,11 +168,11 @@ priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg,
     work
 }
 
-priv fn is_in_code(d: barkdown.document.Document) -> bool { if d.editor is .Some(e) { e.is_code() } else { false } }
+priv fn is_in_code(d: shrike.document.Document) -> bool { if d.editor is .Some(e) { e.is_code() } else { false } }
 
 /// What the open language field does with typing and keys. False for what is not
 /// its business: that closes it.
-priv fn in_language(mut f: barkdown.state.OpenFile, msg: barkdown.view.EditMsg, mut work: Option<barkdown.state.Work>, mut cmds: ui.Cmds<barkdown.view.Msg>) -> bool {
+priv fn in_language(mut f: shrike.state.OpenFile, msg: shrike.view.EditMsg, mut work: Option<shrike.state.Work>, mut cmds: ui.Cmds<shrike.view.Msg>) -> bool {
     let is_new = if f.language_field() is .Some(l) { l.is_new } else { false }
     f.scroll.to_caret = true
     match msg {
@@ -200,7 +200,7 @@ priv fn in_language(mut f: barkdown.state.OpenFile, msg: barkdown.view.EditMsg, 
     true
 }
 
-priv fn on_language(mut f: barkdown.state.OpenFile, msg: barkdown.view.LanguageMsg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+priv fn on_language(mut f: shrike.state.OpenFile, msg: shrike.view.LanguageMsg, mut cmds: ui.Cmds<shrike.view.Msg>) {
     match msg {
         .Open { block } => {
             if !f.doc.takes_language(block) { return }
@@ -217,7 +217,7 @@ priv fn on_language(mut f: barkdown.state.OpenFile, msg: barkdown.view.LanguageM
 }
 
 /// The box keeps the keyboard while matches are walked through or replaced.
-priv fn on_find(mut f: barkdown.state.OpenFile, move msg: barkdown.view.FindMsg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+priv fn on_find(mut f: shrike.state.OpenFile, move msg: shrike.view.FindMsg, mut cmds: ui.Cmds<shrike.view.Msg>) {
     f.close_language()
     f.dragging = false
     f.pressed = .None
@@ -251,12 +251,12 @@ priv fn on_find(mut f: barkdown.state.OpenFile, move msg: barkdown.view.FindMsg,
 }
 
 /// An open search goes on, unless other text was selected meanwhile.
-priv fn open_find(mut f: barkdown.state.OpenFile, replacing: bool, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+priv fn open_find(mut f: shrike.state.OpenFile, replacing: bool, mut cmds: ui.Cmds<shrike.view.Msg>) {
     f.close_language()
     let old = std.mem.replace(mut f.find, .None)
     let with = if old is .Some(o) { o.with.clone() } else { "" }
     let goes_on = if old is .Some(o) { o.is_showing(f.doc) || !f.doc.has_selected_line() } else { false }
-    let find = if goes_on { old ?? barkdown.document.Find {} } else { barkdown.document.Find.open(mut f.doc) }
+    let find = if goes_on { old ?? shrike.document.Find {} } else { shrike.document.Find.open(mut f.doc) }
     find.with = with
     find.replacing = replacing
     // With something to look for already, what is missing is its replacement.
@@ -266,13 +266,13 @@ priv fn open_find(mut f: barkdown.state.OpenFile, replacing: bool, mut cmds: ui.
     focus_find(mut f, mut cmds)
 }
 
-priv fn focus_find(mut f: barkdown.state.OpenFile, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+priv fn focus_find(mut f: shrike.state.OpenFile, mut cmds: ui.Cmds<shrike.view.Msg>) {
     f.scroll.focus_turns = 0
     f.in_find = true
-    if f.find is .Some(find) { cmds.focus(barkdown.view.find_field(find)) }
+    if f.find is .Some(find) { cmds.focus(shrike.view.find_field(find)) }
 }
 
-priv fn step_block(mut f: barkdown.state.OpenFile, down: bool, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+priv fn step_block(mut f: shrike.state.OpenFile, down: bool, mut cmds: ui.Cmds<shrike.view.Msg>) {
     f.doc.step_block(down)
     f.scroll.to_caret = true
     focus_doc(mut f, mut cmds)
@@ -280,15 +280,15 @@ priv fn step_block(mut f: barkdown.state.OpenFile, down: bool, mut cmds: ui.Cmds
 
 /// Gives the keyboard to the block with the caret. ui drops the request for a
 /// block that is still off screen, so the loop tries again.
-priv fn focus_doc(mut f: barkdown.state.OpenFile, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+priv fn focus_doc(mut f: shrike.state.OpenFile, mut cmds: ui.Cmds<shrike.view.Msg>) {
     f.in_find = false
     let .Some(block) = f.doc.home() else { return }
-    cmds.focus(barkdown.view.block_id(block))
+    cmds.focus(shrike.view.block_id(block))
     f.scroll.wait_for_focus()
 }
 
 /// `on` in the shape the scene driver wants.
-pub fn on_cmd(mut app: barkdown.state.App, move msg: barkdown.view.Msg, move cmds: ui.Cmds<barkdown.view.Msg>) -> ui.Cmds<barkdown.view.Msg> {
+pub fn on_cmd(mut app: shrike.state.App, move msg: shrike.view.Msg, move cmds: ui.Cmds<shrike.view.Msg>) -> ui.Cmds<shrike.view.Msg> {
     on(mut app, move msg, mut cmds)
     move cmds
 }

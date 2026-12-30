@@ -1,10 +1,10 @@
 // How much memory an open file takes.
-namespace barkdown.tests
+namespace shrike.tests
 
 extern service Memory {
-    fn live() -> u64 = "barkdown_heap_live"
+    fn live() -> u64 = "shrike_heap_live"
     /// Has the short strings too, which are not among those, but also what was freed.
-    fn used() -> u64 = "barkdown_memory_used"
+    fn used() -> u64 = "shrike_memory_used"
 }
 
 /// The files are ten megabytes, with some of every kind of block.
@@ -19,7 +19,7 @@ test "a file takes at most fifteen times its size, also after all of it was sele
         write("/d/big.md", ten_mb())?
         let d = open("")
         let (live, used) = (Memory.live(), Memory.used())
-        barkdown.app.open_all(mut d.app, ["/d/big.md"])
+        shrike.app.open_all(mut d.app, ["/d/big.md"])
         settle(mut d)
         assert d.app.file().doc.text.len() > TEN_MB - 1000
         // A list that grew has room for up to twice as many.

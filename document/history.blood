@@ -1,7 +1,7 @@
 /// Undo and redo over the whole document. A step holds only the text that went
 /// and the text that came for it, wherever in the document that was, so it
 /// survives blocks splitting, merging and focus moving.
-namespace barkdown.document
+namespace shrike.document
 
 priv const MAX_STEPS: u64 = 200
 

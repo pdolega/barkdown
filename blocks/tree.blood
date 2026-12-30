@@ -1,5 +1,5 @@
 /// The parsed document: blocks, their nodes and inline runs.
-namespace barkdown.blocks
+namespace shrike.blocks
 
 @derive(Copy, Eq, Show)
 pub struct RunStyle {

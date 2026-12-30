@@ -7,7 +7,7 @@
 ///
 /// Link definitions are what this does not hold for: they reach the whole document.
 /// The blocks that may refer to one that changed are read once more.
-namespace barkdown.blocks
+namespace shrike.blocks
 
 /// How many blocks at the start and at the end an edit left as they were.
 @derive(Copy, Eq, Show)
@@ -504,7 +504,7 @@ priv fn names(blocks: Vec<Block>, defs: Vec<u64>, text: str, most: u64) -> (Vec<
         if bytes > most { return (out, bytes) }
         let by_line = is_plain_list(text[start..end])
         while found < end {
-            let line = if by_line { (std.num.max(barkdown.source.line_start(text, found), start), std.num.min(barkdown.source.line_end(text, found), end)) } else { (start, end) }
+            let line = if by_line { (std.num.max(shrike.source.line_start(text, found), start), std.num.min(shrike.source.line_end(text, found), end)) } else { (start, end) }
             if !by_line || seen.insert("${text[line.0..line.1]}\n") { out.push((label_hash(text, found), line.0, line.1)) }
             found = next_name(text[..end], "]:", if by_line { line.1 } else { found + 1 })
         }
@@ -706,7 +706,7 @@ priv fn starts_row(text: str, at: u64) -> bool { at == 0 || text.byte(at - 1) ==
 priv fn is_plain_list(text: str) -> bool {
     let at: u64 = 0
     while at < text.len() {
-        let end = barkdown.source.line_end(text, at)
+        let end = shrike.source.line_end(text, at)
         if at < end {
             if text.byte(at) != '[' { return false }
             let i = std.text.skip_bytes(text, at + 1) { c => c > ' ' && c != '[' && c != ']' && c != '\\' || c == ' ' }

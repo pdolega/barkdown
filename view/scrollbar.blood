@@ -1,5 +1,5 @@
 /// The scrollbar over the right margin of the page.
-namespace barkdown.view
+namespace shrike.view
 
 /// The part that takes the pointer. It is narrower than the margin beside the
 /// text, which it never covers.
@@ -26,7 +26,7 @@ pub enum ScrollbarMsg {
     Other
 }
 
-priv fn draw_scrollbar(app: barkdown.state.App, mut v: ui.View<Msg>) {
+priv fn draw_scrollbar(app: shrike.state.App, mut v: ui.View<Msg>) {
     let bar = app.scrollbar
     if bar.thumb <= 0.0 { return }
     let light = app.look().light

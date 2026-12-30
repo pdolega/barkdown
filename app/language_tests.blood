@@ -1,18 +1,18 @@
 // The language of a code block: the strip over the code that names it, typing it
 // into a new block, picking another one, and the colours that come with it.
-namespace barkdown.tests
+namespace shrike.tests
 
 /// The strip of block `ix`, in whichever form the block is drawn.
 fn strip_id(d: Desk, ix: u64) -> ui.Id {
-    let live = barkdown.view.block_id(ix).child("ed").child("lang")
-    if is_drawn(d, live) { live } else { barkdown.view.block_id(ix).child("code").child("lang") }
+    let live = shrike.view.block_id(ix).child("ed").child("lang")
+    if is_drawn(d, live) { live } else { shrike.view.block_id(ix).child("code").child("lang") }
 }
 /// What it says: the language, with `|` before what is only suggested.
 fn strip(d: Desk, ix: u64) -> str {
     let hint = text_of(d, strip_id(d, ix).child("row").child("hint"))
     "${text_of(d, strip_id(d, ix).child("row").child("name"))}${if hint.is_empty() { "" } else { "|${hint}" }}"
 }
-fn language_row(d: Desk, i: u64) -> ui.Id { barkdown.view.block_id(d.app.file().doc.focus() ?? 0).child("ed").child("langs").child("list").index(i) }
+fn language_row(d: Desk, i: u64) -> ui.Id { shrike.view.block_id(d.app.file().doc.focus() ?? 0).child("ed").child("langs").child("list").index(i) }
 /// The names in the open list, the chosen one in brackets; "" when it is closed.
 fn list(d: Desk) -> str {
     let names: Vec<str> = []
@@ -115,7 +115,7 @@ test "undo takes back the language, then the block" {
 test "what cannot be in a language stays out of it" {
     let d = new_block()
     say(mut d, "`c`\n+")
-    barkdown.app.paste(mut d.app, d.app.file().id, "+\r\n")
+    shrike.app.paste(mut d.app, d.app.file().id, "+\r\n")
     settle(mut d)
     assert text_now(d) == "one\n\n```c++\n\n```"
 }
@@ -133,7 +133,7 @@ test "the backtick that closes a block asks for nothing" {
 test "code pasted right after three backticks is code, not a language" {
     for code in ["let a = 1\nlet b = 2", "let a = 1"] {
         let d = new_block()
-        barkdown.app.paste(mut d.app, d.app.file().id, "${code}\n")
+        shrike.app.paste(mut d.app, d.app.file().id, "${code}\n")
         settle(mut d)
         assert text_now(d) == "one\n\n```\n${code}\n\n```"
         say(mut d, "x")
@@ -143,7 +143,7 @@ test "code pasted right after three backticks is code, not a language" {
 test "one word of code pasted right after three backticks is all there" {
     for code in ["~/bin/run", "`date`"] {
         let d = new_block()
-        barkdown.app.paste(mut d.app, d.app.file().id, code)
+        shrike.app.paste(mut d.app, d.app.file().id, code)
         settle(mut d)
         assert text_now(d) == "one\n\n```\n${code}\n```"
     }
@@ -154,7 +154,7 @@ test "words pasted into the open list filter it and leave the code alone" {
     d.app.files[0].doc.select_block()
     settle(mut d)
     click_strip(mut d, 0)
-    barkdown.app.paste(mut d.app, d.app.file().id, "visual basic")
+    shrike.app.paste(mut d.app, d.app.file().id, "visual basic")
     settle(mut d)
     assert text_now(d) == "```js\nkeep this\n```" && list(d) == "[visualbasic]"
 }
@@ -182,17 +182,17 @@ test "the list goes when another box takes the keyboard" {
     click_block(mut e, 0)
     hit(mut e, .Char { ch: 'f' }, CMD)
     click_strip(mut e, 0)
-    click(mut e, barkdown.view.find_id())
+    click(mut e, shrike.view.find_id())
     say(mut e, "word")
     hit(mut e, .Escape, PLAIN)
     assert list(e) == ""
 }
 test "a click on the strip opens the list, typing filters it, Enter picks" {
     let d = open("one\n\n```js title=\"a b\"\nlet x = 1\n```\n\nlast")
-    let below = rect(d, barkdown.view.block_id(2)).y
+    let below = rect(d, shrike.view.block_id(2)).y
     click_strip(mut d, 1)
     assert list(d).contains("[javascript]") && list(d).contains("rust") && list(d).contains("plain")
-    assert (rect(d, barkdown.view.block_id(2)).y - below).abs() < 0.6
+    assert (rect(d, shrike.view.block_id(2)).y - below).abs() < 0.6
     say(mut d, "py")
     assert list(d).starts_with("[python]") && text_now(d).contains("```js ")
     hit(mut d, .Enter, PLAIN)
@@ -301,7 +301,7 @@ test "every kind of fence keeps its marks" {
 }
 test "the list is in sight for a block at the lower edge" {
     let d = open("${lines(8)}```\nx\n```\n\n${lines(20)}")
-    let page = rect(d, barkdown.view.scroll_id())
+    let page = rect(d, shrike.view.scroll_id())
     let at = rect(d, strip_id(d, 8))
     assert at.y < page.y + page.h
     click_strip(mut d, 8)
@@ -317,7 +317,7 @@ test "while reading, the strip only names a language there is" {
 test "code in a list or quote names its language, code that is only indented has none" {
     assert word_rect(open("- a\n\n  ```js\n  x\n  ```"), "js").h > 0.0
     assert word_rect(open("> ```js\n> x\n> ```"), "js").h > 0.0
-    assert !is_drawn(open("a\n\n    code"), barkdown.view.block_id(1).child("code").child("lang"))
+    assert !is_drawn(open("a\n\n    code"), shrike.view.block_id(1).child("code").child("lang"))
 }
 test "a block named mermaid is drawn once it is left" {
     let d = new_block()
@@ -358,7 +358,7 @@ test "colours go on over lines, and move nothing" {
     let below = word_rect(plain, "next").y
     assert (word_rect(d, "next").y - below).abs() < 0.1
     // A click in the long last word means the same letter in both.
-    let at = ui.Rect.new(rect(d, barkdown.view.block_id(0)).x + 60.0, below - 80.0, 1.0, 1.0)
+    let at = ui.Rect.new(rect(d, shrike.view.block_id(0)).x + 60.0, below - 80.0, 1.0, 1.0)
     click_at(mut plain, at)
     click_at(mut d, at)
     assert (word_rect(d, "next").y - below).abs() < 0.6

@@ -1,5 +1,5 @@
 // Pictures from files.
-namespace barkdown.tests
+namespace shrike.tests
 
 fn red(w: u32, h: u32) -> image.Image {
     let px: Vec<u8> = []
@@ -10,19 +10,19 @@ fn png(path: str, w: u32, h: u32) needs { std.sys.Fs } fails { std.sys.IoError }
     std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
     std.sys.Fs.write(path, image.png_encode(red(w, h)) ?? [])?
 }
-fn in_folder(text: str) -> barkdown.state.App {
+fn in_folder(text: str) -> shrike.state.App {
     let app = showing(text)
     app.files[0].doc.file.path = .Some("/d/a.md")
     app
 }
-fn shown_in(app: barkdown.state.App) -> Vec<str> { barkdown.pictures.shown(app.files[0].doc.blocks, app.files[0].doc.text, app.files[0].doc.file.path) }
-fn missing(app: barkdown.state.App) -> Vec<str> { barkdown.pictures.missing(app.files[0].pictures, shown_in(app)) }
+fn shown_in(app: shrike.state.App) -> Vec<str> { shrike.pictures.shown(app.files[0].doc.blocks, app.files[0].doc.text, app.files[0].doc.file.path) }
+fn missing(app: shrike.state.App) -> Vec<str> { shrike.pictures.missing(app.files[0].pictures, shown_in(app)) }
 
 /// Loads what is missing the way the window loop does, with made-up ids.
-fn load(mut app: barkdown.state.App) needs { std.sys.Fs } {
+fn load(mut app: shrike.state.App) needs { std.sys.Fs } {
     for path in missing(app) {
-        let p = barkdown.pictures.Picture { path: path.clone(), stamp: barkdown.paths.stamp(path) }
-        if barkdown.pictures.read(path) is .Some(read) {
+        let p = shrike.pictures.Picture { path: path.clone(), stamp: shrike.paths.stamp(path) }
+        if shrike.pictures.read(path) is .Some(read) {
             p.id = ui.ImageId { raw: 1 + app.files[0].pictures.len().to_u32() }
             p.w = read.w
             p.h = read.h
@@ -31,7 +31,7 @@ fn load(mut app: barkdown.state.App) needs { std.sys.Fs } {
     }
 }
 /// Sizes of the pictures on the page.
-fn drawn_sizes(app: barkdown.state.App) -> str {
+fn drawn_sizes(app: shrike.state.App) -> str {
     let d = open_in(app.clone(), 800.0, 1200.0)
     let sizes: Vec<str> = []
     for im in d.w.slab.v.decl.images {
@@ -76,7 +76,7 @@ test "pictures the text no longer shows make room, changed files load again" {
         app.drop_stale_pictures(0, shown_in(app))
         assert app.free_pictures.is_empty()
         assert missing(app) == ["/d/late.png"]
-        app.files[0].doc = barkdown.document.Document.new("no pictures")
+        app.files[0].doc = shrike.document.Document.new("no pictures")
         app.drop_stale_pictures(0, shown_in(app))
         assert app.free_pictures.len() == 1
         assert app.files[0].pictures.is_empty()
@@ -93,8 +93,8 @@ test "a phone photo is turned the right way up" {
         std.sys.Fs.make_dir_all("/d")?
         std.sys.Fs.write("/d/p.jpg", turned)?
         std.sys.Fs.write("/d/q.jpg", jpeg)?
-        let .Some(p) = barkdown.pictures.read("/d/p.jpg") else { assert false; return }
-        let .Some(q) = barkdown.pictures.read("/d/q.jpg") else { assert false; return }
+        let .Some(p) = shrike.pictures.read("/d/p.jpg") else { assert false; return }
+        let .Some(q) = shrike.pictures.read("/d/q.jpg") else { assert false; return }
         assert p.w == 16 && p.h == 32 && p.pixels.w == 16
         assert q.w == 32 && q.h == 16
     }

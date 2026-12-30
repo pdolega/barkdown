@@ -4,7 +4,7 @@
 ///
 /// A guess turns out wrong once its block is drawn. So before each draw a place
 /// on the page is pinned, and the page is scrolled to where that place ends up.
-namespace barkdown.state
+namespace shrike.state
 
 /// How much is drawn above and below the visible part, in heights of it:
 /// scrolling shows that before the next draw. A whole one, so that Page Up and
@@ -148,7 +148,7 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
 }
 
 /// The `editor`, knowing whether it is drawn whole.
-priv fn Page.with_whole(mut p: Page, doc: barkdown.document.Document, editor: Option<Edited>) -> Option<Edited> {
+priv fn Page.with_whole(mut p: Page, doc: shrike.document.Document, editor: Option<Edited>) -> Option<Edited> {
     let .Some(e) = editor else {
         p.whole = .None
         return .None
@@ -167,7 +167,7 @@ priv fn Page.with_whole(mut p: Page, doc: barkdown.document.Document, editor: Op
 
 /// Measuring a bounded selection gives it an exact height on the first frame,
 /// even if its rendered blocks contained tall images.
-priv fn small_editor(doc: barkdown.document.Document, e: Edited) -> bool {
+priv fn small_editor(doc: shrike.document.Document, e: Edited) -> bool {
     e.last < doc.blocks.len() && e.last - e.from < 400 && doc.blocks[e.last].end - doc.blocks[e.from].start <= 32_768
 }
 
@@ -188,7 +188,7 @@ priv fn Page.set_height(mut p: Page, i: u64, h: f32) {
 }
 
 /// How many blocks at the start and at the end of `doc` are as they were.
-priv fn Page.unchanged(p: Page, doc: barkdown.document.Document) -> (u64, u64) {
+priv fn Page.unchanged(p: Page, doc: shrike.document.Document) -> (u64, u64) {
     let (n, old) = (doc.blocks.len(), p.spans.len())
     let most = std.num.min(n, old)
     let kept = doc.kept_since(p.version)
@@ -203,7 +203,7 @@ priv fn Page.unchanged(p: Page, doc: barkdown.document.Document) -> (u64, u64) {
 priv fn Page.source(p: Page, i: u64) -> str { std.text.from_utf8_slice(p.text[p.spans[i].0..p.spans[i].1]) ?? "" }
 
 /// Whether what was block `i` is block `k` of `doc`.
-priv fn Page.is_same(p: Page, doc: barkdown.document.Document, i: u64, k: u64) -> bool {
+priv fn Page.is_same(p: Page, doc: shrike.document.Document, i: u64, k: u64) -> bool {
     let (a, b) = p.spans[i]
     let (from, to) = (doc.blocks[k].start, doc.blocks[k].end)
     let now: [u8] = doc.text
@@ -212,15 +212,15 @@ priv fn Page.is_same(p: Page, doc: barkdown.document.Document, i: u64, k: u64) -
 
 /// Brings the heights up to date with the document. Of the first and last `kept`
 /// blocks they stay, but none without that.
-priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting, kept: Option<(u64, u64)>) {
+priv fn Page.fit(mut p: Page, doc: shrike.document.Document, setting: Setting, kept: Option<(u64, u64)>) {
     let (n, old) = (doc.blocks.len(), p.spans.len())
     let (head, tail) = kept ?? (0, 0)
     // Between two changes, a block with the same text is as tall, wherever it was.
     // A link or picture may look different once what it refers to changed.
     let redefined = false
     if kept is .Some(_) {
-        for k in head..old - tail { redefined = redefined || barkdown.source.has_definition(p.source(k)) }
-        for i in head..n - tail { redefined = redefined || barkdown.source.has_definition(doc.text[doc.blocks[i].start..doc.blocks[i].end]) }
+        for k in head..old - tail { redefined = redefined || shrike.source.has_definition(p.source(k)) }
+        for i in head..n - tail { redefined = redefined || shrike.source.has_definition(doc.text[doc.blocks[i].start..doc.blocks[i].end]) }
     }
     let between = Map.new<str, u64>()
     if kept is .Some(_) { for k in head..old - tail { if p.measured[k] { between.insert(p.source(k), k) } } }
@@ -237,8 +237,8 @@ priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting,
     let spaces: Vec<f32> = []
     for i in from..to {
         let was: Option<u64> = if kept is .None || redefined && doc.text[doc.blocks[i].start..doc.blocks[i].end].contains("[") { .None } else if i < head { .Some(i) } else if i >= n - tail { .Some(i + old - n) } else { try { .Some(between.get(doc.text[doc.blocks[i].start..doc.blocks[i].end])?) } catch { std.NotFound { .. } => .None } }
-        let space = if i + 1 < n { barkdown.layout.space_between(doc.blocks[i].kind, doc.blocks[i + 1].kind, setting.scale) } else { barkdown.layout.SPACE * setting.scale }
-        heights.push(if was is .Some(k) { p.heights[k] + (space - p.spaces[k]) } else { barkdown.layout.estimate(doc.node(i), setting.width, setting.scale, setting.char_w, !setting.reading && doc.takes_language(i)) + space })
+        let space = if i + 1 < n { shrike.layout.space_between(doc.blocks[i].kind, doc.blocks[i + 1].kind, setting.scale) } else { shrike.layout.SPACE * setting.scale }
+        heights.push(if was is .Some(k) { p.heights[k] + (space - p.spaces[k]) } else { shrike.layout.estimate(doc.node(i), setting.width, setting.scale, setting.char_w, !setting.reading && doc.takes_language(i)) + space })
         measured.push(if was is .Some(k) { p.measured[k] } else { false })
         spaces.push(space)
     }
@@ -361,7 +361,7 @@ priv fn Page.pin_visible(p: Page, at: Visible, editor: Option<Edited>, caret: Op
 
 /// With another text: the first visible block that is as it was, or else where
 /// the change starts. The first and last so many blocks of `doc` did not change.
-priv fn Page.pin_unchanged(p: Page, at: Visible, editor: Option<Edited>, doc: barkdown.document.Document, head: u64, tail: u64) -> Pin {
+priv fn Page.pin_unchanged(p: Page, at: Visible, editor: Option<Edited>, doc: shrike.document.Document, head: u64, tail: u64) -> Pin {
     let was = p.drawn_editor()
     let offset = at.offset.to_f64()
     let (n, old) = (doc.blocks.len(), p.heights.len())
@@ -385,7 +385,7 @@ priv fn Page.pin_unchanged(p: Page, at: Visible, editor: Option<Edited>, doc: ba
 /// Where in `doc` what was block `i` is now, from the first change on. Of blocks
 /// with the same text, the one that has as many of them before it; none if there
 /// are more or fewer of them now.
-priv fn Page.now_at(p: Page, doc: barkdown.document.Document, i: u64, head: u64, tail: u64) -> Option<u64> {
+priv fn Page.now_at(p: Page, doc: shrike.document.Document, i: u64, head: u64, tail: u64) -> Option<u64> {
     let (n, old) = (doc.blocks.len(), p.spans.len())
     if i >= old - tail { return .Some(i + n - old) }
     if n == old && p.is_same(doc, i, i) { return .Some(i) }
@@ -433,7 +433,7 @@ priv fn Pin.above_in(pin: Pin, h: f64) -> f64 {
 
 // --- What is drawn ------------------------------------------------------------
 
-priv fn Page.choose(mut p: Page, doc: barkdown.document.Document, at: Visible, editor: Option<Edited>, caret: Option<u64>, held: Option<u64>, least_beyond: f64) {
+priv fn Page.choose(mut p: Page, doc: shrike.document.Document, at: Visible, editor: Option<Edited>, caret: Option<u64>, held: Option<u64>, least_beyond: f64) {
     p.seen = at
     let n = p.heights.len()
     let (upper, view_h) = (at.offset.to_f64(), at.height.to_f64())
@@ -467,7 +467,7 @@ priv fn Page.reach(p: Page, block: u64, room: f64, down: bool, editor: Option<Ed
     let i = block
     let likely: f64 = 0.0
     let least: f64 = 0.0
-    let line: f32 = if p.setting is .Some(s) { barkdown.layout.LINE_H * s.scale } else { 0.0 }
+    let line: f32 = if p.setting is .Some(s) { shrike.layout.LINE_H * s.scale } else { 0.0 }
     while (if down { i < p.heights.len() } else { i > 0 }) && least < room && likely < EXCESS * room {
         let k = if down { i } else { i - 1 }
         // The source of a block may be far shorter than the block was.

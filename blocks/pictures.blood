@@ -1,5 +1,5 @@
 /// Pictures used in a document.
-namespace barkdown.blocks
+namespace shrike.blocks
 
 /// The target of every picture in the `blocks` of `text`, in order.
 pub fn picture_targets(blocks: Vec<Block>, text: str) -> Vec<str> {

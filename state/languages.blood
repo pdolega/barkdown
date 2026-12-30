@@ -1,6 +1,6 @@
 /// The language field in the strip over a code block. It has no keyboard focus of
 /// its own: while it is open, what the block with the caret gets goes to it.
-namespace barkdown.state
+namespace shrike.state
 
 pub struct LanguageField {
     block: u64
@@ -28,10 +28,10 @@ priv const LANGUAGES: [(str, str); 12] = [
 ]
 
 /// Whether a block in `language` looks any different from a plain one.
-pub fn is_known_language(language: str) -> bool { language == PLAIN || barkdown.blocks.is_mermaid(language) || barkdown.layout.has_tones(language) }
+pub fn is_known_language(language: str) -> bool { language == PLAIN || shrike.blocks.is_mermaid(language) || shrike.layout.has_tones(language) }
 
 priv fn goes_by(entry: (str, str), name: str) -> bool {
-    entry.0 == name || entry.1.split(" ").contains(name) || entry.1.is_empty() && barkdown.layout.has_same_tones(entry.0, name)
+    entry.0 == name || entry.1.split(" ").contains(name) || entry.1.is_empty() && shrike.layout.has_same_tones(entry.0, name)
 }
 
 /// What to pick from for `query`: a language that goes by it, then those that begin with it, then those with it anywhere, and last the query as it is.
@@ -90,7 +90,7 @@ pub fn OpenFile.close_language(mut f: OpenFile) { f.language = .None }
 /// Types `text` at the end of the field.
 pub fn OpenFile.type_language(mut f: OpenFile, text: str) {
     let .Some(l) = f.language_field() else { return }
-    f.query_language("${l.query}${barkdown.document.language_text(text)}")
+    f.query_language("${l.query}${shrike.document.language_text(text)}")
 }
 
 /// Takes the last character off the field, or all of them. With nothing in it a

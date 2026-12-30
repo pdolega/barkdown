@@ -1,5 +1,5 @@
 /// Typing, keys and paste, with the rules that depend on whole blocks.
-namespace barkdown.document
+namespace shrike.document
 
 /// Types `text` at the caret. Answers whether that began a code block, which the
 /// caret is in now.
@@ -187,18 +187,18 @@ priv fn starts_fence(d: Document, e: Editor) -> bool {
     if e.is_code() || !e.is_gap() && !e.is_one_block() { return false }
     if !e.is_gap() && e.block < d.blocks.len() && d.blocks[e.block].kind.is_code() { return false }
     let caret = e.sel.caret
-    caret == barkdown.source.line_end(e.text, caret) && e.text[barkdown.source.line_start(e.text, caret)..caret] == "```"
+    caret == shrike.source.line_end(e.text, caret) && e.text[shrike.source.line_start(e.text, caret)..caret] == "```"
 }
 
 /// Whether the caret ends a fence line that opens a code block nothing closes.
 priv fn opens_fence(e: Editor) -> bool {
     let caret = e.sel.caret
-    let start = barkdown.source.line_start(e.text, caret)
-    if caret != barkdown.source.line_end(e.text, caret) || !e.text[start..caret].trim().starts_with("```") { return false }
+    let start = shrike.source.line_start(e.text, caret)
+    if caret != shrike.source.line_end(e.text, caret) || !e.text[start..caret].trim().starts_with("```") { return false }
     let upto: u64 = 0
     let at: u64 = 0
     while at <= e.text.len() {
-        let end = barkdown.source.line_end(e.text, at)
+        let end = shrike.source.line_end(e.text, at)
         if e.text[at..end].trim().starts_with("```") {
             if at > start { return false }
             upto += 1
@@ -213,7 +213,7 @@ priv fn opens_fence(e: Editor) -> bool {
 priv fn ends_block(d: Document, e: Editor) -> bool {
     if e.block >= d.blocks.len() { return false }
     // A line starting with a pipe is a table row in progress.
-    let line = e.text[barkdown.source.line_start(e.text, e.sel.caret)..barkdown.source.line_end(e.text, e.sel.caret)]
+    let line = e.text[shrike.source.line_start(e.text, e.sel.caret)..shrike.source.line_end(e.text, e.sel.caret)]
     if line.trim().starts_with("|") { return false }
     !(d.blocks[e.block].kind is .Code | .Diagram | .Table | .List | .Quote)
 }

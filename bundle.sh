@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Barkdown.app next to this file. It holds all it needs, so it can be
+# Builds Shrike.app next to this file. It holds all it needs, so it can be
 # moved to /Applications. With "zip" it also packs it for others to download.
 set -eu
 cd "$(dirname "$0")"
@@ -10,26 +10,26 @@ if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(pwd -P)" ]; then number
 # Put together aside, so that a failed build leaves the old app alone.
 new=$(mktemp -d)
 trap 'rm -rf "$new"' EXIT
-app="$new/Barkdown.app/Contents"
+app="$new/Shrike.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources/assets"
 # Only what is packed for others can be a released build.
 if [ "${1:-}" = zip ]; then
-    ./build.sh released --release -o "$app/MacOS/Barkdown"
+    ./build.sh released --release -o "$app/MacOS/Shrike"
 else
-    ./build.sh --release -o "$app/MacOS/Barkdown"
+    ./build.sh --release -o "$app/MacOS/Shrike"
 fi
 cp -R assets/fonts "$app/Resources/assets/"
 cp assets/icon.png "$app/Resources/assets/"
-cp assets/Barkdown.icns LICENSE "$app/Resources/"
+cp assets/Shrike.icns LICENSE "$app/Resources/"
 cp -R assets/licenses "$app/Resources/"
 cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleExecutable</key><string>Barkdown</string>
-  <key>CFBundleIconFile</key><string>Barkdown</string>
-  <key>CFBundleIdentifier</key><string>local.barkdown.editor</string>
-  <key>CFBundleName</key><string>Barkdown</string>
+  <key>CFBundleExecutable</key><string>Shrike</string>
+  <key>CFBundleIconFile</key><string>Shrike</string>
+  <key>CFBundleIdentifier</key><string>local.shrike.editor</string>
+  <key>CFBundleName</key><string>Shrike</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$number</string>
@@ -52,13 +52,13 @@ cat > "$app/Info.plist" <<PLIST
   </dict></array>
 </dict></plist>
 PLIST
-codesign --force --sign - "$new/Barkdown.app"
-rm -rf Barkdown.app
-mv "$new/Barkdown.app" .
-echo "Built $(pwd)/Barkdown.app"
+codesign --force --sign - "$new/Shrike.app"
+rm -rf Shrike.app
+mv "$new/Shrike.app" .
+echo "Built $(pwd)/Shrike.app"
 [ "${1:-}" = zip ] || exit 0
 
 # `ditto` keeps the signature whole, which plain `zip` can break.
-ditto -c -k --keepParent Barkdown.app "Barkdown-$version.zip"
-echo "Packed $(pwd)/Barkdown-$version.zip"
-shasum -a 256 "Barkdown-$version.zip"
+ditto -c -k --keepParent Shrike.app "Shrike-$version.zip"
+echo "Packed $(pwd)/Shrike-$version.zip"
+shasum -a 256 "Shrike-$version.zip"

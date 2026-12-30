@@ -1,6 +1,6 @@
 /// The open files: the sidebar, the tabs along the top, and the question asked
 /// before unsaved text goes.
-namespace barkdown.view
+namespace shrike.view
 
 /// Until the user drags its edge, the sidebar takes a share of the window
 /// between these widths.
@@ -29,13 +29,13 @@ pub fn grip_id() -> ui.Id { ui.key("root").child("body").child("grip") }
 pub fn row_id(file: u64) -> ui.Id { sidebar_id().child("list").index(file) }
 
 /// What the sidebar leaves of a window `window_w` wide goes to the page.
-priv fn sidebar_width(app: barkdown.state.App, window_w: f32) -> f32 {
+priv fn sidebar_width(app: shrike.state.App, window_w: f32) -> f32 {
     if !app.has_sidebar() { return 0.0 }
     let wanted = if app.config.sidebar_width is .Some(w) { w.to_f32() } else { std.num.clamp(window_w * 0.25, SIDEBAR_MIN, SIDEBAR_MAX) }
     std.num.clamp(wanted, SIDEBAR_LEAST, std.num.max(window_w / 2.0, SIDEBAR_LEAST))
 }
 
-priv fn draw_sidebar(app: barkdown.state.App, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_sidebar(app: shrike.state.App, width: f32, mut v: ui.View<Msg>) {
     let look = app.look()
     let list_w = width - GRIP_W
     v.scroll("files", ui.Box { w: .Fixed(list_w), h: .Fill, pad: ui.Insets.xy(4.0, 6.0) }) { mut v =>
@@ -51,7 +51,7 @@ priv fn draw_sidebar(app: barkdown.state.App, width: f32, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_row(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_row(app: shrike.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
     let look = app.look()
     let light = look.light
     let shown = ix == app.active
@@ -71,7 +71,7 @@ priv fn draw_row(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.View<Ms
 }
 
 /// The tabs that fit, the shown file's among them.
-priv fn draw_tabs(app: barkdown.state.App, mut v: ui.View<Msg>) {
+priv fn draw_tabs(app: shrike.state.App, mut v: ui.View<Msg>) {
     let n = app.files.len()
     let room = v.vp().w - 2.0 * 10.0
     let fit = std.num.max((room / TAB_MIN).to_u64(), 1)
@@ -88,7 +88,7 @@ priv fn draw_tabs(app: barkdown.state.App, mut v: ui.View<Msg>) {
     v.rect("tabs_edge", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(app.look().light)) }) })
 }
 
-priv fn draw_tab(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_tab(app: shrike.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
     let look = app.look()
     let light = look.light
     let shown = ix == app.active
@@ -112,7 +112,7 @@ priv fn draw_tab(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.View<Ms
 }
 
 /// How many tabs are out of sight at one end; a click shows the nearest.
-priv fn draw_more(key: str, hidden: u64, nearest: u64, app: barkdown.state.App, mut v: ui.View<Msg>) {
+priv fn draw_more(key: str, hidden: u64, nearest: u64, app: shrike.state.App, mut v: ui.View<Msg>) {
     let look = app.look()
     let label = if hidden == 0 { "" } else if key == "before" { "‹ ${hidden}" } else { "${hidden} ›" }
     v.text_box(key, label, .Fixed(TAB_MORE), .Hug, v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, LIST_PT), text_align: .Some(.Center), hover_color: .Some(paper(look.light)) }))
@@ -130,14 +130,14 @@ priv fn name_style(shown: bool, font: ui.Font, light: bool, mut v: ui.View<Msg>)
 }
 
 /// A dot for unsaved edits, "!" when another program changed the file as well.
-priv fn draw_mark(f: barkdown.state.OpenFile, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+priv fn draw_mark(f: shrike.state.OpenFile, look: shrike.state.Look, mut v: ui.View<Msg>) {
     let mark = if f.doc.file.conflict { "!" } else if f.doc.file.dirty { "●" } else { "" }
     let ink = if f.doc.file.conflict { link(look.light) } else { muted(look.light) }
     v.text_box("mark", mark, .Fixed(MARK_W), .Hug, v.style(ui.Style { color: .Some(ink), font: bar_font(look, 10.0) }))
 }
 
 /// The cross that closes a file. On the other rows it waits for the pointer.
-priv fn draw_close(file: u64, shown: bool, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+priv fn draw_close(file: u64, shown: bool, look: shrike.state.Look, mut v: ui.View<Msg>) {
     v.text_box("close", "×", .Fixed(CLOSE_W), .Hug, v.style(ui.Style {
         color: .Some(muted(look.light))
         hover_color: .Some(paper(look.light))
@@ -151,7 +151,7 @@ priv fn draw_close(file: u64, shown: bool, look: barkdown.state.Look, mut v: ui.
 }
 
 /// Text that is not saved holds up a close or quit: what to do with it?
-priv fn draw_leaving(app: barkdown.state.App, leaving: barkdown.state.Leaving, mut v: ui.View<Msg>) {
+priv fn draw_leaving(app: shrike.state.App, leaving: shrike.state.Leaving, mut v: ui.View<Msg>) {
     let look = app.look()
     let .Some(ix) = app.find_file(leaving.asking) else { return }
     let f = app.files[ix].doc.file
@@ -173,7 +173,7 @@ priv fn draw_leaving(app: barkdown.state.App, leaving: barkdown.state.Leaving, m
 }
 
 /// The first thing wrong with the config file.
-priv fn draw_problem(app: barkdown.state.App, mut v: ui.View<Msg>) {
+priv fn draw_problem(app: shrike.state.App, mut v: ui.View<Msg>) {
     let look = app.look()
     v.row("problem", bar_box(look, mut v)) { mut v =>
         let font = bar_font(look, STATUS_PT)

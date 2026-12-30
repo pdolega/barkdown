@@ -1,5 +1,5 @@
 // In the namespace of the undo steps, to look into them.
-namespace barkdown.document
+namespace shrike.document
 
 /// How many bytes of text undo and redo hold on to.
 priv fn held(d: Document) -> u64 {
@@ -244,7 +244,7 @@ test "text too long for one patch comes and goes, and typing on is the same step
     // Characters of several bytes, so that parts end inside one.
     let old = "żółw 👍🏽\n\n".repeat(160_000)
     let new = "日本 é\n\n".repeat(150_000)
-    let d = barkdown.document.Document.new(old)
+    let d = shrike.document.Document.new(old)
     let _ = d.enter(0, 0)
     d.select_all()
     let _ = d.type_text("x")
@@ -264,17 +264,17 @@ test "text too long for one patch comes and goes, and typing on is the same step
         assert d.text == "xy"
         let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true })
         assert d.text == new
-        assert d.blocks == barkdown.blocks.parse_blocks(d.text)
+        assert d.blocks == shrike.blocks.parse_blocks(d.text)
     }
 }
 
 test "the list of blocks has no room for those that a paste replaced" {
     let old = "word old\n\n".repeat(3000)
-    let d = barkdown.document.Document.new("first\n\nsecond\n\nthird\n\n${old}end")
+    let d = shrike.document.Document.new("first\n\nsecond\n\nthird\n\n${old}end")
     let _ = d.enter(0, 0)
     d.select_all()
     let at = d.text.find("word") ?? 0
     replace_text(mut d, at, at + old.len(), "word new\n\n".repeat(2990), 0, MOST_LINES)
-    assert d.blocks == barkdown.blocks.parse_blocks(d.text) && d.blocks.len() == 2994
+    assert d.blocks == shrike.blocks.parse_blocks(d.text) && d.blocks.len() == 2994
     assert d.blocks.cap() <= d.blocks.len() * 9 / 8
 }

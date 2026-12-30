@@ -1,25 +1,25 @@
 // The About panel: what it tells, and that it leaves the text alone.
-namespace barkdown.tests
+namespace shrike.tests
 
-/// What the loop does when About Barkdown is chosen in the menu bar.
+/// What the loop does when About Shrike is chosen in the menu bar.
 fn choose_about(mut d: Desk) {
-    let _ = barkdown.app.open_about(mut d.app)
+    let _ = shrike.app.open_about(mut d.app)
     settle(mut d)
 }
 
 /// What the panel says about the build; "closed" without one.
 fn about(d: Desk) -> str {
-    if !is_drawn(d, barkdown.view.about_id()) { return "closed" }
-    std.text.join([text_of(d, barkdown.view.about_id().child("line${i}")) for i in 0..3u64], " | ")
+    if !is_drawn(d, shrike.view.about_id()) { return "closed" }
+    std.text.join([text_of(d, shrike.view.about_id().child("line${i}")) for i in 0..3u64], " | ")
 }
 
 test "a released build tells its version, number and date" {
     let d = open("one")
-    d.app.build = barkdown.state.Build.from_text("yes|0.2.0|57|0123456789ab|2026-12-29")
+    d.app.build = shrike.state.Build.from_text("yes|0.2.0|57|0123456789ab|2026-12-29")
     assert about(d) == "closed"
     choose_about(mut d)
     assert about(d) == "Version 0.2.0 | Build 57 | Date 2026-12-29"
-    assert text_of(d, barkdown.view.about_id().child("name")) == "Barkdown"
+    assert text_of(d, shrike.view.about_id().child("name")) == "Shrike"
 }
 test "a source build tells its commit and date, and says so when it does not know them" {
     let d = open("one")
@@ -31,7 +31,7 @@ test "a source build tells its commit and date, and says so when it does not kno
         ("", "Source build | Commit not recorded | Date not recorded")
         ("yes|0.2.0", "Source build | Commit not recorded | Date not recorded")
     ] {
-        d.app.build = barkdown.state.Build.from_text(info)
+        d.app.build = shrike.state.Build.from_text(info)
         redraw(mut d)
         assert about(d) == says
     }
@@ -41,20 +41,20 @@ test "the panel closes in every way and gives the keyboard back" {
         let d = open("one")
         click_block(mut d, 0)
         choose_about(mut d)
-        assert about(d) != "closed" && d.w.focused() == barkdown.view.about_id()
+        assert about(d) != "closed" && d.w.focused() == shrike.view.about_id()
         // Not into the text behind it.
         say(mut d, "x")
         hit(mut d, .Backspace, PLAIN)
         hit(mut d, .Enter, PLAIN)
-        click(mut d, barkdown.view.about_id().child("name"))
+        click(mut d, shrike.view.about_id().child("name"))
         assert about(d) != "closed" && shown_text(d) == "one"
         // Choosing it again leaves it open.
         choose_about(mut d)
-        assert about(d) != "closed" && d.w.focused() == barkdown.view.about_id()
+        assert about(d) != "closed" && d.w.focused() == shrike.view.about_id()
         if way == "escape" { hit(mut d, .Escape, PLAIN) }
-        if way == "close" { click(mut d, barkdown.view.about_id().child("close")) }
+        if way == "close" { click(mut d, shrike.view.about_id().child("close")) }
         if way == "outside" {
-            let page = rect(d, barkdown.view.scroll_id())
+            let page = rect(d, shrike.view.scroll_id())
             send(mut d, ui.Input.Down { x: page.x + 5.0, y: page.y + page.h - 5.0 })
             send(mut d, ui.Input.Up { x: page.x + 5.0, y: page.y + page.h - 5.0 })
         }
@@ -89,7 +89,7 @@ test "one box at a time: searching, finding, another file and quitting put the p
             if way == "search" { hit(mut d, .Char { ch: 'p' }, CMD) }
             if way == "find" { hit(mut d, .Char { ch: 'f' }, CMD) }
             if way == "file" { next(mut d) }
-            if way == "quit" { barkdown.app.on(mut d.app, .Queue(.Quit), mut ui.Cmds.new<barkdown.view.Msg>()); settle(mut d) }
+            if way == "quit" { shrike.app.on(mut d.app, .Queue(.Quit), mut ui.Cmds.new<shrike.view.Msg>()); settle(mut d) }
             if way == "write" { hit(mut d, .Down, OPT) }
             assert about(d) == "closed" && !d.app.about
             choose_about(mut d)
@@ -100,22 +100,22 @@ test "one box at a time: searching, finding, another file and quitting put the p
 test "the panel stays open while the look changes, and inside a narrow page" {
     for w in [300.0f32, 700.0, 1600.0] {
         let d = open_in(showing("one"), w, 600.0)
-        d.app.build = barkdown.state.Build.from_text("no|0.2.0|57|0123456789ab + changes|2026-12-29")
-        barkdown.app.on(mut d.app, .Do(.About), mut ui.Cmds.new<barkdown.view.Msg>())
+        d.app.build = shrike.state.Build.from_text("no|0.2.0|57|0123456789ab + changes|2026-12-29")
+        shrike.app.on(mut d.app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>())
         settle(mut d)
         hit(mut d, .Char { ch: 'l' }, CMD_SHIFT)
-        let (page, panel) = (rect(d, barkdown.view.scroll_id()), rect(d, barkdown.view.about_id()))
+        let (page, panel) = (rect(d, shrike.view.scroll_id()), rect(d, shrike.view.about_id()))
         assert d.app.config.light && about(d) != "closed"
         assert panel.w > 100.0 && panel.x >= page.x && panel.x + panel.w <= page.x + page.w && panel.y + panel.h <= page.y + page.h
         for i in 0..3u64 {
-            let line = rect(d, barkdown.view.about_id().child("line${i}"))
+            let line = rect(d, shrike.view.about_id().child("line${i}"))
             assert line.x >= panel.x && line.x + line.w <= panel.x + panel.w
             assert (line.x + line.w / 2.0 - panel.x - panel.w / 2.0).abs() < 1.0
         }
     }
 }
 test "the picture is read when the panel first opens, and a missing one is not tried again" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("one")
         let r = windowed(mut app)
         defer r.close()
@@ -131,29 +131,80 @@ test "the picture is read when the panel first opens, and a missing one is not t
         run_turns(mut r, mut app)
         let .Some(id) = app.icon else { assert false; return }
         assert !id.is_none()
-        assert focused_in(mut r) == barkdown.view.about_id()
+        assert focused_in(mut r) == shrike.view.about_id()
     }
 }
 test "the picture is drawn, but not where the page is too low for it" {
     for (h, pictures) in [(600.0f32, 1u64), (300.0, 0)] {
         let d = open_in(showing("one"), 800.0, h)
-        let _ = barkdown.app.note_shown(d.w, mut d.app)
+        let _ = shrike.app.note_shown(d.w, mut d.app)
         d.app.icon = .Some(ui.ImageId { raw: 7 })
         choose_about(mut d)
         assert d.w.slab.v.decl.images.len() == pictures
-        let (page, close) = (rect(d, barkdown.view.scroll_id()), rect(d, barkdown.view.about_id().child("close")))
+        let (page, close) = (rect(d, shrike.view.scroll_id()), rect(d, shrike.view.about_id().child("close")))
         assert close.y + close.h <= page.y + page.h
+    }
+}
+test "the name is set in the wordmark's own face, and in bold mono without it" {
+    for has_it in [true, false] {
+        let app = showing("one")
+        app.has_plex = true
+        app.has_wordmark = has_it
+        let d = open_in(move app, 800.0, 600.0)
+        choose_about(mut d)
+        // Plex Mono has slots 16 to 19, the third is bold.
+        assert font_of(d, "Shrike") == if has_it { (shrike.view.WORDMARK, 26.0) } else { (18, 26.0) }
+    }
+}
+/// How wide the name in the panel is once the window has `file` as the wordmark.
+fn name_width(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, file: str) -> f32 needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let found = false
+    let _ = r.with_window(ui.app.MAIN) { mut sh => found = sh.font(shrike.view.WORDMARK, file, 0) }
+    assert found
+    run_turns(mut r, mut app)
+    seen_at(mut r, shrike.view.about_id().child("name")).0.w
+}
+test "the window sets the name in New York, not in the Georgia that stands in for it" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("one")
+        let r = windowed(mut app)
+        defer r.close()
+        let _ = shrike.app.load_fonts(mut r, mut app)
+        app.show_about(true)
+        run_turns(mut r, mut app)
+        let width = seen_at(mut r, shrike.view.about_id().child("name")).0.w
+        assert app.has_wordmark && width > 0.0
+        assert width != name_width(mut r, mut app, "Georgia")
+        assert width == name_width(mut r, mut app, shrike.view.NEW_YORK)
+    }
+}
+test "Close stays on a page with little room, whichever face the name has" {
+    for (w, h, sidebar) in [(800.0f32, 225.0f32, false), (290.0, 300.0, true), (290.0, 428.0, true)] {
+        for has_it in [true, false] {
+            let app = showing("one")
+            app.has_plex = true
+            app.has_wordmark = has_it
+            app.config.sidebar = .Some(sidebar)
+            app.config.sidebar_width = .Some(150)
+            let d = open_in(move app, w, h)
+            let _ = shrike.app.note_shown(d.w, mut d.app)
+            choose_about(mut d)
+            let (page, close) = (rect(d, shrike.view.scroll_id()), rect(d, shrike.view.about_id().child("close")))
+            assert close.h > 0.0 && close.y + close.h <= page.y + page.h
+            // The last page is high enough, but a larger name would wrap there.
+            assert font_of(d, "Shrike").1 == 18.0
+        }
     }
 }
 test "beside a sidebar in a small window the commit and the date still show" {
     let app = showing("one")
     app.config.sidebar = .Some(true)
     let d = open_in(move app, 300.0, 500.0)
-    d.app.build = barkdown.state.Build.from_text("no|0.2.0|57|0123456789ab|2026-12-29")
-    barkdown.app.on(mut d.app, .Do(.About), mut ui.Cmds.new<barkdown.view.Msg>())
+    d.app.build = shrike.state.Build.from_text("no|0.2.0|57|0123456789ab|2026-12-29")
+    shrike.app.on(mut d.app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>())
     settle(mut d)
     assert about(d) == "Source build | 0123456789ab | 2026-12-29"
-    d.app.build = barkdown.state.Build.from_text("no|0.2.0|57|0123456789ab + changes|2026-12-29")
+    d.app.build = shrike.state.Build.from_text("no|0.2.0|57|0123456789ab + changes|2026-12-29")
     redraw(mut d)
     assert about(d) == "Source build | 0123456789ab+ | 2026-12-29"
     d.app.config.sidebar_width = .Some(150)
@@ -161,7 +212,7 @@ test "beside a sidebar in a small window the commit and the date still show" {
     assert about(d).contains("012345") && about(d).contains("+ |")
 }
 test "Find goes on in sight after the panel, and a clicked field gets the keyboard back" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("needle\n\n${lines(80)}needle")
         let r = windowed(mut app)
         defer r.close()
@@ -169,16 +220,16 @@ test "Find goes on in sight after the panel, and a clicked field gets the keyboa
         // Cmd+R, then what to look for.
         post(mut r, mut app, ui.engine.EV_KEY, 114, 0, 1)
         run_turns(mut r, mut app)
-        barkdown.app.on(mut app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<barkdown.view.Msg>())
+        shrike.app.on(mut app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<shrike.view.Msg>())
         run_turns(mut r, mut app)
         app.show_about(true)
         run_turns(mut r, mut app)
         // Cmd+G.
         post(mut r, mut app, ui.engine.EV_KEY, 103, 0, 1)
         run_turns(mut r, mut app)
-        assert !app.about && seen_at(mut r, barkdown.view.scroll_id()).1 > 1000.0
+        assert !app.about && seen_at(mut r, shrike.view.scroll_id()).1 > 1000.0
         // The caret goes to the text, then a click into either field.
-        for field in [barkdown.view.find_id(), barkdown.view.replace_id()] {
+        for field in [shrike.view.find_id(), shrike.view.replace_id()] {
             app.files[0].in_find = false
             app.files[0].scroll.focus_turns = 0
             let (at, _) = seen_at(mut r, field)
@@ -188,7 +239,7 @@ test "Find goes on in sight after the panel, and a clicked field gets the keyboa
             assert focused_in(mut r) == field
             app.show_about(true)
             run_turns(mut r, mut app)
-            assert focused_in(mut r) == barkdown.view.about_id()
+            assert focused_in(mut r) == shrike.view.about_id()
             app.show_about(false)
             run_turns(mut r, mut app)
             assert focused_in(mut r) == field
@@ -208,46 +259,46 @@ test "a question about unsaved text comes before the panel" {
     }
 }
 /// Presses and lets go in the window at a point.
-fn tap(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, x: f32, y: f32) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn tap(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, x: f32, y: f32) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     post(mut r, mut app, ui.engine.EV_DOWN, (x * 16.0).to_i32(), (y * 16.0).to_i32())
     post(mut r, mut app, ui.engine.EV_UP, (x * 16.0).to_i32(), (y * 16.0).to_i32())
     run_turns(mut r, mut app)
 }
 /// Turns of one loop that goes on, as in the app: a new one draws again by itself.
-fn go_on(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn, turns: u64 = 8) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn go_on(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: shrike.app.Turn, turns: u64 = 8) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     for _ in 0..turns {
-        barkdown.app.show_window(mut r, app)
-        let _ = barkdown.app.pump(mut r, mut app, mut t)
-        barkdown.app.finish_turn(mut r, mut app, mut t)
+        shrike.app.show_window(mut r, app)
+        let _ = shrike.app.pump(mut r, mut app, mut t)
+        shrike.app.finish_turn(mut r, mut app, mut t)
     }
 }
 test "the next match behind the search box over all files is shown, not hidden" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("needle\n\n${lines(80)}needle last")
         let r = windowed(mut app)
         defer r.close()
         run_turns(mut r, mut app)
         post(mut r, mut app, ui.engine.EV_KEY, 114, 0, 1)
         run_turns(mut r, mut app)
-        barkdown.app.on(mut app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<barkdown.view.Msg>())
+        shrike.app.on(mut app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<shrike.view.Msg>())
         run_turns(mut r, mut app)
-        let (field, _) = seen_at(mut r, barkdown.view.replace_id())
+        let (field, _) = seen_at(mut r, shrike.view.replace_id())
         tap(mut r, mut app, field.x + 20.0, field.y + 10.0)
         // Cmd+P, then Cmd+G.
         post(mut r, mut app, ui.engine.EV_KEY, 112, 0, 1)
         run_turns(mut r, mut app)
         assert app.switcher is .Some(_)
-        let t = barkdown.app.Turn {}
+        let t = shrike.app.Turn {}
         go_on(mut r, mut app, mut t)
         // Let go in the same turn, which is before the box is gone.
         let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 1, 103, 0) } }
         let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY_UP, 1, 103, 0) } }
         go_on(mut r, mut app, mut t)
-        assert app.switcher is .None && seen_at(mut r, barkdown.view.scroll_id()).1 > 1000.0
+        assert app.switcher is .None && seen_at(mut r, shrike.view.scroll_id()).1 > 1000.0
     }
 }
 test "a click back on the blank line of the caret takes the keyboard from Find for good" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("one")
         let r = windowed(mut app)
         defer r.close()
@@ -256,10 +307,10 @@ test "a click back on the blank line of the caret takes the keyboard from Find f
         post(mut r, mut app, ui.engine.EV_KEY, 102, 0, 1)
         run_turns(mut r, mut app)
         tap(mut r, mut app, 400.0, 400.0)
-        let (field, _) = seen_at(mut r, barkdown.view.find_id())
+        let (field, _) = seen_at(mut r, shrike.view.find_id())
         tap(mut r, mut app, field.x + 20.0, field.y + 10.0)
-        assert app.file().in_find && focused_in(mut r) == barkdown.view.find_id()
-        let (line, _) = seen_at(mut r, barkdown.view.gap_editor_id())
+        assert app.file().in_find && focused_in(mut r) == shrike.view.find_id()
+        let (line, _) = seen_at(mut r, shrike.view.gap_editor_id())
         assert line.h > 0.0
         tap(mut r, mut app, line.x + 5.0, line.y + 8.0)
         assert !app.file().in_find
@@ -267,11 +318,11 @@ test "a click back on the blank line of the caret takes the keyboard from Find f
         run_turns(mut r, mut app)
         app.show_about(false)
         run_turns(mut r, mut app)
-        assert focused_in(mut r) != barkdown.view.find_id()
+        assert focused_in(mut r) != shrike.view.find_id()
     }
 }
 test "while reading, the first key after a click back into Find is the field's" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing(lines(80))
         app.set_reading(true)
         let r = windowed(mut app)
@@ -281,63 +332,63 @@ test "while reading, the first key after a click back into Find is the field's" 
         run_turns(mut r, mut app)
         tap(mut r, mut app, 400.0, 300.0)
         assert !app.file().in_find
-        let (field, _) = seen_at(mut r, barkdown.view.find_id())
-        let t = barkdown.app.Turn {}
+        let (field, _) = seen_at(mut r, shrike.view.find_id())
+        let t = shrike.app.Turn {}
         go_on(mut r, mut app, mut t)
         post(mut r, mut app, ui.engine.EV_DOWN, ((field.x + 20.0) * 16.0).to_i32(), ((field.y + 10.0) * 16.0).to_i32())
         post(mut r, mut app, ui.engine.EV_UP, ((field.x + 20.0) * 16.0).to_i32(), ((field.y + 10.0) * 16.0).to_i32())
         go_on(mut r, mut app, mut t)
         assert app.file().in_find
-        let before = seen_at(mut r, barkdown.view.scroll_id()).1
+        let before = seen_at(mut r, shrike.view.scroll_id()).1
         // The End key.
         post(mut r, mut app, ui.engine.EV_KEY, 63275, 0)
         run_turns(mut r, mut app)
-        assert seen_at(mut r, barkdown.view.scroll_id()).1 == before
+        assert seen_at(mut r, shrike.view.scroll_id()).1 == before
     }
 }
 test "at the top of the page, a next match or Page Down right after typing in the box counts" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for key in [103i32, 63277] {
             for delay in 1..7u64 {
                 let app = showing("needle first\n\n${lines(50)}needle last")
                 let r = windowed(mut app)
                 defer r.close()
-                let t = barkdown.app.Turn {}
+                let t = shrike.app.Turn {}
                 go_on(mut r, mut app, mut t)
                 let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 1, 114, 0) } }
                 go_on(mut r, mut app, mut t)
-                barkdown.app.on(mut app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<barkdown.view.Msg>())
+                shrike.app.on(mut app, .Find(.Query { text: "needle" }), mut ui.Cmds.new<shrike.view.Msg>())
                 r.invalidate(ui.app.MAIN)
                 go_on(mut r, mut app, mut t, delay)
                 let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, if key == 103 { 1 } else { 0 }, key, 0) } }
                 go_on(mut r, mut app, mut t, 20)
-                assert seen_at(mut r, barkdown.view.scroll_id()).1 > 300.0
+                assert seen_at(mut r, shrike.view.scroll_id()).1 > 300.0
             }
         }
     }
 }
-test "About Barkdown is first in the application menu, and only choosing that one asks for the panel" {
-    provide { barkdown.app.Mac } {
+test "About Shrike is first in the application menu, and only choosing that one asks for the panel" {
+    provide { shrike.app.Mac } {
         let raw = std.bytes.Bytes.zeroed(400)
         let out: [u8] = raw.slice_mut(0, 400)
-        let len = barkdown.app.Mac.try_menu(0, mut out)
-        assert (std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "") == "About Barkdown chooseAbout: \n-\nHide Barkdown hide: h\nHide Others hideOtherApplications: opt+h\nShow All unhideAllApplications: \n-\nQuit Barkdown terminate: q"
-        assert barkdown.app.Mac.about_chosen()
-        assert !barkdown.app.Mac.about_chosen()
+        let len = shrike.app.Mac.try_menu(0, mut out)
+        assert (std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "") == "About Shrike chooseAbout: \n-\nHide Shrike hide: h\nHide Others hideOtherApplications: opt+h\nShow All unhideAllApplications: \n-\nQuit Shrike terminate: q"
+        assert shrike.app.Mac.about_chosen()
+        assert !shrike.app.Mac.about_chosen()
     }
 }
-test "the panel is there in the turn after About Barkdown is chosen, without another event" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+test "the panel is there in the turn after About Shrike is chosen, without another event" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("one")
         let r = windowed(mut app)
         defer r.close()
-        let t = barkdown.app.Turn {}
+        let t = shrike.app.Turn {}
         go_on(mut r, mut app, mut t, 12)
         let raw = std.bytes.Bytes.zeroed(1)
         let out: [u8] = raw.slice_mut(0, 1)
-        let _ = barkdown.app.Mac.try_menu(0, mut out)
-        barkdown.app.take_about(mut r, mut app)
+        let _ = shrike.app.Mac.try_menu(0, mut out)
+        shrike.app.take_about(mut r, mut app)
         go_on(mut r, mut app, mut t, 1)
-        assert seen_at(mut r, barkdown.view.about_id()).0.h > 0.0
+        assert seen_at(mut r, shrike.view.about_id()).0.h > 0.0
     }
 }

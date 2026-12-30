@@ -1,9 +1,9 @@
 // How the page looks: title, bars, column, and what every block draws.
-namespace barkdown.tests
+namespace shrike.tests
 
 const ROOT: str = "root"
 
-fn at_path(path: str) -> barkdown.state.App {
+fn at_path(path: str) -> shrike.state.App {
     let app = showing("text")
     app.home = "/Users/me"
     app.files[0].doc.file.path = .Some(path.clone())
@@ -44,11 +44,11 @@ test "the conflict bar offers both versions" {
     let app = at_path("/a.md")
     app.files[0].doc.file.conflict = true
     let d = open_in(move app, 800.0, 600.0)
-    for (key, work) in [("theirs", barkdown.state.Work.LoadTheirs), ("mine", barkdown.state.Work.KeepMine)] {
+    for (key, work) in [("theirs", shrike.state.Work.LoadTheirs), ("mine", shrike.state.Work.KeepMine)] {
         let r = rect(d, ui.key(ROOT).child("conflict").child(key))
         send(mut d, ui.Input.Down { x: r.x + 3.0, y: r.y + 3.0 })
         send(mut d, ui.Input.Up { x: r.x + 3.0, y: r.y + 3.0 })
-        assert std.mem.take(mut d.app.work) == [barkdown.state.Job { file: 0, work: work.clone() }]
+        assert std.mem.take(mut d.app.work) == [shrike.state.Job { file: 0, work: work.clone() }]
     }
 }
 test "the column is centered and steps through its widths" {
@@ -57,7 +57,7 @@ test "the column is centered and steps through its widths" {
     let toggle = rect(d, ui.key(ROOT).child("footer").child("measure"))
     let widths: Vec<f32> = []
     for _ in 0..5 {
-        let r = rect(d, barkdown.view.column_id())
+        let r = rect(d, shrike.view.column_id())
         assert (r.x - (1600.0 - r.x - r.w)).abs() < 2.0
         widths.push(r.w)
         send(mut d, ui.Input.Down { x: toggle.x + 5.0, y: toggle.y + 5.0 })
@@ -70,7 +70,7 @@ test "the column is centered and steps through its widths" {
 test "a small window keeps its margins, a panoramic one is not filled" {
     for (width, least, most) in [(500.0f32, 400.0f32, 460.0f32), (3440.0, 880.0, 3000.0)] {
         let d = open_in(showing("x"), width, 600.0)
-        let w = rect(d, barkdown.view.column_id()).w
+        let w = rect(d, shrike.view.column_id()).w
         assert w >= least && w <= most
     }
 }
@@ -79,7 +79,7 @@ test "a small window keeps its margins, a panoramic one is not filled" {
 /// longer than fit there.
 fn fits(text: str) -> bool {
     let d = open_in(showing(text), 800.0, 2400.0)
-    let column = rect(d, barkdown.view.column_id())
+    let column = rect(d, shrike.view.column_id())
     for i in 0..d.w.slab.v.decl.id.len() {
         let r = rect(d, d.w.slab.v.decl.id[i])
         if std.text.char_count(text_at(d, i)) > 100 { return false }
@@ -137,14 +137,14 @@ test "a quote is indented, uses the column to its right edge, and nests by the s
     assert step >= 12.0 && step <= 28.0
     assert (word_rect(d, "inner").x - left - 2.0 * step).abs() < 1.0
     let q = open("> ${"i ".repeat(400)}")
-    let column = rect(q, barkdown.view.column_id())
+    let column = rect(q, shrike.view.column_id())
     let right: f32 = 0.0
     for i in 0..q.w.slab.v.decl.id.len() { if text_at(q, i) == "i" { right = std.num.max(right, rect(q, q.w.slab.v.decl.id[i]).x + 8.0) } }
     assert column.x + column.w - right < 12.0
 }
 test "a bar runs down the left of a quote, along its text and no further" {
     let d = open("> outer\n>\n> > inner\n>\n> last\n\nbelow")
-    let quote = barkdown.view.block_id(0).child("q")
+    let quote = shrike.view.block_id(0).child("q")
     let nested = quote.child("in").index(1).child("q")
     for (bar, first, last) in [(quote.child("bar"), "outer", "last"), (nested.child("bar"), "inner", "inner")] {
         let (line, top, end) = (rect(d, bar), word_rect(d, first), word_rect(d, last))
@@ -165,11 +165,11 @@ test "what follows a quote is as far away as after a paragraph, inside it and be
 /// The bar at depth `k` beside the quote being edited, nowhere when none is.
 fn live_bar(d: Desk, k: u64) -> ui.Rect {
     let .Some(e) = d.app.file().doc.editor else { return ui.Rect.new(-1.0, -1.0, 0.0, 0.0) }
-    rect(d, barkdown.view.editor_id(e).child("ed").child("bars").index(k).child("bar"))
+    rect(d, shrike.view.editor_id(e).child("ed").child("bars").index(k).child("bar"))
 }
 fn caret(d: Desk) -> ui.Rect {
     let .Some(e) = d.app.file().doc.editor else { return ui.Rect.new(-1.0, -1.0, 0.0, 0.0) }
-    rect(d, barkdown.view.caret_id(barkdown.view.editor_id(e)))
+    rect(d, shrike.view.caret_id(shrike.view.editor_id(e)))
 }
 test "typing > and a space makes a quote at once: bar, indent, and wrapped lines beside it" {
     let d = open("")
@@ -197,7 +197,7 @@ test "typing > and a space makes a quote at once: bar, indent, and wrapped lines
 }
 test "an empty quote still shows its bar after the caret has left" {
     let d = open("> \n\nbelow")
-    assert rect(d, barkdown.view.block_id(0).child("q").child("bar")).h > 10.0
+    assert rect(d, shrike.view.block_id(0).child("q").child("bar")).h > 10.0
 }
 
 /// Where the round list dots are on screen, top to bottom.
@@ -218,7 +218,7 @@ test "a list bullet is a round dot, big enough to see, between the margin and it
     for (k, word) in [(0u64, "one"), (1, "two"), (2, "deep")] {
         let (dot, text) = (all[k], word_rect(d, word))
         assert dot.w >= 4.5 && dot.w <= 6.0 && dot.w == dot.h
-        assert dot.x >= rect(d, barkdown.view.column_id()).x && dot.x + dot.w + 4.0 <= text.x
+        assert dot.x >= rect(d, shrike.view.column_id()).x && dot.x + dot.w + 4.0 <= text.x
         assert (dot.y + dot.h / 2.0 - text.y - text.h / 2.0).abs() < 2.0
     }
     assert all[2].x > all[1].x
