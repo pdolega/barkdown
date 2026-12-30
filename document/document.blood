@@ -119,11 +119,9 @@ pub fn Document.toggle_task(mut d: Document, block: u64, task: u64) {
     let (start, end) = (d.blocks[block].start, d.blocks[block].end)
     let new = shrike.blocks.toggle_task(d.text[start..end].clone(), task)
     if new == d.text[start..end] { return }
-    begin(mut d)
-    splice(mut d, start, end, new)
+    as_step(mut d, .None) { mut d => splice(mut d, start, end, new) }
     // A box keeps its length, so every offset still holds.
     if d.editor is .Some(e) { d.editor = .Some(editor_again(d, e)) }
-    record(mut d, .None)
 }
 
 /// Editor `e` over the same stretch of the text as it is now.

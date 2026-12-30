@@ -50,7 +50,7 @@ priv struct History {
     undo: Vec<Step> = []
     redo: Vec<Undone> = []
     streak: Streak = .None
-    /// The step being made, from `begin` to `record`.
+    /// The step being made: see `as_step`.
     open: Option<Step> = .None
 }
 
@@ -59,16 +59,16 @@ priv fn mark(d: Document) -> Mark {
     Mark { caret, crlf: d.file.crlf, epoch: d.file.epoch }
 }
 
-/// All changes from here to `record` are one undo step.
-priv fn begin(mut d: Document) { d.history.open = .Some(Step { mark: mark(d) }) }
-
-/// Ends the undo step if the text changed. An edit that carries on a `streak`
-/// joins the step before it.
-priv fn record(mut d: Document, streak: Streak) {
-    let .Some(step) = std.mem.replace(mut d.history.open, .None) else { return }
+/// Runs `edit`, all changes of which are one undo step. One that carries on a
+/// `streak` joins the step before it.
+priv fn as_step<T>(mut d: Document, streak: Streak, edit: |mut Document| -> T) -> T {
+    d.history.open = .Some(Step { mark: mark(d) })
+    let out = edit(mut d)
+    // An edit within this one was the step.
+    let .Some(step) = std.mem.replace(mut d.history.open, .None) else { return out }
     if step.changes.is_empty() {
         d.history.streak = .None
-        return
+        return out
     }
     let last = d.history.undo.len()
     if streak is .None || streak != d.history.streak || last == 0 {
@@ -79,6 +79,7 @@ priv fn record(mut d: Document, streak: Streak) {
     }
     d.history.redo.clear()
     d.history.streak = streak
+    out
 }
 
 /// Takes one step back, or forward again, with the caret where it was.

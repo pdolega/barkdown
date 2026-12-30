@@ -115,11 +115,11 @@ pub fn Document.replace(mut d: Document, ranges: Vec<(u64, u64)>, with: str) {
     let patches: Vec<Patch> = []
     for (from, to) in ranges { if d.text[from..to] != with { patches.push(Patch { at: from, old: d.text[from..to].clone(), new: with.clone() }) } }
     if patches.is_empty() { return }
-    begin(mut d)
-    d.file.dirty = true
-    change(mut d, move patches)
-    place(mut d, ranges[0].0 + with.len())
-    record(mut d, .None)
+    as_step(mut d, .None) { mut d =>
+        d.file.dirty = true
+        change(mut d, std.mem.take(mut patches))
+        place(mut d, ranges[0].0 + with.len())
+    }
 }
 
 priv fn show(mut f: Find, mut d: Document) {
