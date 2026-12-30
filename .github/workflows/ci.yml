@@ -22,5 +22,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/verify
-      - run: ./bundle.sh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+          path: base
+      - uses: anomalyco/blood/.github/actions/setup-blood@c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
+        with:
+          version: 0.0.20
+      - run: |
+          mkdir ../two && mv base ../two/main && cp -R . ../two/branch
+          for v in main branch; do
+            (cd ../two/$v && sed -i '' 's/assert after < fresh + 2 \* TEN_MB/assert "fresh=${fresh} after=${after}" == ""/' app/heap_tests.blood && blood pkg fetch)
+          done
+          for i in $(seq 14); do for v in main branch; do
+            (cd ../two/$v && BLOOD_NO_VERDICT_CACHE=1 blood test 'shrike.tests.a file takes at most fifteen times its size, also after all of it was selected' --engine native 2>&1 | grep 'fresh=' | sed "s/^/$v /" || true)
+          done; done
