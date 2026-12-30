@@ -35,8 +35,8 @@ pub struct Setting {
 pub struct Edited {
     pub from: u64
     pub last: u64
-    /// Some of its blocks share a line. Any number may, so what is near cannot be
-    /// told by their number: all of it is drawn.
+    /// All of it is drawn: it is short, or some of its blocks share a line. Any number
+    /// may, so what is near cannot be told by their number.
     is_whole: bool = false
 }
 
@@ -142,7 +142,7 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
     // At the very top the page starts with what comes first, new or not.
     if at.offset <= 0.0 { page.pin = .None }
     page.put_back(editor)
-    let offset = page.pinned(at, page.with_height(editor), [])
+    let offset = page.pinned(at, page.with_height(editor), []).to_f32()
     page.choose(f.doc, Visible { offset, ..at }, editor, caret, held, if is_dragged { DRAG_BEYOND } else { 0.0 })
     f.page = move page
     offset
@@ -405,8 +405,8 @@ priv fn Page.with_height(p: Page, editor: Option<Edited>) -> Option<(Edited, f64
 
 /// How far the page has to be scrolled for the pinned place to stay, with the editor so
 /// tall. One over several blocks drew those `parts`.
-priv fn Page.pinned(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: Vec<Drawn>) -> f32 {
-    let .Some(pin) = p.pin else { return at.offset }
+priv fn Page.pinned(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: Vec<Drawn>) -> f64 {
+    let .Some(pin) = p.pin else { return at.offset.to_f64() }
     let y: f64 = 0.0
     if editor is .Some((e, _)) && !e.is_single() && e.has(pin.block) {
         y = p.start_of(at.top, e.from, editor)
@@ -415,7 +415,7 @@ priv fn Page.pinned(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: 
         let h = if editor is .Some((e, tall)) && e.from == pin.block { tall } else if pin.block < p.heights.len() { p.heights[pin.block].to_f64() } else { 0.0 }
         y = p.start_of(at.top, pin.block, editor) + pin.above_in(h)
     }
-    std.num.max(y.to_f32(), 0.0)
+    std.num.max(y, 0.0)
 }
 
 /// How far the edge is below the top of its block, which is `h` tall now.
@@ -487,10 +487,10 @@ pub fn Page.next_drawn(p: Page, i: u64, n: u64) -> u64 {
 pub fn Page.gap(p: Page, from: u64, to: u64) -> f32 { p.sum(from, to).to_f32() }
 
 /// Where to scroll to with the editor so tall, and those `parts` of it.
-priv fn Page.offset_with(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: Vec<Drawn>) -> f32 {
+priv fn Page.offset_with(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: Vec<Drawn>) -> f64 {
     // The page may have turned out too short to be scrolled that far.
     let last = p.start_of(at.top, p.heights.len(), editor) + at.beyond.to_f64()
-    std.num.min(p.pinned(at, editor, parts), std.num.max(last.to_f32(), 0.0))
+    std.num.min(p.pinned(at, editor, parts), std.num.max(last, 0.0))
 }
 
 /// Which part of the editor to draw, from its upper end, now that it is laid out
@@ -499,7 +499,7 @@ priv fn Page.offset_with(p: Page, at: Visible, editor: Option<(Edited, f64)>, pa
 pub fn Page.part_in_reach(p: Page, e: Edited, height: f32, parts: Vec<Drawn>) -> (f32, f32) {
     if p.version == 0 { return (0.0, height) }
     let editor: Option<(Edited, f64)> = .Some((e, height.to_f64()))
-    let upper = p.offset_with(p.seen, editor, parts).to_f64() - p.start_of(p.seen.top, e.from, editor)
+    let upper = p.offset_with(p.seen, editor, parts) - p.start_of(p.seen.top, e.from, editor)
     let view_h = p.seen.height.to_f64()
     ((upper - view_h * BEYOND).to_f32(), (upper + view_h * (1.0 + BEYOND)).to_f32())
 }
@@ -534,7 +534,7 @@ pub fn Page.learn(mut p: Page, drawn: Vec<Drawn>, at: Visible, settled: bool) ->
         p.set_height(d.ix, d.height)
         p.measured[d.ix] = true
     }
-    let offset = p.offset_with(at, p.with_height(p.drawn_editor()), [])
+    let offset = p.offset_with(at, p.with_height(p.drawn_editor()), []).to_f32()
     let is_end = p.pin is .Some(pin) && pin.block == p.heights.len()
     p.to_end = if is_end && offset != at.offset { .Some(offset) } else { .None }
     if p.to_caret is .Some((_, block)) { p.to_caret = .Some((offset, block)) }

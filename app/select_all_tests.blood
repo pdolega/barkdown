@@ -151,7 +151,8 @@ test "what is copied while reading is what is drawn, in blocks of every kind" {
     }
 }
 test "a wheel step into what is not drawn of a selection asks for a new draw" {
-    let d = open(lines(300))
+    // So many that they are not laid out as a whole.
+    let d = open(lines(700))
     click_block(mut d, 0)
     select_everything(mut d)
     assert !shrike.app.has_run_out(d.w, d.app)

@@ -174,3 +174,35 @@ test "a paragraph with a tall picture has its rows in sight at another size at o
     let y = below.y - rect(d, shrike.view.column_id()).y - scrolled(d)
     assert was > 1.0 && shown > 0.0 && (below.h <= 0.0 || y >= rect(d, shrike.view.scroll_id()).h)
 }
+test "far down a page, a selection is painted and drawn again just as far as needed" {
+    let d = open_in(in_folder("${lines(7000)}# Top\n\n![pic](p.png)\n\n${lines(60)}"), 800.0, 574.0)
+    d.app.files[0].pictures.push(picture(900))
+    settle(mut d)
+    wheel(mut d, 392000.0)
+    wheel(mut d, y_of(d, 7001) - page_rect(d).y + 96.0)
+    let start = d.app.file().doc.blocks[7001].start
+    d.app.files[0].doc.select(start, d.app.file().doc.text.len())
+    draw_once(mut d)
+    // One row more with offsets rounded before they are taken from each other.
+    assert painted_rows(d).len() == 60
+    d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy: 340.0 }, shrike.view.draw, shrike.app.on_cmd)
+    assert shrike.app.has_run_out(d.w, d.app)
+}
+test "a block taken in above a single one leaves that where it is" {
+    let d = open_in(in_folder("${lines(10)}![pic](p.png)\n\n${lines(40)}"), 800.0, 600.0)
+    d.app.files[0].pictures.push(picture(200))
+    settle(mut d)
+    wheel(mut d, 500.0)
+    click_block(mut d, 11)
+    let y = y_of(d, 12)
+    d.app.files[0].doc.extend_block(false)
+    settle(mut d)
+    assert (y_of(d, 12) - y).abs() < 0.6
+}
+test "without a caret nothing waits for it to be scrolled to" {
+    let d = open("a")
+    d.app.files[0].doc.leave()
+    d.app.files[0].scroll.to_caret = true
+    shrike.app.after_input(mut d.w, mut d.app)
+    assert !d.app.file().scroll.to_caret
+}

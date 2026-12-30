@@ -99,7 +99,8 @@ pub fn Document.enter_end(mut d: Document) {
     let tail = d.text[start..].clone()
     // One blank line apart, whatever the file ends with.
     while shrike.source.line_count(tail) < 3 { tail.push("\n") }
-    d.editor = .Some(Editor { end: d.text.len(), ..Editor.new(last, start, tail.clone(), tail.len(), .Gap) })
+    let caret = tail.len()
+    d.editor = .Some(Editor { end: d.text.len(), ..Editor.new(last, start, move tail, caret, .Gap) })
 }
 
 pub fn Document.set_caret(mut d: Document, at: u64, extend: bool) {

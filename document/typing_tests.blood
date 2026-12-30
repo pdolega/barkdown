@@ -204,3 +204,11 @@ test "typing with nothing to type in ends the undo step" {
     undo(mut d)
     assert d.text == "Xone\n\ntwo"
 }
+test "deleting a word and then a letter are two steps" {
+    let d = doc("one two‸")
+    let _ = d.key(.Backspace, OPT)
+    let _ = d.key(.Backspace, PLAIN)
+    assert d.text == "one"
+    undo(mut d)
+    assert d.text == "one "
+}
