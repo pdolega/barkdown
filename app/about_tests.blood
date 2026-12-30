@@ -120,16 +120,16 @@ test "the picture is read when the panel first opens, and a missing one is not t
         let r = windowed(mut app)
         defer r.close()
         run_turns(mut r, mut app)
-        assert app.icon is .None
+        assert app.painting is .None
         app.show_about(true)
         run_turns(mut r, mut app)
-        assert app.icon == .Some(ui.ImageId.none())
-        png("assets/icon.png", 128, 128)?
+        assert app.painting == .Some(ui.ImageId.none())
+        png("assets/about.jpg", 576, 400)?
         run_turns(mut r, mut app)
-        assert app.icon == .Some(ui.ImageId.none())
-        app.icon = .None
+        assert app.painting == .Some(ui.ImageId.none())
+        app.painting = .None
         run_turns(mut r, mut app)
-        let .Some(id) = app.icon else { assert false; return }
+        let .Some(id) = app.painting else { assert false; return }
         assert !id.is_none()
         assert focused_in(mut r) == shrike.view.about_id()
     }
@@ -138,12 +138,68 @@ test "the picture is drawn, but not where the page is too low for it" {
     for (h, pictures) in [(600.0f32, 1u64), (300.0, 0)] {
         let d = open_in(showing("one"), 800.0, h)
         let _ = shrike.app.note_shown(d.w, mut d.app)
-        d.app.icon = .Some(ui.ImageId { raw: 7 })
+        d.app.painting = .Some(ui.ImageId { raw: 7 })
         choose_about(mut d)
         assert d.w.slab.v.decl.images.len() == pictures
         let (page, close) = (rect(d, shrike.view.scroll_id()), rect(d, shrike.view.about_id().child("close")))
         assert close.y + close.h <= page.y + page.h
     }
+}
+test "the painting keeps its proportions, and none of the panel leaves a small page" {
+    for w in [260.0f32, 300.0, 700.0] {
+        let seen = false
+        for i in 0..70u64 {
+            // Past the height from which on there is room for the painting.
+            let d = open_in(showing("one"), w, 300.0 + i.to_f32() * 4.0)
+            let _ = shrike.app.note_shown(d.w, mut d.app)
+            d.app.painting = .Some(ui.ImageId { raw: 7 })
+            choose_about(mut d)
+            let (page, panel, close) = (rect(d, shrike.view.scroll_id()), rect(d, shrike.view.about_id()), rect(d, shrike.view.about_id().child("close")))
+            assert panel.y + panel.h <= page.y + page.h
+            assert close.h > 0.0 && close.y + close.h <= panel.y + panel.h
+            let has_it = is_drawn(d, shrike.view.about_id().child("painting"))
+            // Once there is room, there is room in every higher page.
+            assert has_it || !seen
+            seen = has_it
+            if !has_it { continue }
+            let at = rect(d, shrike.view.about_id().child("painting"))
+            assert at.x >= panel.x && at.x + at.w <= panel.x + panel.w
+            assert (at.w / at.h - 576.0 / 400.0).abs() < 0.02
+            assert w < 400.0 || at.w == 288.0
+        }
+        assert seen
+    }
+}
+test "beside a sidebar a small painting shows where it fits, and none in a sliver" {
+    for (w, h, has_it) in [(300.0f32, 500.0f32, true), (190.0, 383.0, false), (190.0, 600.0, false)] {
+        let app = showing("one")
+        app.config.sidebar = .Some(true)
+        let d = open_in(move app, w, h)
+        let _ = shrike.app.note_shown(d.w, mut d.app)
+        d.app.painting = .Some(ui.ImageId { raw: 7 })
+        choose_about(mut d)
+        let (page, close) = (rect(d, shrike.view.scroll_id()), rect(d, shrike.view.about_id().child("close")))
+        assert is_drawn(d, shrike.view.about_id().child("painting")) == has_it
+        assert close.h > 0.0 && close.y + close.h <= page.y + page.h
+    }
+}
+test "the painting that comes with the app can be read, in the size it is made for" {
+    provide { std.sys.SystemFs } {
+        let .Some(it) = shrike.pictures.read("assets/about.jpg") else { assert false; return }
+        assert it.w == 576 && it.h == 400
+    }
+}
+test "without the painting the panel leaves no hole where it would be" {
+    let d = open_in(showing("one"), 800.0, 600.0)
+    choose_about(mut d)
+    // Its place is kept until it is known.
+    let kept = rect(d, shrike.view.about_id()).h
+    d.app.painting = .Some(ui.ImageId { raw: 7 })
+    redraw(mut d)
+    assert rect(d, shrike.view.about_id()).h == kept
+    d.app.painting = .Some(ui.ImageId.none())
+    redraw(mut d)
+    assert rect(d, shrike.view.about_id()).h <= kept - 200.0
 }
 test "the name is set in the wordmark's own face, and in bold mono without it" {
     for has_it in [true, false] {

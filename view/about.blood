@@ -2,13 +2,17 @@
 namespace shrike.view
 
 priv const ABOUT_W: f32 = 320.0
-/// Half of the picture's pixels, which is sharp on a Retina screen.
-priv const ICON_SIDE: f32 = 64.0
+/// Half of the painting's pixels, which is sharp on a Retina screen.
+priv const PAINTING_W: f32 = 288.0
+priv const PAINTING_H: f32 = 200.0
+/// In a narrower panel it would be too small to see, and the lines under it wrap.
+priv const LEAST_PAINTING_W: f32 = 64.0
 priv const NAME_PT: f32 = 26.0
 /// Where there is little room.
 priv const SMALL_NAME_PT: f32 = 18.0
-/// How tall the panel is. In a lower page it goes without the picture.
-priv const ABOUT_H: f32 = 260.0
+/// How tall the panel is without the painting. In a page too low for both it
+/// goes without.
+priv const ABOUT_H: f32 = 196.0
 
 /// The panel; it has the keyboard while it is open.
 pub fn about_id() -> ui.Id { ui.key("root").child("body").child("page").child("about").child("panel") }
@@ -18,14 +22,21 @@ priv fn draw_about(app: shrike.state.App, page_w: f32, mut v: ui.View<Msg>) {
     let width = std.num.min(ABOUT_W, page_w - 24.0)
     let font = bar_font(look, STATUS_PT)
     let page_h = v.vp().h - app.bars
-    let is_low = page_h < ABOUT_H + BOX_TOP
+    let painting_w = std.num.max(std.num.min(PAINTING_W, width - 32.0), 0.0)
+    let painting = ui.Size { w: painting_w, h: painting_w * PAINTING_H / PAINTING_W }
+    let is_low = painting.w < LEAST_PAINTING_W || page_h < ABOUT_H + painting.h + BOX_TOP
     let name_pt = if is_low || width < 200.0 { SMALL_NAME_PT } else { NAME_PT }
     v.stack("about", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }), pad: top_left((page_w - width) / 2.0, if is_low { 4.0 } else { BOX_TOP }) }) { mut v =>
         // A press beside the panel closes it.
         v.on_click(Msg.Do(.About))
         v.col("panel", ui.Box { gap: 6.0, align: .Center, pad: ui.Insets.xy(16.0, if is_low { 8.0 } else { 20.0 }), ..box_panel(width, look, mut v) }) { mut v =>
-            let side = ui.Size { w: ICON_SIDE, h: ICON_SIDE }
-            if is_low { () } else if app.icon is .Some(id) && !id.is_none() { v.image("icon", side, id) } else { v.spacer("icon", .Fixed(ICON_SIDE), .Fixed(ICON_SIDE)) }
+            if !is_low {
+                match app.painting {
+                    // Its place is kept until it is read.
+                    .None => v.spacer("painting", .Fixed(painting.w), .Fixed(painting.h))
+                    .Some(id) => if !id.is_none() { v.image("painting", painting, id) }
+                }
+            }
             v.text("name", "Shrike", v.style(ui.Style { color: .Some(strong(look.light)), font: if app.has_wordmark { ui.Font.sized(name_pt, WORDMARK) } else { mono_font(shrike.blocks.RunStyle { bold: true }, look, name_pt) }, pad: ui.Insets.xy(0.0, 4.0) }))
             let cells = cells_in(width - 32.0, font, mut v)
             let lines = app.build.lines()
