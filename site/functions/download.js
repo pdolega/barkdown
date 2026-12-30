@@ -21,9 +21,11 @@ async function latest() {
   try {
     // That page redirects to the latest tag. Unlike GitHub's API it has no small
     // hourly limit, which here would be shared with other sites on Cloudflare.
-    const answer = await fetch(page, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(4000) });
+    const ask = { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(4000) };
+    const answer = await fetch(page, ask);
     const version = answer.headers.get("Location")?.match(/\/releases\/tag\/v([^/?#]+)$/)?.[1];
-    return version ? zip(version) : page;
+    // A release is out some minutes before its zip is. GitHub redirects to a file that is there.
+    return version && (await fetch(zip(version), ask)).status < 400 ? zip(version) : page;
   } catch {
     return page;
   }

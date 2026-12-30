@@ -6,7 +6,9 @@ The website of Shrike: plain files in `public/`, and one [Pages Function](https:
 |---|---|
 | `public/` | What is served. `_headers` has the security policy |
 | `public/release.js` | What the page offers, from GitHub's answer about the latest release |
-| `functions/download.js` | `/download`: sends the click to `Shrike-<version>.zip`, of the version that the page shows or else of the latest release |
+| `public/film.js` | Runs the film: which one, and when |
+| `public/ink.webp` | Musashi's painting without its paper: only how dark the ink is, as transparency. The page fills it with its own ink colour, light or dark |
+| `functions/download.js` | `/download`: sends the click to `Shrike-<version>.zip`, of the version that the page shows or else of the latest release. To GitHub's page for that one while its zip is not there |
 | `test/` | `node --test` in this folder runs them (Node 22.7 or newer) |
 
 To see it as Cloudflare serves it, in this folder:
@@ -22,10 +24,21 @@ It needs no edit for a release. It goes by the names that the release job gives:
 | GitHub says | The page shows |
 |---|---|
 | a release with its zip | **Download for macOS**, version, date, release notes, SHA-256 |
-| no release (404) | "No stable release yet", **Follow on GitHub** |
-| anything else, or nothing | "Release data unavailable", **Latest on GitHub** |
+| no release (404) | "No stable release yet"; the button is muted and leads nowhere |
+| a release without its zip | "Release data unavailable"; the button is muted too |
+| anything else, or nothing | "Release data unavailable"; the button works, as `/download` finds the release by itself |
 
 A private repository answers 404 to everyone, so its releases do not show, and its links lead visitors nowhere. **The repository has to be public before the site is.**
+
+## The film
+
+Shrike at work, 17 seconds in a loop, without sound. It fades from bare paper and back to it, within the first and the last half second. Its paper is the page's, so it has no frame. There are two, `film-light.mp4` and `film-dark.mp4`, equally long and in step, and a still picture of each (`.png`).
+
+- A visitor gets only the one in the colours in use, once it is in view. Out of view it stops.
+- A click on it, or Space or Enter, stops it and starts it again.
+- The still picture shows instead to those who ask their system for less motion, who have no JavaScript, or whose phone refuses to start a film by itself.
+
+To change it, replace all four files (H.264, 1920 × 1080, at most 25 MiB for Cloudflare). The window in it has to stay where it is, as the page lines up with it. Browsers keep the old ones for up to a day.
 
 ## Set up Cloudflare, once
 

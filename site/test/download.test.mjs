@@ -13,14 +13,21 @@ async function sentTo(t, github, query = "") {
   return answer.headers.get("Location");
 }
 
-const redirect = (to) => async (url, { redirect }) => {
-  assert.equal(url, `${RELEASES}/latest`);
+// GitHub, whose latest release is at `to`, and has its zip or not.
+const redirect = (to, zip = 302) => async (url, { method, redirect }) => {
+  assert.equal(method, "HEAD");
   assert.equal(redirect, "manual");
+  if (url === to.replace("/tag/", "/download/") + `/Shrike-${to.split("/v").at(-1)}.zip`) return new Response(null, { status: zip });
+  assert.equal(url, `${RELEASES}/latest`);
   return new Response(null, { status: 302, headers: { Location: to } });
 };
 
 test("the latest release gives its zip", async (t) => {
   assert.equal(await sentTo(t, redirect(`${RELEASES}/tag/v0.3.0`)), `${RELEASES}/download/v0.3.0/Shrike-0.3.0.zip`);
+});
+
+test("a release whose zip is not there yet gives its page", async (t) => {
+  assert.equal(await sentTo(t, redirect(`${RELEASES}/tag/v0.3.0`, 404)), `${RELEASES}/latest`);
 });
 
 test("the version that the page shows is the one that comes, without asking GitHub", async (t) => {
