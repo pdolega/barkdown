@@ -6,6 +6,7 @@ The website of Shrike: plain files in `public/`, and one [Pages Function](https:
 |---|---|
 | `public/` | What is served. `_headers` has the security policy |
 | `public/release.js` | What the page offers, from GitHub's answer about the latest release |
+| `public/ink.webp` | Musashi's painting without its paper: only how dark the ink is, as transparency. The page fills it with its own ink colour, light or dark |
 | `functions/download.js` | `/download`: sends the click to `Shrike-<version>.zip`, of the version that the page shows or else of the latest release |
 | `test/` | `node --test` in this folder runs them (Node 22.7 or newer) |
 
@@ -26,6 +27,10 @@ It needs no edit for a release. It goes by the names that the release job gives:
 | anything else, or nothing | "Release data unavailable", **Latest on GitHub** |
 
 A private repository answers 404 to everyone, so its releases do not show, and its links lead visitors nowhere. **The repository has to be public before the site is.**
+
+## The film
+
+Next to **Light** and **Dark**, the preview has a place for a film of about 30 seconds. There is none yet, and a click there says that it is coming. To add it, put an MP4 (H.264, 16:10 fills the window, at most 25 MiB for Cloudflare) in `public/`, and its address, like `/shrike.mp4`, in `data-film` in `index.html`. It loads and plays only after a click.
 
 ## Set up Cloudflare, once
 
