@@ -410,6 +410,24 @@ test "the list is there in the turn after it is chosen in the menu, with the key
         }
     }
 }
+test "what is chosen in the menu bar opens over a file that comes in at the same time" {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let name = std.bytes.of_str("shrike-test-${std.perf.now_ns()}")
+        assert shrike.app.Mac.listen(name)
+        std.sys.write_text("/b.md", "# Second\n")?
+        for is_about in [true, false] {
+            let h = running(showing("# First\n"))
+            defer h.r.close()
+            assert shrike.app.Mac.hand_over(name, std.bytes.of_str("/b.md\0"))
+            let raw = std.bytes.Bytes.zeroed(1)
+            let out: [u8] = raw.slice_mut(0, 1)
+            let _ = if is_about { AppMenu.choose(0, mut out) } else { AppMenu.choose_headings(std.bytes.of_str(""), mut out) }
+            shrike.app.take_calls(mut h.r, mut h.app, mut shrike.app.Turn {})
+            assert h.app.file().doc.text == "# Second\n"
+            assert h.app.about == is_about && h.app.headings_told().starts_with("Second,") != is_about
+        }
+    }
+}
 test "among thousands of headings the list still goes to the right one" {
     let d = open(chapters(3000))
     call_headings(mut d)

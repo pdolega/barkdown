@@ -361,7 +361,7 @@ static size_t try_menu(NSMenu *menu, uint64_t at, uint8_t *out, size_t cap) {
     for (NSMenuItem *item in menu.itemArray) {
         NSEventModifierFlags m = item.keyEquivalentModifierMask;
         unichar c = item.keyEquivalent.length ? [item.keyEquivalent characterAtIndex:0] : 0;
-        NSString *key = !c ? @"" : [NSString stringWithFormat:@"%@%@%@%@%@", m & NSEventModifierFlagControl ? @"ctrl+" : @"", m & NSEventModifierFlagCommand ? @"cmd+" : @"", m & NSEventModifierFlagOption ? @"opt+" : @"", m & NSEventModifierFlagShift ? @"shift+" : @"", c < 0x20 || c > 0x7E ? [NSString stringWithFormat:@"%04X", c] : item.keyEquivalent];
+        NSString *key = [NSString stringWithFormat:@"%@%@%@%@%@", m & NSEventModifierFlagControl ? @"ctrl+" : @"", m & NSEventModifierFlagCommand ? @"cmd+" : @"", m & NSEventModifierFlagOption ? @"opt+" : @"", m & NSEventModifierFlagShift ? @"shift+" : @"", c && (c < 0x20 || c > 0x7E) ? [NSString stringWithFormat:@"%04X", c] : item.keyEquivalent];
         [titles addObject:item.separatorItem ? @"-" : [NSString stringWithFormat:@"%@ %@ %@", item.title, NSStringFromSelector(item.action), key]];
     }
     NSMenuItem *chosen = menu.itemArray[at];
