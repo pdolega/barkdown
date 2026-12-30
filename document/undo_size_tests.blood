@@ -292,6 +292,15 @@ test "the list of blocks has no room for those that a paste replaced" {
 }
 /// `entry` with each number from 0 to 799 for `@`.
 priv fn each_of_800(entry: str) -> str { std.text.join([entry.replace("@", "${i}") for i in 0..800], "") }
+/// 3000 events, ten a day, as they are listed on day `today`.
+priv fn schedule(today: u64) -> str {
+    let out = "## Past\n\n"
+    for i in 0..3000u64 {
+        if i == today * 10 { out.push("\n## Upcoming\n\n") }
+        out.push("- [Session ${i}](sessions/${i}.md), ${if i / 10 < today { "${today - i / 10} days ago" } else { "in ${i / 10 - today} days" }}\n")
+    }
+    out
+}
 test "a reload holds little of long texts whose lines repeat or move" {
     let same = "${"x".repeat(999)}\n".repeat(2000)
     let steps = std.text.join(["- item ${i % 50}\n\n" for i in 0..5000], "")
@@ -302,6 +311,7 @@ test "a reload holds little of long texts whose lines repeat or move" {
     let more = "z\n".repeat(2501)
     let gaps = "${"x".repeat(998)}\n\n".repeat(2000)
     let says = "including its current location, the estimated arrival date and all tracking events"
+    let (pass, fail) = ("pass${" ".repeat(60)}", "fail${" ".repeat(60)}")
     let note = "All of them need a key, which the first page tells how to get.\n\n"
     for (old, now, most) in [
         ("${same}B", "${more}${same}Y", 6000u64)
@@ -313,6 +323,9 @@ test "a reload holds little of long texts whose lines repeat or move" {
         (each_of_800("## Order @\nGET /v1/orders/@\nStatus of @, ${says}\n\n"), each_of_800("## Order @\nGET /v2/orders/@\n\nStatus of @, ${says}\n"), 6000)
         // A note that moves past links that all change.
         ("${note}${each_of_800("- [Order @](/v1/orders/@)\n")}FAQ\n\nEnd 1", "${each_of_800("- [Order @](/v2/orders/@)\n")}FAQ\n\n${note}End 2", 6000)
+        // A day later one heading is further down and each line has another number.
+        (schedule(150), schedule(151), 7500)
+        ("${"${pass}\n".repeat(3000)}${"${fail}\n".repeat(3000)}", "${"${fail}\n".repeat(3000)}${"${pass}\n".repeat(3000)}", 60_000)
         (steps.clone(), "${section}${steps[..cut]}${section}${steps[cut..]}", 2 * section.len() + 100)
     ] {
         provide { std.sys.MemFs } {
