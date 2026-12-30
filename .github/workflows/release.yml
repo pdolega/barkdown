@@ -1,0 +1,111 @@
+name: Release
+
+# Builds the app for the draft release that release-please made, attaches it and
+# publishes the release. How to: "Making a release" in CONTRIBUTING.md.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the draft release, like v0.3.0. Leave it empty when there is only one draft.
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    name: Test, build and publish
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Find the draft release
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          drafts=$(gh release list --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName')
+          if [ -n "$TAG" ]; then
+            if ! grep -qxF -e "$TAG" <<< "$drafts"; then
+              echo "::error::There is no draft release $TAG. Drafts: ${drafts:-none}"
+              exit 1
+            fi
+          elif [ -z "$drafts" ]; then
+            echo "::error::There is no draft release. Merge the pull request of release-please first; that makes one."
+            exit 1
+          elif [ "$(wc -l <<< "$drafts")" -gt 1 ]; then
+            echo "::error::There are several drafts, so run this again with one of these tags:" $drafts
+            exit 1
+          else
+            TAG=$drafts
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      # With all of the history and the tags: `build.sh` wants both for a released build.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.draft.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/verify
+
+      - name: Build and pack
+        id: pack
+        env:
+          TAG: ${{ steps.draft.outputs.tag }}
+        run: |
+          version=$(sed -n 's/^ *version: "\(.*\)".*/\1/p' package.blood)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag $TAG is on a commit of version $version."
+            exit 1
+          fi
+          log="$RUNNER_TEMP/bundle.log"
+          ./bundle.sh zip 2>&1 | tee "$log"
+          if grep -q "^Not a released build" "$log"; then
+            echo "::error::This is a source build, so it is not published. The reason is in the log above."
+            exit 1
+          fi
+          # Whatever name `bundle.sh` gives it: it is the only one in a fresh checkout.
+          zips=(*.zip)
+          if [ "${#zips[@]}" -ne 1 ] || [ ! -f "${zips[0]}" ]; then
+            echo "::error::Expected one zip, found: ${zips[*]}"
+            exit 1
+          fi
+          shasum -a 256 "${zips[0]}" > "${zips[0]}.sha256"
+          echo "zip=${zips[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Attach and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.draft.outputs.tag }}
+          ZIP: ${{ steps.pack.outputs.zip }}
+        run: |
+          # Asked again, as someone may have published it by hand since.
+          id=$(gh release view "$TAG" --json databaseId,isDraft --jq 'select(.isDraft) | .databaseId')
+          if [ -z "$id" ]; then
+            echo "::error::$TAG is published already, so nothing in it is changed."
+            exit 1
+          fi
+          # `--clobber` for a second try, after one that stopped half way.
+          gh release upload "$TAG" "$ZIP" "$ZIP.sha256" --clobber
+          # "legacy" makes it the latest release only when no higher version is out.
+          url=$(gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f make_latest=legacy --jq .html_url)
+          {
+            echo "Published [$TAG]($url)"
+            echo
+            echo '```'
+            cat "$ZIP.sha256"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
