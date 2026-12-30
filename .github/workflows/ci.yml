@@ -22,10 +22,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: anomalyco/blood/.github/actions/setup-blood@c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
-        with:
-          version: 0.0.20
-      - run: blood pkg fetch
-      - run: |
-          for i in 1 2 3 4 5 6; do blood test 'shrike.tests.a file takes at most fifteen times its size, also after all of it was selected' --engine native 2>&1 | grep live0 | sed "s/^/alone /" || true; done
-          for i in 1 2 3; do blood test --timeout 120 2>&1 | grep -E 'live0|listed' | sed "s/^/suite /" || true; done
+      - uses: ./.github/actions/verify
+      - run: ./bundle.sh
