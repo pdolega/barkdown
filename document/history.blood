@@ -404,8 +404,12 @@ priv fn Lines.anchors(l: Lines, from: Spot, to: Spot) -> Vec<Spot> {
     out
 }
 
-/// The lines between `from` and `to` that stay when each text goes on to the next line
-/// that the other one is at, whichever is nearer. Not the most there can be, but quick.
+/// How many lines on to look for the same one in both texts.
+priv const AHEAD: u64 = 64
+
+/// The lines between `from` and `to` that stay when both texts go on a few lines, or
+/// one of them to the line that the other one is at, whichever is nearest. Not the most
+/// there can be, but quick.
 priv fn Lines.in_step(l: Lines, from: Spot, to: Spot) -> Vec<Spot> {
     let (olds, news) = (places_of(l.x, from.i, to.i), places_of(l.y, from.k, to.k))
     let out: Vec<Spot> = []
@@ -418,7 +422,15 @@ priv fn Lines.in_step(l: Lines, from: Spot, to: Spot) -> Vec<Spot> {
             continue
         }
         let (down, on) = (next_from(olds, l.y[k], i), next_from(news, l.x[i], k))
-        if down is .Some(a) && on is .Some(b) { if a - i < b - k { i = a } else { k = b } } else {
+        if down is .Some(a) && on is .Some(b) {
+            let most = std.num.min(std.num.min(a - i, b - k), std.num.min(AHEAD, std.num.min(to.i - i, to.k - k) - 1))
+            let n: u64 = 1
+            while n <= most && l.x[i + n] != l.y[k + n] { n += 1 }
+            if n <= most {
+                i += n
+                k += n
+            } else if a - i < b - k { i = a } else { k = b }
+        } else {
             // A line that does not come again in the other text goes, or came.
             if on is .None { i += 1 }
             if down is .None { k += 1 }
@@ -436,9 +448,11 @@ priv fn places_of(lines: Vec<u64>, from: u64, to: u64) -> Map<u64, Vec<u64>> {
 
 /// The first of the places of `line` from `at` on.
 priv fn next_from(places: Map<u64, Vec<u64>>, line: u64, at: u64) -> Option<u64> {
-    let all = places.get(line) ?? []
-    let n = std.slice.partition_point(all) { p => p < at }
-    if n < all.len() { .Some(all[n]) } else { .None }
+    if places.get_view(line) is .Some(all) {
+        let n = std.slice.partition_point(all[..]) { p => p < at }
+        if n < all.len() { return .Some(all[n]) }
+    }
+    .None
 }
 
 /// Where each line of `text` starts, and its end. A lone `\r` ends one, too.
