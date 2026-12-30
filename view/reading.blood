@@ -141,7 +141,9 @@ priv fn Copying.add(mut c: Copying, node: shrike.blocks.Node) {
             let code = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
             // All of it reads the same either way, but for blank lines at its end.
             if c.lo <= b.start && c.hi >= b.end && code.len() == code.trim_end().len() { return c.add_lines(code, lines) }
-            let _ = diagram_scene(text, diagram_style(true, std.f32.MAX)) catch { _ => return c.add_lines(code, lines) }
+            let _ = diagram_scene(text, diagram_style(true, std.f32.MAX)) catch {
+                mermaid.Error.Empty | mermaid.Error.UnsupportedDiagram { .. } | mermaid.Error.Syntax { .. } | mermaid.Error.LimitExceeded { .. } => return c.add_lines(code, lines)
+            }
             c.new_line("\n")
             let src = c.pen.diagram_span(text.trim_end(), lines)
             if src.start < c.hi && src.end > c.lo { c.take(text.trim_end()) }
