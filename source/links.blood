@@ -19,6 +19,8 @@ pub fn link_at(text: str, at: u64) -> Option<str> {
     let b = a
     while a > start && !ends_address(text.byte(a - 1)) { a -= 1 }
     while b < end && !ends_address(text.byte(b)) { b += 1 }
+    // In `<...>` all of it is, and only there the parser replaces entities.
+    if a > start && text.byte(a - 1) == '<' && at < b && b < end && text.byte(b) == '>' && is_bare_address(text[a..b]) { return .Some(without_entities(text[a..b].clone())) }
     b = trim_address(text, a, b)
     if at >= b || !is_bare_address(text[a..b]) { return .None }
     .Some(if text[a..b].starts_with("www.") { "http://${text[a..b]}" } else { text[a..b].clone() })

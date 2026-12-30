@@ -72,7 +72,9 @@ priv fn draw_headings(app: shrike.state.App, h: shrike.state.Headings, page_w: f
             // Nothing in here reaches what is behind, and the field keeps the keyboard.
             v.on_input(|move ev| match ev.kind {
                 .Wheel { dy, .. } => .Send(Msg.HeadingsRoll { top: std.num.clamp(top + dy / row_h, 0.0, (n - count).to_f32()) })
-                .Down { .. } => .Send(Msg.HeadingsStay)
+                .Down { button: .Left, .. } => .Send(Msg.HeadingsStay)
+                // To take it would give the box the keyboard.
+                .Down { .. } => .Pass
                 _ => .Take
             })
         }
