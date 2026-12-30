@@ -313,10 +313,11 @@ test "places far apart are updated on their own" {
 }
 
 test "names and places that are many do not take forever" {
-    // Every use of a name that is defined as often. Lines that only a `\r` ends.
+    // Every use of a name that is defined as often. Lines that only a `\r` ends, with
+    // all of them or one above changed, and in front matter that gets longer.
     let used = "here ${"[r] ".repeat(6000)}\n\nend\n\n${"[r]: /target\n".repeat(6000)}"
     let one_line = "# ${"x".repeat(4000)}here\r".repeat(1500)
-    for text in [used, one_line] {
+    for text in [used, one_line.clone(), "here\nfoo\r${"# x\r".repeat(80_000)}", "---\na: ${one_line}\n---\n"] {
         let start = std.perf.now_ns()
         let _ = update_all(text, "here", "there")
         assert (std.perf.now_ns() - start) / 1_000_000 < 1500

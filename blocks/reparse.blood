@@ -50,7 +50,7 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Op
     let until: u64 = 0
     for place in places {
         let last = pieces.len()
-        if place.old_to + std.num.max(head, place.new_to) - place.new_to < until {
+        if std.num.min(place.old_to + std.num.max(head, place.new_to) - place.new_to, old.len()) < until {
             let above = pieces[last - 1].place
             pieces[last - 1].place = Place { from: above.from, new_from: above.new_from, ..place }
             continue
@@ -62,7 +62,7 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Op
             pieces[last - 1].place = Place { from: above.from, new_from: above.new_from, ..place }
             pieces[last - 1].next = next
         } else { pieces.push(Piece { place, first, next }) }
-        until = if next == blocks.len() { old.len() + 1 } else { starts_anew(blocks[next], old) ?? 0 }
+        until = if next == blocks.len() { old.len() + 1 } else { starts_anew(blocks, next, old) ?? 0 }
     }
     let bytes: u64 = 0
     let wanted = Names {}
@@ -143,7 +143,7 @@ priv fn around(blocks: Vec<Block>, old: str, place: Place, head: u64, done: u64)
     let line = shrike.source.line_start(old, place.from)
     let first = if blocks.is_empty() || place.new_from <= head { 0 } else { block_at(blocks, line) }
     // Definitions above would be one hidden block with any that come right below them.
-    while first > done && (blocks[first].start >= line || blocks[first - 1].hidden || starts_anew(blocks[first], old) is .None) { first -= 1 }
+    while first > done && (blocks[first].start >= line || blocks[first - 1].hidden || starts_anew(blocks, first, old) is .None) { first -= 1 }
     // The edit may fill the blank line it is on.
     let below = shrike.source.line_end(old, place.old_to + std.num.max(head, place.new_to) - place.new_to)
     (first, next_anew(blocks, old, std.num.max(first, done), below))
@@ -152,14 +152,17 @@ priv fn around(blocks: Vec<Block>, old: str, place: Place, head: u64, done: u64)
 /// The first block from `i` on that starts anew after `below`, or the end.
 priv fn next_anew(blocks: Vec<Block>, text: str, i: u64, below: u64) -> u64 {
     let next = std.num.min(i, blocks.len())
-    while next < blocks.len() && !(blocks[next].start > below && starts_anew(blocks[next], text) is .Some(at) && at > below) { next += 1 }
+    while next < blocks.len() && !(blocks[next].start > below && starts_anew(blocks, next, text) is .Some(at) && at > below) { next += 1 }
     next
 }
 
-/// From where on the text has to be the same for `b` to start there: its line, or the
-/// blank line above. None when it cannot be told what `b` would be without the text
+/// From where on the text has to be the same for block `i` to start there: its line, or the
+/// blank line above. None when it cannot be told what it would be without the text
 /// above, as for hidden source, which the parser takes for the start of a paragraph.
-priv fn starts_anew(b: Block, text: str) -> Option<u64> {
+priv fn starts_anew(blocks: Vec<Block>, i: u64, text: str) -> Option<u64> {
+    let b = blocks[i]
+    // Lines that only a `\r` ends are one here, however many blocks they are.
+    if i > 0 && b.start > 0 && !text[text.floor_char_boundary(std.num.max(blocks[i - 1].end, 1) - 1)..b.start].contains("\n") { return .None }
     let line = shrike.source.line_start(text, b.start)
     // A byte order mark means something only where the parser starts.
     if line == 0 || b.hidden || text[b.start..].starts_with(BYTE_ORDER_MARK) || !shrike.source.is_only(text[line..b.start], " \t") { return .None }
