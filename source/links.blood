@@ -33,10 +33,13 @@ pub fn target_span(text: str, at: u64, to: u64) -> Option<(u64, u64, u64)> {
     let until = from
     if i < to && text.byte(i) == '<' {
         from += 1
-        i = past(text, from, to, '>')
-        until = i - 1
-        // Another one begins before this one ends.
-        if past(text, from, i, '<') < i { return .None }
+        i = from
+        while i < to && text.byte(i) != '>' {
+            if text.byte(i) == '<' { return .None }
+            i += step_over(text, i)
+        }
+        until = i
+        i += 1
     } else {
         let depth: u64 = 0
         while i < to && !is_blank(text.byte(i)) && (text.byte(i) != ')' || depth > 0) {
