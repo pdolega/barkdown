@@ -184,9 +184,11 @@ pub struct Scroll {
     pub check_end: bool = false
     /// Move the page itself, whatever the caret does.
     pub travel: Option<Travel> = .None
-    /// The pointer of a drag that selects while reading. Past the edge of the
-    /// page it scrolls, for as long as it is held there.
+    /// The pointer of a drag that selects. Past the edge of the page it scrolls,
+    /// for as long as it is held there.
     pub drag: Option<(f32, f32)> = .None
+    /// The selection has not reached that pointer yet.
+    pub behind: bool = false
     /// Turns left to hand the keyboard to the block with the caret.
     pub focus_turns: u64 = 0
 }

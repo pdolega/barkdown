@@ -28,7 +28,7 @@ pub fn block_id(ix: u64) -> ui.Id { column_id().index(ix) }
 pub fn gap_editor_id() -> ui.Id { column_id().child("gap") }
 
 /// The node around the focused editor.
-pub fn editor_id(e: barkdown.document.Editor) -> ui.Id { if e.is_gap() { gap_editor_id() } else { block_id(e.block) } }
+pub fn editor_id(e: barkdown.document.Editor) -> ui.Id { if e.is_gap() { gap_editor_id() } else { block_id(e.home) } }
 
 /// The caret's line inside the node `around` the editor.
 pub fn caret_id(around: ui.Id) -> ui.Id { around.child("ed").child("caret").child("at") }
@@ -40,7 +40,7 @@ pub fn focus_target(app: barkdown.state.App) -> ui.Id {
     if app.about { return about_id() }
     if f.in_find && f.find is .Some(find) { return find_field(find) }
     if app.is_reading() { return column_id() }
-    if f.doc.focus() is .Some(block) { block_id(block) } else { ui.Id.none() }
+    if f.doc.home() is .Some(block) { block_id(block) } else { ui.Id.none() }
 }
 
 /// How wide the text is in a window `window_w` wide, and what else decides how
@@ -249,17 +249,17 @@ priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width:
     let language = app.file().doc.language(e.block)
     let field = app.file().language_field()
     let layout = if last > e.block { lay_out_blocks(app.file(), e, h, look, width, mut v) } else { lay_out(e, language, look, width, plain, mut v) }
-    drawn.append_move(std.mem.take(mut layout.parts))
     layout.goal_x = app.file().goal_x ?? layout.caret_x
     if layout.caret_row + 1 == layout.rows.len() { layout.below = offset_beside(app.file().doc, true, layout.goal_x, look, width, mut v) }
     if layout.caret_row == 0 { layout.above = offset_beside(app.file().doc, false, layout.goal_x, look, width, mut v) }
     let pictures = if last == e.block && !e.is_gap() { own_pictures(app, last, width) } else { [] }
     // A selection may be the whole of a long document.
-    let part = if e.is_gap() || !layout.gaps.is_empty() { (0.0f32, layout.height) } else { app.file().page.part_in_reach(barkdown.state.Edited { from: e.block, last }, layout.height + h + pictures.fold(0.0f32) { sum, p => sum + p.1.h }) }
+    let part = if e.is_gap() || !layout.gaps.is_empty() { (0.0f32, layout.height) } else { app.file().page.part_in_reach(barkdown.state.Edited { from: e.block, last }, layout.height + h + pictures.fold(0.0f32) { sum, p => sum + p.1.h }, layout.parts) }
+    drawn.append_move(std.mem.take(mut layout.parts))
     if e.is_gap() {
         v.col("gap", area) { mut v => h += paint_editor(e, layout, part, language, .None, look, width, mut v) }
     } else {
-        v.col_ix(e.block, area) { mut v =>
+        v.col_ix(e.home, area) { mut v =>
             h += paint_editor(e, layout, part, language, field, look, width, mut v)
             for (i, size, id) in pictures {
                 v.image("pic${i}", size, id)

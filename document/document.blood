@@ -31,6 +31,11 @@ pub fn Document.focus(d: Document) -> Option<u64> {
     match d.editor { .Some(e) => .Some(e.block), .None => .None }
 }
 
+/// The block that the page knows the editor by.
+pub fn Document.home(d: Document) -> Option<u64> {
+    match d.editor { .Some(e) => .Some(e.home), .None => .None }
+}
+
 /// How many blocks at the start and at the end are surely as they were at `version`.
 pub fn Document.kept_since(d: Document, version: u64) -> barkdown.blocks.Kept {
     let changes = d.version - std.num.min(version, d.version)
@@ -272,7 +277,7 @@ priv fn settle_editor(mut d: Document, move e: Editor) {
     if still_fits(d, e, caret) {
         // It covers one block now, even if a selection spanned several.
         let area = if e.area is .Blocks { .. } { Area.Blocks { more: 0 } } else { e.area }
-        d.editor = .Some(Editor { end: start + e.text.len(), area, ..e })
+        d.editor = .Some(Editor { end: start + e.text.len(), area, home: e.block, ..e })
     } else {
         place(mut d, caret)
     }

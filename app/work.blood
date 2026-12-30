@@ -46,6 +46,8 @@ pub fn paste(mut app: barkdown.state.App, file: u64, text: str) {
         app.files[ix].close_language()
         let _ = app.files[ix].doc.paste(text)
     }
+    // A pointer that was selecting has nothing left to go on from.
+    app.files[ix].dragging = false
     app.files[ix].scroll.to_caret = true
     app.files[ix].scroll.wait_for_focus()
 }

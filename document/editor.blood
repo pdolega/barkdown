@@ -29,6 +29,9 @@ pub struct Editor {
     pub text: str
     pub sel: ui.doc.Selection = ui.doc.Selection {}
     pub area: Area = .Blocks { more: 0 }
+    /// The block it was on before a drag took in more of them. The page knows the
+    /// editor by it, so the pointer that drags keeps its hold.
+    pub home: u64
     pub ime: Option<Preedit> = .None
 }
 
@@ -44,7 +47,7 @@ pub enum Outcome {
 
 pub fn Editor.new(block: u64, start: u64, text: str, caret: u64, area: Area = .Blocks { more: 0 }) -> Editor {
     let at = text.floor_char_boundary(caret)
-    Editor { block, start, end: start + text.len(), text: text.clone(), sel: ui.doc.Selection { anchor: at, caret: at }, area }
+    Editor { block, start, end: start + text.len(), text: text.clone(), sel: ui.doc.Selection { anchor: at, caret: at }, area, home: block }
 }
 
 pub fn Editor.is_code(e: Editor) -> bool { e.area is .Code }

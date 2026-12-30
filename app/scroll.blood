@@ -158,7 +158,7 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
             app.files[app.active].scroll.waited = asked.waited + 1
         }
     }
-    if asked.drag is .Some((x, y)) && app.file().dragging { follow_drag(mut w, mut app, x, y, view, column) }
+    if asked.drag is .Some((x, y)) && app.file().dragging { follow_drag(mut w, mut app, x, y, asked.behind, view, column) }
     if asked.travel is .Some(way) {
         let line = barkdown.layout.LINE_H * app.look().scale
         let step = match way.by {
@@ -180,17 +180,28 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
 priv const DRAG_STEP: f32 = 14.0
 
 /// Scrolls towards a drag that is past the edge of the page, faster the further
-/// out it is, and has it select on from there. That asks for the next turn.
-priv fn follow_drag(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, x: f32, y: f32, view: ui.Rect, column: ui.Rect) {
+/// out it is, and has it select on from there. That asks for the next turn, also
+/// without scrolling while the selection is `behind`.
+priv fn follow_drag(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, x: f32, y: f32, behind: bool, view: ui.Rect, column: ui.Rect) {
     let out = if y > view.y + view.h { y - view.y - view.h } else { std.num.min(y - view.y, 0.0) }
+    // Of the space under the text, a very low window shows only a part: else its
+    // last line would be out of sight.
+    let hidden = std.num.max(barkdown.view.page_tail(0.0) - view.h / 2.0, 0.0)
     // What is left of the text that way.
-    let left = if out > 0.0 { std.num.max(column.y + column.h - view.y - view.h, 0.0) } else { std.num.min(column.y - view.y, 0.0) }
+    let left = if out > 0.0 { std.num.max(column.y + column.h - hidden - view.y - view.h, 0.0) } else { std.num.min(column.y - view.y, 0.0) }
     let step = std.num.clamp(out / 3.0, -DRAG_STEP, DRAG_STEP)
-    if out > 0.0 { step = std.num.min(step, left) } else { step = std.num.max(step, left) }
-    if step.abs() < 0.1 { return }
     let page = barkdown.view.scroll_id()
-    scroll_by(mut w, mut app, view, step)
-    scroll_to(mut w, page, w.scroll_of(page))
+    let before = w.scroll_of(page)
+    // Right at the edge it scrolls, too. Far down a long page a small step would be
+    // lost in rounding.
+    let least = std.num.max(before / 4_000_000.0, 0.5)
+    if out > 0.0 { step = std.num.min(std.num.max(step, least), left) } else if out < 0.0 { step = std.num.max(std.num.min(step, -least), left) }
+    if step.abs() >= 0.1 {
+        scroll_by(mut w, mut app, view, step)
+        scroll_to(mut w, page, w.scroll_of(page))
+    }
+    // Else this would go on and on for nothing.
+    if w.scroll_of(page) == before && !behind { return }
     w.input_with(mut app, ui.Input.Move { x, y }, barkdown.view.draw, on_cmd)
 }
 

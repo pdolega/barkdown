@@ -66,10 +66,20 @@ pub enum EditMsg {
     SelectWord { at: u64 }
     /// Triple-click: select the whole block.
     SelectBlock
-    /// A drag left the editor's top or bottom: grow the selection a block.
-    ExtendSpan { down: bool }
+    /// A drag selects on, with the pointer at `x` and `y` in the window.
+    Drag { to: DragTo, x: f32, y: f32 }
     /// Select up to document offset `at`, the next one aiming for `goal_x` again.
     SelectTo { at: u64, goal_x: f32 }
+}
+
+/// Where the pointer of a drag is for the editor.
+@derive(Copy, Eq, Show)
+pub enum DragTo {
+    /// On this offset in it.
+    At(u64)
+    /// Past its last or first row: the selection grows a block.
+    Below
+    Above
 }
 
 /// Selecting on the finished page, all in document offsets. `x` and `y` are

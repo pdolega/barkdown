@@ -176,15 +176,21 @@ pub fn Document.select_block(mut d: Document) {
     d.history.streak = .None
 }
 
-/// Grows the selection over one more block below (`down`) or above, the caret
-/// at the new far edge.
+/// Has a drag select on over one more block below (`down`) or above, the caret at
+/// its far edge. The editor only ever grows: no block that it covers is rendered
+/// again under the pointer.
 pub fn Document.extend_block(mut d: Document, down: bool) {
     let .Some(e) = d.editor else { return }
     if e.is_gap() || d.blocks.is_empty() || (if down { e.last_block() + 1 >= d.blocks.len() } else { e.block == 0 }) {
         // Nothing further that way: select to this editor's far edge.
         d.set_caret(if down { e.text.len() } else { 0 }, true)
     } else {
-        d.select_to(if down { content_end(d, e.last_block() + 1) } else { d.blocks[e.block - 1].start })
+        let first = if down { e.block } else { e.block - 1 }
+        let last = if down { e.last_block() + 1 } else { e.last_block() }
+        let from = std.num.min(e.start, d.blocks[first].start)
+        let to = std.num.max(e.start + e.text.len(), content_end(d, last))
+        let (anchor, home) = (e.start + e.sel.anchor, e.home)
+        select_in(mut d, Editor { home, ..editor_over(d, first, last, from, to) }, anchor, if down { content_end(d, last) } else { d.blocks[first].start })
     }
 }
 
