@@ -31,7 +31,7 @@ A private repository answers 404 to everyone, so its releases do not show, and i
 
 ## The film
 
-**Film**, next to **Light** and **Dark**, shows `public/shrike.mp4`: 27 seconds, 16:9, no sound. It loads and plays only after a click. It keeps its shape inside the window, which is about 16:10 on a wide screen and almost square on a phone.
+**Film**, next to **Light** and **Dark**, shows `public/shrike.mp4`: 26 seconds, 16:9, no sound. It loads and plays only after a click. It keeps its shape inside the window, which is about 16:10 on a wide screen and almost square on a phone.
 
 To change it, replace the file (H.264, at most 25 MiB for Cloudflare). Browsers keep the old one for up to a day; a new file name, set in `data-film` in `index.html` and in `_headers`, shows at once. The length stands twice in `index.html` and once in `main.js`. With `data-film` empty the page does not offer a film.
 

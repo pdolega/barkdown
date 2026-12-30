@@ -14,7 +14,7 @@ if (address) {
   at("filming").hidden = at("film").hidden = false;
   at("play").addEventListener("click", () => {
     const film = document.createElement("video");
-    Object.assign(film, { src: address, controls: true, autoplay: true, playsInline: true, ariaLabel: "Shrike in 27 seconds" });
+    Object.assign(film, { src: address, controls: true, autoplay: true, playsInline: true, ariaLabel: "Shrike in 26 seconds" });
     for (const other of [at("light"), at("dark")]) other.addEventListener("change", () => film.pause());
     at("film").replaceChildren(film);
     film.focus();
