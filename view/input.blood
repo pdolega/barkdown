@@ -41,11 +41,15 @@ priv fn editor_reply(app: shrike.state.App, e: shrike.document.Editor, layout: E
     match ev.kind {
         .Down { clicks, .. } => {
             if ev.mods.cmd && link_in(e, at) is .Some(target) { return .Send(Msg.Queue(.FollowLink(target.clone()))) }
+            // Before the double-click: quick ones on one place are still single ones.
+            if ev.mods.shift && !e.is_gap() { return .Send(extend_to(e.block, e.start + at, ev)) }
             if clicks == 2 { return .Send(Msg.Edit(.SelectWord { at })) }
             if clicks > 2 { return .Send(Msg.Edit(.SelectBlock)) }
             .Send(if e.is_gap() { Msg.Edit(.Caret { at, extend: false }) } else { Msg.Edit(.Focus { block: e.block, at: e.start + at }) })
         }
         .Move if app.file().dragging => {
+            // Blocks that turned into source may have moved the text from under it.
+            if app.file().pressed is .Some((x, y)) && (ev.rect.x + ev.x - x).abs() < SHAKE && (ev.rect.y + ev.y - y).abs() < SHAKE { return .Take }
             let to: DragTo = if !e.is_gap() && ev.y > layout.bottom + 6.0 { .Below } else if !e.is_gap() && ev.y < -6.0 { .Above } else { .At(at) }
             .Send(Msg.Edit(.Drag { to, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }))
         }
@@ -62,6 +66,8 @@ priv fn editor_reply(app: shrike.state.App, e: shrike.document.Editor, layout: E
         _ => typing_reply(ev.kind, ev.mods)
     }
 }
+
+priv fn extend_to(block: u64, at: u64, ev: ui.InputEvent) -> Msg { Msg.Edit(.Extend { block, at, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }) }
 
 priv fn link_in(e: shrike.document.Editor, at: u64) -> Option<str> { if e.is_code() { .None } else { shrike.source.link_at(e.text, at) } }
 
@@ -110,12 +116,14 @@ priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.
 }
 
 /// Events on a rendered block: a click puts the caret there, Cmd+click follows
-/// a link. A diagram takes two, so that it is not lost to a stray one.
-pub fn rendered_reply(block: u64, rows: Vec<shrike.layout.RenderedRow>, hover: str, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+/// a link. A diagram takes two, so that it is not lost to a stray one. With Shift
+/// and a caret to select from, a click selects up to there, diagram or not.
+pub fn rendered_reply(block: u64, rows: Vec<shrike.layout.RenderedRow>, hover: str, has_caret: bool, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     match ev.kind {
         .Down { clicks, .. } => {
             if ev.mods.cmd && shrike.layout.link_at_point(rows, ev.x, ev.y) is .Some(target) { return .Send(Msg.Queue(.FollowLink(target))) }
             let at = shrike.layout.source_at_point(rows, ev.x, ev.y) ?? 0
+            if ev.mods.shift && has_caret { return .Send(extend_to(block, at, ev)) }
             if !shrike.layout.is_drawing_at(rows, ev.x, ev.y) { return .Send(Msg.Edit(.Focus { block, at })) }
             .Send(Msg.Edit(if clicks == 2 { .Open { block, at } } else { .Stay }))
         }
