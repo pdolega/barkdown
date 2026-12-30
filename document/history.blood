@@ -225,10 +225,13 @@ priv fn Lines.compare(mut l: Lines, mut out: Vec<Patch>, first: Spot, end: Spot)
     while from.i < to.i && from.k < to.k && l.x[from.i] == l.y[from.k] { from = Spot { i: from.i + 1, k: from.k + 1 } }
     while from.i < to.i && from.k < to.k && l.x[to.i - 1] == l.y[to.k - 1] { to = Spot { i: to.i - 1, k: to.k - 1 } }
     let short = l.shortest(from, to)
+    let is_done = short is .Some(_)
     // Between lines that are there once it may be short enough.
-    let is_short = short is .Some(_)
     let stay = short ?? (if l.looks < MOST_LOOKS { l.anchors(from, to) } else { [] })
-    let is_done = is_short || stay.is_empty()
+    if !is_done && stay.is_empty() {
+        is_done = true
+        stay = l.in_step(from, to)
+    }
     for s in stay {
         if is_done { l.pair_up(mut out, from, s) } else { l.compare(mut out, from, s) }
         from = Spot { i: s.i + 1, k: s.k + 1 }
@@ -399,6 +402,43 @@ priv fn Lines.anchors(l: Lines, from: Spot, to: Spot) -> Vec<Spot> {
     }
     out.reverse()
     out
+}
+
+/// The lines between `from` and `to` that stay when each text goes on to the next line
+/// that the other one is at, whichever is nearer. Not the most there can be, but quick.
+priv fn Lines.in_step(l: Lines, from: Spot, to: Spot) -> Vec<Spot> {
+    let (olds, news) = (places_of(l.x, from.i, to.i), places_of(l.y, from.k, to.k))
+    let out: Vec<Spot> = []
+    let (i, k) = (from.i, from.k)
+    while i < to.i && k < to.k {
+        if l.x[i] == l.y[k] {
+            out.push(Spot { i, k })
+            i += 1
+            k += 1
+            continue
+        }
+        let (down, on) = (next_from(olds, l.y[k], i), next_from(news, l.x[i], k))
+        if down is .Some(a) && on is .Some(b) { if a - i < b - k { i = a } else { k = b } } else {
+            // A line that does not come again in the other text goes, or came.
+            if on is .None { i += 1 }
+            if down is .None { k += 1 }
+        }
+    }
+    out
+}
+
+/// Where in `from..to` each line is.
+priv fn places_of(lines: Vec<u64>, from: u64, to: u64) -> Map<u64, Vec<u64>> {
+    let out = Map.new<u64, Vec<u64>>()
+    for i in from..to { out.push_entry(lines[i], i) }
+    out
+}
+
+/// The first of the places of `line` from `at` on.
+priv fn next_from(places: Map<u64, Vec<u64>>, line: u64, at: u64) -> Option<u64> {
+    let all = places.get(line) ?? []
+    let n = std.slice.partition_point(all) { p => p < at }
+    if n < all.len() { .Some(all[n]) } else { .None }
 }
 
 /// Where each line of `text` starts, and its end. A lone `\r` ends one, too.
