@@ -2,11 +2,11 @@
 
 # Shrike
 
+<img src="assets/demo.gif" alt="Shrike demo: Musashi's shrike intro, then editing a Markdown note with live rendering and ⌘⇧O heading jump" width="720">
+
 **Blazingly fast minimalistic Markdown editor for macOS, written in [Blood](https://blood-lang.org).**
 
 Based on & inspired by [mostr/barkdown](https://github.com/mostr/barkdown)
-
-<img src="assets/demo.gif" alt="Shrike demo: Musashi's shrike intro, then editing a Markdown note with live rendering and ⌘⇧O heading jump" width="720">
 
 </div>
 
