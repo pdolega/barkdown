@@ -823,6 +823,17 @@ test "in the window loop typing leaves the scrollbar hidden, another file shows 
         assert h.app.scrollbar.showing is .Shown && all_seen(mut h).1 == 1.0
     }
 }
+test "a page that is drawn again while the scrollbar fades lets it go on" {
+    let d = open(lines(80))
+    d.app.scrollbar.wish = shrike.state.Wish { always: false }
+    for now in [SECOND, 2 * SECOND] { shrike.app.show_thumb(mut d.w, mut d.app, now) }
+    for ms in [20u64, 40] {
+        assert d.app.scrollbar.showing is .Fading { .. } && d.w.motion.has_track(thumb_id(), .Alpha)
+        redraw(mut d)
+        shrike.app.show_thumb(mut d.w, mut d.app, 2 * SECOND + ms * 1_000_000)
+    }
+    assert d.app.scrollbar.showing is .Fading { .. } && d.w.motion.has_track(thumb_id(), .Alpha)
+}
 /// Only one turn: on a slow machine more of them take longer than the fading.
 fn start_fading(mut h: Held) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     pass(mut h.app)
