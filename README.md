@@ -4,13 +4,13 @@
 
 # Shrike
 
-**A one-pane Markdown editor for macOS, written in [Blood](https://blood-lang.org).**
+**Blazingly fast minimalistic Markdown editor for macOS, written in [Blood](https://blood-lang.org).**
+
+Based on & inspired by [mostr/barkdown](https://github.com/mostr/barkdown)
 
 </div>
 
 There is no preview beside the text: the text is the preview. The block you are in shows its Markdown, everything else looks finished.
-
-Shrike is based on [Barkdown](https://github.com/mostr/barkdown), the original editor by Michal Ostruszka ([mostr](https://github.com/mostr)).
 
 This is an early version. It is tested, but young, so keep a backup of texts you care about.
 
