@@ -434,15 +434,18 @@ test "the panel is there in the turn after About Shrike is chosen, without anoth
 }
 test "the two items for the settings do what they say" {
     provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        // Without a home folder both say so.
-        for item in [2u64, 3] {
-            let h = windowed(showing("one"))
+        write_config("theme = light\n")?
+        // With no home folder there is nothing to open in a text editor.
+        for (item, has_home, said) in [(2u64, false, "No home folder"), (3, true, "Reloaded")] {
+            let app = showing("one")
+            if has_home { app.configure(shrike.config.load(CONFIG), CONFIG) }
+            let h = windowed(move app)
             defer h.r.close()
             let raw = std.bytes.Bytes.zeroed(1)
             let out: [u8] = raw.slice_mut(0, 1)
             let _ = AppMenu.choose(item, mut out)
             shrike.app.take_calls(mut h.r, mut h.app, mut shrike.app.Turn {})
-            assert h.app.status.contains("No home folder")
+            assert h.app.status.contains(said)
         }
     }
 }
