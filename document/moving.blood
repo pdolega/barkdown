@@ -187,10 +187,10 @@ pub fn Document.extend_block(mut d: Document, down: bool) {
     } else {
         let first = if down { e.block } else { e.block - 1 }
         let last = if down { e.last_block() + 1 } else { e.last_block() }
-        let from = std.num.min(e.start, d.blocks[first].start)
-        let to = std.num.max(e.start + e.text.len(), content_end(d, last))
+        let (upper, lower) = (d.blocks[first].start, content_end(d, last))
+        let (from, to) = (std.num.min(e.start, upper), std.num.max(e.start + e.text.len(), lower))
         let (anchor, home) = (e.start + e.sel.anchor, e.home)
-        select_in(mut d, Editor { home, ..editor_over(d, first, last, from, to) }, anchor, if down { content_end(d, last) } else { d.blocks[first].start })
+        select_in(mut d, Editor { home, ..editor_over(d, first, last, from, to) }, anchor, if down { lower } else { upper })
     }
 }
 

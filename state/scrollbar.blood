@@ -178,8 +178,7 @@ pub struct Range {
 
 pub fn Page.range(p: Page, at: Visible) -> Range {
     let n = p.heights.len()
-    let editor: Option<Edited> = if p.edited is .Some((e, _)) { .Some(e) } else { .None }
-    let end = p.top_of(at.top, n, editor).1
+    let end = p.top_of(at.top, n, p.drawn_editor()).1
     let space: f32 = if n > 0 { p.spaces[n - 1] } else { 0.0 }
     Range { offset: at.offset, most: std.num.max((end + at.beyond.to_f64()).to_f32(), 0.0), height: at.height, overflows: n > 0 && end - space.to_f64() > at.height.to_f64() + 0.5 }
 }
