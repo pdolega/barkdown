@@ -6,8 +6,6 @@
 
 **A one-pane Markdown editor for macOS, written in [Blood](https://blood-lang.org).**
 
-https://github.com/user-attachments/assets/ebabb517-d736-4bb4-ab6d-e38f8f473711
-
 </div>
 
 There is no preview beside the text: the text is the preview. The block you are in shows its Markdown, everything else looks finished.
