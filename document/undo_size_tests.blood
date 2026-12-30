@@ -286,7 +286,7 @@ test "the list of blocks has no room for those that a paste replaced" {
     let _ = d.enter(0, 0)
     d.select_all()
     let at = d.text.find("word") ?? 0
-    replace_text(mut d, at, at + old.len(), "word new\n\n".repeat(2990))
+    replace_text(mut d, at, at + old.len(), "word new\n\n".repeat(2990), 0, MOST_LINES)
     assert d.blocks == shrike.blocks.parse_blocks(d.text) && d.blocks.len() == 2994
     assert d.blocks.cap() <= d.blocks.len() * 9 / 8
 }
@@ -301,6 +301,13 @@ priv fn schedule(today: u64) -> str {
     }
     out
 }
+priv fn links(version: str, note: str) -> str { std.text.join(["- <https://docs.example.com/reference/${version}/methods/request-${i}.html>${if i == 1500 { note } else { "" }}\n" for i in 0..3000u64], "") }
+priv fn report(state: str, total: str, time: str) -> str {
+    let rows = std.text.join(["${1000 + i} ${state}${" ".repeat(75 - state.len())}\n" for i in 0..500u64], "")
+    "~~~\n${rows}\nTimings\n${total}${std.text.join(["${1000 + i} the test that has number ${i}  ${time} ms\n" for i in 0..500u64], "")}~~~\n"
+}
+/// What the ways to compare lines in `by_lines` are there for: simpler ones that were
+/// tried held 5 to 800 times as much for one or another of these.
 test "a reload holds little of long texts whose lines repeat or move" {
     let same = "${"x".repeat(999)}\n".repeat(2000)
     let steps = std.text.join(["- item ${i % 50}\n\n" for i in 0..5000], "")
@@ -310,8 +317,6 @@ test "a reload holds little of long texts whose lines repeat or move" {
     let (twos, turns) = ("${"${x}${x}${y}${y}".repeat(500)}B\nB\n", "${"${x}${y}".repeat(1000)}B\nA\nB\n")
     let more = "z\n".repeat(2501)
     let gaps = "${"x".repeat(998)}\n\n".repeat(2000)
-    let says = "including its current location, the estimated arrival date and all tracking events"
-    let (pass, fail) = ("pass${" ".repeat(60)}", "fail${" ".repeat(60)}")
     let note = "All of them need a key, which the first page tells how to get.\n\n"
     for (old, now, most) in [
         ("${same}B", "${more}${same}Y", 6000u64)
@@ -319,13 +324,14 @@ test "a reload holds little of long texts whose lines repeat or move" {
         ("A\n${twos}", "B\n${twos}${more}", 6000)
         ("A\n${turns}", "B\nC\n${turns}${more}", 6000)
         ("Notes\n${gaps}", "# Notes\n${gaps}Notes\n${"\n".repeat(2501)}Y", 6000)
-        // The number and the place of the blank line are others in each entry.
-        (each_of_800("## Order @\nGET /v1/orders/@\nStatus of @, ${says}\n\n"), each_of_800("## Order @\nGET /v2/orders/@\n\nStatus of @, ${says}\n"), 6000)
         // A note that moves past links that all change.
         ("${note}${each_of_800("- [Order @](/v1/orders/@)\n")}FAQ\n\nEnd 1", "${each_of_800("- [Order @](/v2/orders/@)\n")}FAQ\n\n${note}End 2", 6000)
         // A day later one heading is further down and each line has another number.
         (schedule(150), schedule(151), 7500)
-        ("${"${pass}\n".repeat(3000)}${"${fail}\n".repeat(3000)}", "${"${fail}\n".repeat(3000)}${"${pass}\n".repeat(3000)}", 60_000)
+        // Links that all change, and a note at one of them.
+        (links("v1", ""), links("v2", " **Deprecated. Use the batch endpoint for new integrations.**"), 6500)
+        // Each line of a list with spaces up to an edge changes, and what follows moves on.
+        (report("waiting", "", "---"), report("passed", "Total: 30 s\n", "007"), 10_500)
         (steps.clone(), "${section}${steps[..cut]}${section}${steps[cut..]}", 2 * section.len() + 100)
     ] {
         provide { std.sys.MemFs } {
