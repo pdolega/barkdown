@@ -1,16 +1,14 @@
 <div align="center">
 
-<img src="assets/icon.png" alt="" width="128">
+<img src="assets/painting.jpg" alt="Ink painting of a shrike on a bare, forked branch" width="400">
+
+<sub>Detail of <i>Shrike in a Barren Tree</i> by Miyamoto Musashi, before 1645</sub>
 
 # Shrike
 
 **Blazingly fast minimalistic Markdown editor for macOS, written in [Blood](https://blood-lang.org).**
 
 Based on & inspired by [mostr/barkdown](https://github.com/mostr/barkdown)
-
-<img src="assets/painting.jpg" alt="Ink painting of a shrike on a bare, forked branch" width="400">
-
-<sub>Detail of <i>Shrike in a Barren Tree</i> by Miyamoto Musashi, before 1645</sub>
 
 </div>
 
