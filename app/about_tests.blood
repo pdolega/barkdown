@@ -146,17 +146,42 @@ test "the picture is drawn, but not where the page is too low for it" {
     }
 }
 test "the name is set in the wordmark's own face, and in bold mono without it" {
-    for (has_it, h) in [(true, 600.0f32), (true, 300.0), (false, 600.0)] {
+    for has_it in [true, false] {
         let app = showing("one")
         app.has_plex = true
         app.has_wordmark = has_it
-        let d = open_in(move app, 800.0, h)
+        let d = open_in(move app, 800.0, 600.0)
         choose_about(mut d)
-        let (face, _) = font_of(d, "Shrike")
-        // Plex Mono has slots 16 to 19, the third is bold; the wordmark is after Literata.
-        assert face == if has_it { 24 } else { 18 }
-        let (name, panel) = (rect(d, shrike.view.about_id().child("name")), rect(d, shrike.view.about_id()))
-        assert name.y >= panel.y && name.y + name.h <= panel.y + panel.h
+        // Plex Mono has slots 16 to 19, the third is bold.
+        assert font_of(d, "Shrike") == if has_it { (shrike.view.WORDMARK, 26.0) } else { (18, 26.0) }
+    }
+}
+test "the window has the wordmark's face, and macOS has New York where it is looked for" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("one")
+        let r = windowed(mut app)
+        defer r.close()
+        let _ = shrike.app.load_fonts(mut r, mut app)
+        assert app.has_wordmark
+        let found = false
+        let _ = r.with_window(ui.app.MAIN) { mut sh => found = sh.font(shrike.view.WORDMARK, shrike.view.NEW_YORK, 0) }
+        assert found
+    }
+}
+test "Close stays on a page with little room, whichever face the name has" {
+    for (w, h, sidebar) in [(800.0f32, 225.0f32, false), (290.0, 300.0, true), (290.0, 380.0, true)] {
+        for has_it in [true, false] {
+            let app = showing("one")
+            app.has_plex = true
+            app.has_wordmark = has_it
+            app.config.sidebar = .Some(sidebar)
+            app.config.sidebar_width = .Some(150)
+            let d = open_in(move app, w, h)
+            let _ = shrike.app.note_shown(d.w, mut d.app)
+            choose_about(mut d)
+            let (page, close) = (rect(d, shrike.view.scroll_id()), rect(d, shrike.view.about_id().child("close")))
+            assert close.h > 0.0 && close.y + close.h <= page.y + page.h
+        }
     }
 }
 test "beside a sidebar in a small window the commit and the date still show" {

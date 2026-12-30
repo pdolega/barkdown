@@ -104,7 +104,7 @@ fn show_window(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.s
 }
 
 /// Registers the bundled faces. False while there is no window yet.
-priv fn load_fonts(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) -> bool needs { ui.WindowHost } {
+fn load_fonts(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) -> bool needs { ui.WindowHost } {
     r.with_window(ui.app.MAIN) { mut sh =>
         app.has_literata = shrike.view.register_literata(mut sh)
         app.has_plex = shrike.view.register_plex(mut sh)

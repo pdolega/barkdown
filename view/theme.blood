@@ -8,8 +8,10 @@ priv const PLEX: u8 = 16
 priv const PLEX_FILES: [str; 4] = ["IBMPlexMono-Regular", "IBMPlexMono-Italic", "IBMPlexMono-Bold", "IBMPlexMono-BoldItalic"]
 priv const LITERATA: u8 = 20
 priv const LITERATA_FILES: [str; 4] = ["Literata-Regular", "Literata-Italic", "Literata-SemiBold", "Literata-SemiBoldItalic"]
-/// The name of the app is set in what macOS has: New York, or else Georgia.
-priv const WORDMARK: u8 = 24
+/// The name of the app is set in what macOS has: New York, or else Georgia. The
+/// first is not found by its name, only as a file.
+const WORDMARK: u8 = 24
+const NEW_YORK: str = "/System/Library/Fonts/NewYork.ttf"
 /// Literata's letters are smaller than Plex Mono's, so it gets more.
 priv const SERIF_SIZE: f32 = 17.0 / 15.0
 
@@ -85,7 +87,7 @@ priv const TITLE_PT: f32 = 12.5
 /// there.
 pub fn register_plex(mut sh: ui.Window) -> bool needs { ui.WindowHost } { register(mut sh, PLEX, PLEX_FILES) }
 pub fn register_literata(mut sh: ui.Window) -> bool needs { ui.WindowHost } { register(mut sh, LITERATA, LITERATA_FILES) }
-pub fn register_wordmark(mut sh: ui.Window) -> bool needs { ui.WindowHost } { sh.font(WORDMARK, "New York", 0) || sh.font(WORDMARK, "Georgia", 0) }
+pub fn register_wordmark(mut sh: ui.Window) -> bool needs { ui.WindowHost } { sh.font(WORDMARK, NEW_YORK, 0) || sh.font(WORDMARK, "Georgia", 0) }
 
 priv fn register(mut sh: ui.Window, first: u8, files: [str; 4]) -> bool needs { ui.WindowHost } {
     for i in 0..files.len() { if !sh.font(first + i.to_u8(), "assets/fonts/${files[i]}.ttf", 0) { return false } }

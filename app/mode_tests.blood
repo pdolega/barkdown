@@ -26,6 +26,7 @@ test "the start page takes typing without a click, below its text" {
     let d = open_in(shrike.app.start_page(), 800.0, 600.0)
     settle(mut d)
     let welcome = shown_text(d)
+    assert welcome.starts_with("# Shrike\n")
     assert d.app.file().is_untouched()
     say(mut d, "mine")
     assert shown_text(d) == "${welcome}\nmine"
