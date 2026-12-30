@@ -9,8 +9,7 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
         .Do(command) => run_command(mut app, command, mut cmds)
         .Queue(work) => {
             // The press that asked for it is over.
-            app.files[app.active].dragging = false
-            app.files[app.active].pressed = .None
+            let_go(mut app.files[app.active])
             if work is .Quit && app.switcher is .Some(_) { app.close_switcher() }
             if work is .Quit && app.about { app.show_about(false) }
             app.queue(move work)
@@ -34,10 +33,7 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
             // The task has the keyboard now; copying needs it on the page.
             if app.is_reading() { app.files[app.active].scroll.wait_for_focus() }
         }
-        .DragEnd => {
-            app.files[app.active].dragging = false
-            app.files[app.active].pressed = .None
-        }
+        .DragEnd => let_go(mut app.files[app.active])
         .Hover { target } => app.hover = move target
         .SwitchTo { file } => if app.find_file(file) is .Some(ix) { app.switch_to(ix) }
         .CloseFile { file } => app.work.push(shrike.state.Job { file, work: .Close })
@@ -48,6 +44,12 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
         .StayOpen => app.leaving = .None
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
     }
+}
+
+/// The press that was held is over.
+priv fn let_go(mut f: shrike.state.OpenFile) {
+    f.dragging = false
+    f.pressed = .None
 }
 
 priv fn reading_hint(app: shrike.state.App) -> str {
@@ -218,8 +220,7 @@ priv fn on_language(mut f: shrike.state.OpenFile, msg: shrike.view.LanguageMsg, 
 /// The box keeps the keyboard while matches are walked through or replaced.
 priv fn on_find(mut f: shrike.state.OpenFile, move msg: shrike.view.FindMsg, mut cmds: ui.Cmds<shrike.view.Msg>) {
     f.close_language()
-    f.dragging = false
-    f.pressed = .None
+    let_go(mut f)
     let .Some(find) = std.mem.replace(mut f.find, .None) else { return }
     match move msg {
         .Query { text } => {

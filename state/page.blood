@@ -112,6 +112,7 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
     let caret = f.caret_block()
     let page = std.mem.replace(mut f.page, Page {})
     let is_new = page.version == 0
+    let is_dragged = f.dragging && editor is .Some(e) && !e.is_single()
     // The caret holds its block after a jump there, or when it has just been put
     // into it. Otherwise it may be out of sight, or nobody sees it.
     let was = page.drawn_editor()
@@ -132,7 +133,7 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
         let pin = page.pin_visible(at, editor, shown, false)
         // What is held may get far shorter as source, and what was below its end
         // is in the selection, too.
-        if f.dragging && editor is .Some(e) && !e.is_single() { pin.within = false }
+        if is_dragged { pin.within = false }
         page.pin = .Some(pin)
     }
     if page.to_end == .Some(at.offset) {
@@ -142,7 +143,6 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
     if at.offset <= 0.0 { page.pin = .None }
     page.put_back(editor)
     let offset = page.pinned(at, editor)
-    let is_dragged = f.dragging && editor is .Some(e) && !e.is_single()
     page.choose(f.doc, Visible { offset, ..at }, editor, caret, held, if is_dragged { DRAG_BEYOND } else { 0.0 })
     f.page = move page
     offset
@@ -154,7 +154,7 @@ priv fn Page.with_whole(mut p: Page, doc: shrike.document.Document, editor: Opti
         p.whole = .None
         return .None
     }
-    if e.from == e.last {
+    if e.is_single() {
         p.whole = .None
         return editor
     }
@@ -237,7 +237,8 @@ priv fn Page.fit(mut p: Page, doc: shrike.document.Document, setting: Setting, k
     let measured: Vec<bool> = []
     let spaces: Vec<f32> = []
     for i in from..to {
-        let was: Option<u64> = if kept is .None || redefined && doc.text[doc.blocks[i].start..doc.blocks[i].end].contains("[") { .None } else if i < head { .Some(i) } else if i >= n - tail { .Some(i + old - n) } else { try { .Some(between.get(doc.text[doc.blocks[i].start..doc.blocks[i].end])?) } catch { std.NotFound { .. } => .None } }
+        let text = doc.text[doc.blocks[i].start..doc.blocks[i].end]
+        let was: Option<u64> = if kept is .None || redefined && text.contains("[") { .None } else if i < head { .Some(i) } else if i >= n - tail { .Some(i + old - n) } else { between.lookup(text) }
         let space = if i + 1 < n { shrike.layout.space_between(doc.blocks[i].kind, doc.blocks[i + 1].kind, setting.scale) } else { shrike.layout.SPACE * setting.scale }
         heights.push(if was is .Some(k) { p.heights[k] + (space - p.spaces[k]) } else { shrike.layout.estimate(doc.node(i), setting.width, setting.scale, setting.char_w, !setting.reading && doc.takes_language(i)) + space })
         measured.push(if was is .Some(k) { p.measured[k] } else { false })
