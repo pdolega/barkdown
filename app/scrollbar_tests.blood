@@ -823,6 +823,11 @@ test "in the window loop typing leaves the scrollbar hidden, another file shows 
         assert h.app.scrollbar.showing is .Shown && all_seen(mut h).1 == 1.0
     }
 }
+/// Only one turn: on a slow machine more of them take longer than the fading.
+fn start_fading(mut h: Held) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    pass(mut h.app)
+    turns(mut h, mut shrike.app.Turn {}, 1)
+}
 /// The scrollbar out of sight, with the pointer over the text.
 fn hide_bar(mut h: Held) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     h.app.scrollbar.wish = shrike.state.Wish { always: false }
@@ -838,7 +843,7 @@ test "in the window loop a scrollbar that was gone while it faded does not take 
             defer h.r.close()
             h.app.scrollbar.wish = shrike.state.Wish { always: false }
             batch(mut h, [(ui.engine.EV_MOVE, 0, 400 * 16, 200 * 16)])
-            pass_by(mut h, 1)
+            start_fading(mut h)
             assert h.app.scrollbar.showing is .Fading { .. }
             if hidden { hide_bar(mut h) }
             batch(mut h, [(ui.engine.EV_RESIZE, 0, 820 * 16, 1000 * 16)])
@@ -856,7 +861,7 @@ test "in the window loop a scrollbar that still fades can be pressed as usual" {
         defer h.r.close()
         h.app.scrollbar.wish = shrike.state.Wish { always: false }
         batch(mut h, [(ui.engine.EV_MOVE, 0, 400 * 16, 200 * 16)])
-        pass_by(mut h, 1)
+        start_fading(mut h)
         assert h.app.scrollbar.showing is .Fading { .. }
         batch(mut h, [(ui.engine.EV_MOVE, 0, AT_BAR.0, AT_BAR.1), (ui.engine.EV_DOWN, 0, AT_BAR.0, AT_BAR.1)])
         assert h.app.scrollbar.held is .Some(_) && seen_at(mut h, thumb_id()).1 > 1000.0 && all_seen(mut h).1 == 1.0
