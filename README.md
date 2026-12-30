@@ -148,12 +148,11 @@ Nothing in the file can keep Shrike from starting: a wrong line is named at the 
 
 ## Thanks
 
-Shrike stands on ideas from others:
+Shrike stands on ideas and implementation from others:
 
-- [Typora](https://typora.io), for editing in the finished page, and for what Enter and three backticks do.
-- [Omawrite](https://github.com/omacom/omawrite), for the calm look: one typeface, little colour, nothing around the text.
+- [Barkdown](https://github.com/mostr/barkdown), for the entire idea and most of the work, I've just added minor changes.
 
-It is written in [Blood](https://blood-lang.org), whose packages draw the window and read the Markdown, and was created in [T3 Code](https://t3.codes).
+It is written in [Blood](https://blood-lang.org), whose packages draw the window and read the Markdown.
 
 ## Licence
 
