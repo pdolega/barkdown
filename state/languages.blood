@@ -21,10 +21,10 @@ pub struct LanguageField {
 pub const PLAIN: str = "plain"
 
 /// What the list offers, and other names where `syntax` cannot tell: it reads
-/// JavaScript and TypeScript as one.
-priv const LANGUAGES: [(str, str); 12] = [
-    (PLAIN, ""), ("blood", ""), ("c", ""), ("diff", ""), ("javascript", "js jsx mjs cjs"), ("json", ""), ("mermaid", ""),
-    ("python", ""), ("rust", ""), ("shell", ""), ("sql", ""), ("typescript", "ts tsx mts cts"),
+/// JavaScript and TypeScript as one, and TOML and YAML.
+priv const LANGUAGES: [(str, str); 16] = [
+    (PLAIN, ""), ("blood", ""), ("c", ""), ("diff", ""), ("javascript", "js jsx mjs cjs"), ("json", ""), ("kotlin", ""), ("mermaid", ""),
+    ("python", ""), ("rust", ""), ("shell", ""), ("sql", ""), ("swift", ""), ("toml", "toml"), ("typescript", "ts tsx mts cts"), ("yaml", "yml"),
 ]
 
 /// Whether a block in `language` looks any different from a plain one.

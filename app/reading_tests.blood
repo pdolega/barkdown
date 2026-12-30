@@ -318,3 +318,33 @@ test "a replacement cannot be undone while reading" {
     hit(mut d, .Char { ch: 'z' }, CMD)
     assert d.app.file().doc.text == "dog cat" && mode(d) == "read"
 }
+test "an address with entities in it ends where it is written" {
+    // Only in `<...>` entities are replaced.
+    for address in ["<https://e.com/a?x=1&amp;y=2>", "<https://e.com/a?x=1&#38;z=3&amp;y=2>", "<https://e.com/a?x=1&amp;amp;y=2>", "https://e.com/a?x=1&amp;y=2", "https://e.com/a?x=1&#38;y=2"] {
+        for (before, behind) in [("", " tail"), ("see **it** ", " tail"), ("| a |\n|---|\n| ", " tail |")] {
+            let text = "${before}${address}${behind}"
+            let d = reading(text)
+            drag(mut d, "tail", "tail")
+            assert copied(mut d) == "tail"
+            d = open(text)
+            // The end of the address, one space before the next word.
+            let r = word_rect(d, "tail")
+            click_xy(mut d, r.x - 11.0, r.y + r.h / 2.0)
+            assert drawn(d.app.file().doc) == "${before}${address.replace("y=2", "y=2‸")}${behind}"
+        }
+    }
+}
+test "an address with thousands of entities does not repeat its target for each" {
+    for n in [40u64, 2000] {
+        let address = "https://e.com/?x=0${"&amp;k=1".repeat(n)}"
+        let text = "<${address}> tail"
+        let .Para { runs, .. } = shrike.blocks.parse_blocks(text)[0].node(text) else { assert false; return }
+        let whole = std.text.join([r.text.clone() for r in runs], "")
+        assert runs.len() < 100 && whole == "${address.replace("&amp;", "&")} tail" && runs[runs.len() - 2].src.end == 1 + address.len()
+    }
+    let d = reading("<https://e.com/?x=0${"&amp;k=1".repeat(40)}> tail")
+    drag(mut d, "tail", "tail")
+    assert copied(mut d) == "tail"
+    drag(mut d, "https://e.com/?x=0", "https://e.com/?x=0")
+    assert copied(mut d).starts_with("https://e.com")
+}

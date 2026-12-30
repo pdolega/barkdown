@@ -39,7 +39,7 @@ priv fn editor_reply(app: shrike.state.App, e: shrike.document.Editor, layout: E
     let rows = layout.rows
     let at = shrike.layout.offset_at(rows, ev.x, ev.y, layout.serif)
     match ev.kind {
-        .Down { clicks, .. } => {
+        .Down { button: .Left, clicks } => {
             if ev.mods.cmd && link_in(e, at) is .Some(target) { return .Send(Msg.Queue(.FollowLink(target.clone()))) }
             // Before the double-click: quick ones on one place are still single ones.
             if ev.mods.shift && !e.is_gap() { return .Send(extend_to(e.block, e.start + at, ev)) }
@@ -94,6 +94,12 @@ priv fn row_target(doc: shrike.document.Document, e: shrike.document.Editor, lay
     if down { layout.below } else { layout.above }
 }
 
+/// Shortcuts that a text field with the keyboard would take to move its caret. Comes
+/// right after the field.
+priv fn keep_shortcuts(app: shrike.state.App, mut v: ui.View<Msg>) {
+    for s in app.config.shortcuts { if s.keys is .Some(keys) && !(ui.edit_key(keys.key, keys.mods) is .Pass) { v.on_key(keys.key, keys.mods, Msg.Do(s.command)) } }
+}
+
 /// Keys that move by what is on screen.
 priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Msg> {
     let rows = layout.rows
@@ -120,7 +126,7 @@ priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.
 /// and a caret to select from, a click selects up to there, diagram or not.
 pub fn rendered_reply(block: u64, rows: Vec<shrike.layout.RenderedRow>, hover: str, has_caret: bool, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     match ev.kind {
-        .Down { clicks, .. } => {
+        .Down { button: .Left, clicks } => {
             if ev.mods.cmd && shrike.layout.link_at_point(rows, ev.x, ev.y) is .Some(target) { return .Send(Msg.Queue(.FollowLink(target))) }
             let at = shrike.layout.source_at_point(rows, ev.x, ev.y) ?? 0
             if ev.mods.shift && has_caret { return .Send(extend_to(block, at, ev)) }

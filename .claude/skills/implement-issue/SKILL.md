@@ -13,7 +13,7 @@ description: Implement a named Shrike Linear issue in an isolated worktree, veri
 
 ## 2. Establish the baseline and implement
 
-Read the repository's `AGENTS.md` and the build and test section of `CONTRIBUTING.md`. Check the compiler and committed `package.lock` on the issue branch. Use Blood 0.0.20 for the current lockfile. Change the toolchain or regenerate dependencies only when the issue calls for it. In a fresh worktree, `blood pkg fetch` fetches the locked dependencies. Run relevant tests before editing when they can establish a baseline.
+Read the repository's `AGENTS.md` and the build and test section of `CONTRIBUTING.md`. Check the compiler and committed `package.lock` on the issue branch. Use the Blood version that `toolchain` in `package.blood` names; `blood` switches to it by itself. Change the toolchain or regenerate dependencies only when the issue calls for it. In a fresh worktree, `blood pkg fetch` fetches the locked dependencies. Run relevant tests before editing when they can establish a baseline.
 
 Keep the diff tied to the issue. Add tests that demonstrate the regression or protect changed behavior. For performance issues, measure the same workloads on the base and candidate with the same compiler, build mode, and machine. Save raw measurements and review findings outside the checkout. Compare correctness as well as timings.
 

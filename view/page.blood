@@ -95,12 +95,12 @@ pub fn draw_noting(app: shrike.state.App, mut v: ui.View<Msg>) -> Vec<shrike.sta
                 // starts a little beside the text.
                 let (outside, inside) = if reading { (0.0f32, margin) } else { (margin, 0.0f32) }
                 v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(outside, 0.0) }) { mut v =>
-                    v.col("blocks", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug, pad: ui.Insets { left: inside, top, right: inside, bottom: if reading { TOP_PAD } else { 0.0 }, specified: true } }) { mut v =>
+                    noting(v.open_col("blocks", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug, pad: ui.Insets { left: inside, top, right: inside, bottom: if reading { TOP_PAD } else { 0.0 }, specified: true } }), mut v) { mut v =>
                         page = draw_blocks(app, width, top, mut drawn, mut v)
                         // While writing it is a node of its own, for Shift+click.
                         if !reading {
                             v.spacer("under", .Fill, .Fixed(TOP_PAD))
-                            v.on_input(|move ev| if ev.kind is .Down { .. } && ev.mods.shift && has_caret { .Send(Msg.Edit(.ExtendEnd)) } else { .Pass })
+                            v.on_input(|move ev| if ev.kind is .Down { button: .Left, .. } && ev.mods.shift && has_caret { .Send(Msg.Edit(.ExtendEnd)) } else { .Pass })
                         }
                     }
                     // A drag may go on into any block.
@@ -112,7 +112,7 @@ pub fn draw_noting(app: shrike.state.App, mut v: ui.View<Msg>) -> Vec<shrike.sta
                     }
                     let below = if reading { Msg.Read(.Nothing) } else { Msg.Edit(.FocusEnd) }
                     let to_end = if reading { Msg.Read(.ToEnd) } else { Msg.Edit(.ExtendEnd) }
-                    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(if ev.mods.shift && has_caret { to_end } else { below }) } else { .Pass })
+                    v.on_input(|move ev| if ev.kind is .Down { button: .Left, .. } { .Send(if ev.mods.shift && has_caret { to_end } else { below }) } else { .Pass })
                 }
                 draw_scrollbar(app, mut v)
                 if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.headings is .Some(h) { draw_headings(app, h, page_w, mut v) } else if app.about { draw_about(app, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
@@ -213,8 +213,8 @@ priv fn draw_blocks(app: shrike.state.App, width: f32, top: f32, mut drawn: Vec<
     }
     let reading = app.is_reading()
     v.on_input(|move ev| match ev.kind {
-        .Down { clicks, .. } if reading => if clicks == 2 { .Send(Msg.Write { block: 0, at: 0 }) } else { .Pass }
-        .Down { .. } => .Send(Msg.Edit(.Focus { block: 0, at: 0 }))
+        .Down { button: .Left, clicks } if reading => if clicks == 2 { .Send(Msg.Write { block: 0, at: 0 }) } else { .Pass }
+        .Down { button: .Left, .. } => .Send(Msg.Edit(.Focus { block: 0, at: 0 }))
         _ => .Pass
     })
     out
@@ -245,12 +245,12 @@ priv fn draw_rendered(app: shrike.state.App, ix: u64, width: f32, mut v: ui.View
     let h: f32 = 0.0
     // The space between blocks is the block's own bottom padding, so a click
     // there lands in the block above instead of in a dead strip.
-    v.col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(space) }) { mut v =>
+    noting(v.open_col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(space) }), mut v) { mut v =>
         if !is_marked(app, ix) {
             h = ink.render(node, Spot { width }, mut v)
         } else {
-            v.stack("marked", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                v.col("body", ui.Box { w: .Fill }) { mut v => h = ink.render(node, Spot { width }, mut v) }
+            noting(v.open_stack("marked", ui.Box { w: .Fill, h: .Hug }), mut v) { mut v =>
+                noting(v.open_col("body", ui.Box { w: .Fill }), mut v) { mut v => h = ink.render(node, Spot { width }, mut v) }
                 draw_marks(app, ix, ink.rows, mut v)
             }
         }

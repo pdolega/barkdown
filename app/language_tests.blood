@@ -189,10 +189,11 @@ test "the list goes when another box takes the keyboard" {
 }
 test "a click on the strip opens the list, typing filters it, Enter picks" {
     let d = open("one\n\n```js title=\"a b\"\nlet x = 1\n```\n\nlast")
-    let below = rect(d, shrike.view.block_id(2)).y
+    let below = rect(d, shrike.view.block_id(2)).y - rect(d, strip_id(d, 1)).y
     click_strip(mut d, 1)
     assert list(d).contains("[javascript]") && list(d).contains("rust") && list(d).contains("plain")
-    assert (rect(d, shrike.view.block_id(2)).y - below).abs() < 0.6
+    // Over what follows; the page may scroll to show all of it.
+    assert (rect(d, shrike.view.block_id(2)).y - rect(d, strip_id(d, 1)).y - below).abs() < 0.6
     say(mut d, "py")
     assert list(d).starts_with("[python]") && text_now(d).contains("```js ")
     hit(mut d, .Enter, PLAIN)
@@ -248,7 +249,7 @@ test "a click into a block that nothing closes leaves its text alone" {
     }
 }
 test "the list knows a language by its other names too" {
-    for (name, language) in [("ts", "typescript"), ("ksh", "shell"), ("C++", "c"), ("rust,ignore", "rust"), ("Mermaid", "mermaid")] {
+    for (name, language) in [("ts", "typescript"), ("ksh", "shell"), ("C++", "c"), ("rust,ignore", "rust"), ("Mermaid", "mermaid"), ("kts", "kotlin"), ("YAML", "yaml"), ("yml", "yaml"), ("TOML", "toml")] {
         let d = open("```${name}\nx\n```")
         click_strip(mut d, 0)
         assert list(d).contains("[${language}]") && !list(d).contains(name)
@@ -269,6 +270,19 @@ test "a name that means a language of its own is kept as it is typed" {
         say(mut d, name)
         hit(mut d, .Enter, PLAIN)
         assert text_now(d) == "```${name}\nx\n```"
+    }
+}
+test "Swift, Kotlin, YAML and TOML are offered, suggested and coloured" {
+    let d = open("```\nx\n```")
+    click_strip(mut d, 0)
+    assert list(d) == "[plain] blood c diff javascript json kotlin mermaid python rust shell sql swift toml typescript yaml"
+    for (typed, language) in [("sw", "swift"), ("k", "kotlin"), ("y", "yaml"), ("to", "toml")] {
+        let e = new_block()
+        say(mut e, typed)
+        assert strip(e, 1) == "${typed}|${language[typed.len()..]}"
+        hit(mut e, .Tab, PLAIN)
+        hit(mut e, .Enter, PLAIN)
+        assert text_now(e) == "one\n\n```${language}\n\n```" && shrike.state.is_known_language(language)
     }
 }
 test "a mark of the fence cannot get into the language" {
@@ -305,8 +319,21 @@ test "the list is in sight for a block at the lower edge" {
     let at = rect(d, strip_id(d, 8))
     assert at.y < page.y + page.h
     click_strip(mut d, 8)
-    let last = row_of_language(d, "typescript")
+    let last = row_of_language(d, "yaml")
     assert last.h > 0.0 && last.y + last.h <= page.y + page.h
+}
+test "in a window too low for the list the choice is in sight" {
+    let d = open_in(showing("```js\nx\n```"), 800.0, 480.0)
+    let page = rect(d, shrike.view.scroll_id())
+    click_strip(mut d, 0)
+    for down in [ui.KeyIn.Down, .Up] {
+        for _ in 0..16 {
+            hit(mut d, down, PLAIN)
+            let .Some(l) = d.app.file().language_field() else { assert false; return }
+            let row = rect(d, language_row(d, l.at))
+            assert row.h > 0.0 && row.y >= page.y && row.y + row.h <= page.y + page.h
+        }
+    }
 }
 test "while reading, the strip only names a language there is" {
     let d = reading("```js\nx\n```\n\n```\nplain\n```")

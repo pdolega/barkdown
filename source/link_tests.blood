@@ -20,6 +20,11 @@ test "the link around a position is found, its title and brackets understood" {
     assert shrike.source.link_at("[a](<missing) [b](<right.md>)", 15) == .Some("right.md")
     assert shrike.source.link_at("[![p](a.png)](http://e.com)", 9) == .Some("http://e.com")
     assert shrike.source.link_at("x\n![pic](img/a.png)", 6) == .Some("img/a.png")
+    // Entities are replaced in `<...>` only, as in what is drawn.
+    assert shrike.source.link_at("<https://e.com/?x=1&amp;y=2&#38;z&amp;>", 9) == .Some("https://e.com/?x=1&y=2&z&")
+    assert shrike.source.link_at("https://e.com/?x=1&amp;y=2 b", 9) == .Some("https://e.com/?x=1&amp;y=2")
+    for at in [1u64, 9, 18, 30] { assert shrike.source.link_at("<https://e.com/a_(b)?x=1&amp;y=2>", at) == .Some("https://e.com/a_(b)?x=1&y=2") }
+    assert shrike.source.link_at("<www.e.com>", 3) == .Some("http://www.e.com")
 }
 test "looking for links is safe in any script" {
     for t in ["to są łódki, już", "café ok", "a 👍 b", "日本", "see http://x.com/ż ok", "(ż)", ""] {

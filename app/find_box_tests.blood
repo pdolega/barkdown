@@ -134,3 +134,20 @@ test "the box fits a narrow page" {
         if r.w > 0.0 && r.x >= box.x && r.y >= box.y && r.y + r.h <= box.y + box.h { assert r.x + r.w <= box.x + box.w + 0.5 }
     }
 }
+test "a shortcut with an arrow works from every search field" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (arrow, other) in [(ui.KeyIn.Right, "b"), (.Left, "c")] { for (key, shift) in [(ui.KeyIn.Char { ch: 'f' }, false), (.Char { ch: 'r' }, false), (.Char { ch: 'p' }, false), (.Char { ch: 'o' }, true)] {
+            let d = with_files(["a.md", "b.md", "c.md"])?
+            d.app.configure(shrike.config.parse("next_file = cmd+opt+right\nprevious_file = cmd+opt+left\nautosave = off"))
+            settle(mut d)
+            hit(mut d, key, ui.Mods { cmd: true, shift })
+            say(mut d, "li")
+            // On to the second field.
+            if key == (ui.KeyIn.Char { ch: 'r' }) { hit(mut d, .Tab, PLAIN) }
+            assert title(d) == "a.md" && shown_text(d).starts_with("/d/a.md")
+            // Each on its own: showing another file closes some of the fields.
+            hit(mut d, arrow, ui.Mods { cmd: true, opt: true })
+            assert title(d) == "${other}.md"
+        } }
+    }
+}

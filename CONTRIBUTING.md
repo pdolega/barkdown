@@ -6,9 +6,11 @@ For a bug, the text you had, what you pressed and what happened instead are the 
 
 ## Build and test
 
-You need macOS 15 or newer on Apple Silicon, the Xcode Command Line Tools and [Blood](https://github.com/anomalyco/blood#get-started) 0.0.20. Blood changes a lot between versions.
+You need macOS 15 or newer on Apple Silicon, the Xcode Command Line Tools 16.3 or newer and [Blood](https://github.com/anomalyco/blood#get-started) 0.0.25. Blood changes a lot between versions, so `toolchain` in `package.blood` names the one to use: whichever `blood` you have switches to it by itself in this folder, once it is installed.
 
 ```sh
+blood toolchain install 0.0.25  # once
+blood pkg fetch                 # the packages in package.lock
 blood check                     # types and ownership
 blood lint                      # should report nothing about Shrike's own files
 blood test                      # everything, or one folder: blood test document
@@ -63,8 +65,9 @@ What Blood's `ui` package does not offer on macOS is in `app/mac.m`: the added m
   The list to pick from, with other names for each language, is in `state/languages.blood`; the strip over the code is drawn in `view/strip.blood`.
 - **A new kind of block**, as diagrams are: a case of `Node` and of `Kind` (`blocks/tree.blood`), made in `blocks/parse.blood`, put away and taken out again in `blocks/pack.blood`, and drawn by `Pen.render` (`view/rendered.blood`).
 
+- **Anything drawn that a click has to find again**: note it inside `noting` (`view/rendered.blood`), not in a plain `v.col` or `v.row`. `ui` draws the page once more to answer a click, and leaves out what those hold.
 - **Diagrams**: Blood's `mermaid` package reads them and places everything; `view/diagram.blood` gives it the page's inks and paints the result.
-  It is pinned to a newer version than Blood 0.0.20, whose own knows only flowcharts. More kinds come with a newer pin.
+  More kinds come with a newer Blood.
 - **The icon**: `assets/icon.svg`, and `assets/icon-small.svg` for the 64 px picture in `assets/Shrike.icns`. That file has no 16 and 32 px pictures on purpose: macOS 27 puts those on a grey plate. Without them it scales a larger one down.
 
 ## The website
@@ -81,7 +84,7 @@ What Blood's `ui` package does not offer on macOS is in `app/mac.m`: the added m
 
 ## Checks on GitHub
 
-Every push to any branch runs `blood check`, `blood lint`, `blood test` and `./bundle.sh` on GitHub's `macos-15` runner (`.github/workflows/ci.yml`). A pull request shows the run of its last push; one from a fork or from release-please gets its own (`ci-no-push.yml`). The title is checked too. There is no runner to set up: the job installs the Blood that `.github/actions/verify/action.yml` names. With another Blood version, change it there and under [Build and test](#build-and-test).
+Every push to any branch runs `blood check`, `blood lint`, `blood test` and `./bundle.sh` on GitHub's `macos-15` runner (`.github/workflows/ci.yml`). A pull request shows the run of its last push; one from a fork or from release-please gets its own (`ci-no-push.yml`). The title is checked too. There is no runner to set up: the job installs the Blood that `.github/actions/verify/action.yml` names. For another Blood version, change it there, in `package.blood` (`blood toolchain use`) and under [Build and test](#build-and-test), and run `blood pkg update`.
 
 In a private repository these runs use up the macOS minutes of the plan. A new push to a branch stops its older run, but on `main` each push gets a full one.
 

@@ -18,8 +18,14 @@ pub fn draw_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     if w.draft.is_probe { return shrike.view.draw(app, mut w.draft) }
     turn_page(mut w, mut app)
     let drawn = shrike.view.draw_noting(app, mut w.draft)
-    learn_page(mut w, mut app, drawn, !w.draft.measure_miss)
+    // `ui` may ask for the same page again, once it has measured words that are new
+    // to it, and does not say so. So no draw is the last one before `settle_page`.
+    learn_page(mut w, mut app, drawn, false)
 }
+
+/// No other widths will come for the text of the page that was drawn last. Whatever
+/// changes the app calls it before that, as the next draw is of something else.
+pub fn settle_page(mut app: shrike.state.App) { app.files[app.active].page.unsettled = .None }
 
 /// How tall the bars around the page are on screen. The window may have another size
 /// by now, so both heights are from what was laid out.
@@ -39,7 +45,7 @@ priv fn view_height(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, window_
 /// be drawn again for keys to go where they should, or because it came out taller
 /// or lower than it was scrolled for.
 pub fn note_shown(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
-    app.files[app.active].page.unsettled = .None
+    settle_page(mut app)
     if bars_shown(w) is .Some(bars) { app.bars = bars }
     let is_off = false
     if w.rect_of(shrike.view.scroll_id()) is .Some(area) {
@@ -324,10 +330,13 @@ priv fn is_caret_in(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, view: u
 priv fn show_caret(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, view: ui.Rect) -> bool {
     let id = caret_block(app)
     let .Some(target) = w.rect_of(id) else { return id.is_none() }
-    if app.file().language_field() is .Some(_) && app.file().doc.focus() is .Some(block) && w.rect_of(shrike.view.strip_id(block)) is .Some(strip) {
+    if app.file().language_field() is .Some(field) && app.file().doc.focus() is .Some(block) && w.rect_of(shrike.view.strip_id(block)) is .Some(strip) {
         // The list hangs below the strip, over what follows.
         target = strip
-        if w.rect_of(shrike.view.languages_id(block)) is .Some(list) { target.h = std.num.max(list.y + list.h - strip.y, strip.h) }
+        let list = shrike.view.languages_id(block)
+        if w.rect_of(list) is .Some(r) { target.h = std.num.max(r.y + r.h - strip.y, strip.h) }
+        // In a low window, the choice at least.
+        if target.h + 2.0 * MARGIN > view.h && w.rect_of(list.index(field.at)) is .Some(row) { target = row }
     }
     // While reading, what was found is marked instead.
     if w.rect_of(shrike.view.mark_id(app.file().doc.focus() ?? 0, 0)) is .Some(mark) { target = mark }

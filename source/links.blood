@@ -14,6 +14,7 @@ pub fn link_at(text: str, at: u64) -> Option<str> {
             i += 1
         }
     }
+    if angled_at(text, start, at, end) is .Some(target) { return .Some(target) }
     // A bare address: the word around `at` without its punctuation.
     let a = std.num.min(at, end)
     let b = a
@@ -23,6 +24,20 @@ pub fn link_at(text: str, at: u64) -> Option<str> {
     if at >= b || !is_bare_address(text[a..b]) { return .None }
     .Some(if text[a..b].starts_with("www.") { "http://${text[a..b]}" } else { text[a..b].clone() })
 }
+
+/// The address in `<...>` around `at`: all that is in there, and only there the
+/// parser replaces entities. One without a scheme is as good as bare.
+priv fn angled_at(text: str, from: u64, at: u64, to: u64) -> Option<str> {
+    let a = std.num.min(at, to)
+    let b = a
+    while a > from && !is_outside(text.byte(a - 1)) { a -= 1 }
+    while b < to && !is_outside(text.byte(b)) { b += 1 }
+    if at >= b || a == from || text.byte(a - 1) != '<' || b >= to || text.byte(b) != '>' { return .None }
+    if text[a..b].starts_with("www.") || !is_bare_address(text[a..b]) { return .None }
+    .Some(without_entities(text[a..b].clone()))
+}
+
+priv fn is_outside(b: u8) -> bool { is_blank(b) || b == '<' || b == '>' }
 
 /// Where in the `(target "title")` at `at` the target is, without its `<...>`, and
 /// where all of that ends, by the rules of Markdown. `.None` when it is none, or goes

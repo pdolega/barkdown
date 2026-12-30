@@ -31,6 +31,15 @@ struct Spot {
     align: md.Align = .None
 }
 
+/// Draws into `group` what notes rows, heights or tasks on the way. To answer a
+/// click `ui` draws the page once more, and then leaves out what is in a `v.col` and
+/// the like beside the way to what was clicked. The rows would be missing.
+@inline
+fn noting(move group: ui.Group, mut v: ui.View<Msg>, draw: |mut ui.View<Msg>| -> ()) {
+    draw(mut v)
+    v.end(move group)
+}
+
 /// Draws `node` and returns its height.
 fn Pen.render(mut p: Pen, node: shrike.blocks.Node, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
@@ -52,8 +61,8 @@ fn Pen.render(mut p: Pen, node: shrike.blocks.Node, at: Spot, mut v: ui.View<Msg
         .Quote { children } => {
             let inner = Spot { x: at.x + shrike.layout.QUOTE_INDENT, width: at.width - shrike.layout.QUOTE_INDENT, quiet: true, ..at }
             let h: f32 = 0.0
-            v.stack("q", ui.Box { w: .Fixed(at.width), h: .Hug }) { mut v =>
-                v.col("in", ui.Box { w: .Fill, pad: top_left(shrike.layout.QUOTE_INDENT, 0.0) }) { mut v => h = p.render_all(children, .None, inner, mut v) }
+            noting(v.open_stack("q", ui.Box { w: .Fixed(at.width), h: .Hug }), mut v) { mut v =>
+                noting(v.open_col("in", ui.Box { w: .Fill, pad: top_left(shrike.layout.QUOTE_INDENT, 0.0) }), mut v) { mut v => h = p.render_all(children, .None, inner, mut v) }
                 // One with nothing in it is a line tall.
                 h = std.num.max(h, shrike.layout.LINE_H * scale)
                 draw_bar(h, look.light, mut v)
@@ -75,7 +84,7 @@ priv fn Pen.render_all(mut p: Pen, nodes: Vec<shrike.blocks.Node>, gap: Option<f
     let y = at.y
     for i in 0..nodes.len() {
         // Its own group: two paragraphs side by side must not share ids.
-        v.col_ix(i, ui.Box { w: .Fill }) { mut v =>
+        noting(v.open_col_ix(i, ui.Box { w: .Fill }), mut v) { mut v =>
             y += p.render(nodes[i], Spot { y, ..at }, mut v)
             if i + 1 < nodes.len() {
                 let space = gap ?? shrike.layout.space_between(nodes[i].kind(), nodes[i + 1].kind(), p.app.look().scale)
@@ -115,8 +124,8 @@ priv fn Pen.render_list(mut p: Pen, items: Vec<shrike.blocks.Item>, marks: Vec<s
     for i in 0..items.len() {
         let h = line_h
         let after = if i + 1 < items.len() { gap } else { 0.0 }
-        v.row_ix(i, ui.Box { w: .Fixed(at.width), align: .Start, pad: bottom_pad(after) }) { mut v =>
-            v.row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: .Center, pad: sunk }) { mut v =>
+        noting(v.open_row_ix(i, ui.Box { w: .Fixed(at.width), align: .Start, pad: bottom_pad(after) }), mut v) { mut v =>
+            noting(v.open_row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: .Center, pad: sunk }), mut v) { mut v =>
                 if !(items[i].task is .None) {
                     p.render_task_box(items[i].task is .Checked, mut v)
                 } else if marks[i] == BULLET {
@@ -125,7 +134,7 @@ priv fn Pen.render_list(mut p: Pen, items: Vec<shrike.blocks.Item>, marks: Vec<s
                     v.text("m", marks[i], v.style(ui.Style { color: .Some(muted(look.light)), font }))
                 }
             }
-            v.col("c", ui.Box { w: .Fixed(at.width - indent), min_h: line_h }) { mut v =>
+            noting(v.open_col("c", ui.Box { w: .Fixed(at.width - indent), min_h: line_h }), mut v) { mut v =>
                 h = std.num.max(h, p.render_all(items[i].children, .Some(gap), Spot { x: at.x + indent, y, width: at.width - indent, ..at }, mut v))
             }
         }
@@ -239,9 +248,9 @@ fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, language: str, note: 
     let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: CODE_CORNER, clip_children: true })
     let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + top + shrike.layout.CODE_PAD_Y, width, ..at }
     let h: f32 = 0.0
-    v.col("code", ui.Box { w: .Fixed(at.width), style: shell }) { mut v =>
+    noting(v.open_col("code", ui.Box { w: .Fixed(at.width), style: shell }), mut v) { mut v =>
         if top > 0.0 { draw_strip(language, if picks { .Some(p.block) } else { .None }, .None, look, mut v) }
-        v.col("body", ui.Box { w: .Fill, pad: ui.Insets.xy(CODE_PAD_X, shrike.layout.CODE_PAD_Y) }) { mut v =>
+        noting(v.open_col("body", ui.Box { w: .Fill, pad: ui.Insets.xy(CODE_PAD_X, shrike.layout.CODE_PAD_Y) }), mut v) { mut v =>
             h = p.render_rows(rows, lines, paper(look.light), inner, mut v)
             if !note.is_empty() {
                 let note_h = shrike.layout.CODE_LINE_H * look.scale
@@ -259,7 +268,7 @@ priv fn Pen.render_raw(mut p: Pen, text: str, lines: Vec<u64>, at: Spot, mut v: 
     let look = p.app.look()
     let rows = text_rows(text.trim_end(), at.width, shrike.layout.TIGHT, true, look, mut v)
     let h: f32 = 0.0
-    v.col("raw", ui.Box { w: .Fixed(at.width) }) { mut v => h = p.render_rows(rows, lines, muted(look.light), at, mut v) }
+    noting(v.open_col("raw", ui.Box { w: .Fixed(at.width) }), mut v) { mut v => h = p.render_rows(rows, lines, muted(look.light), at, mut v) }
     h
 }
 
