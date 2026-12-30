@@ -20,6 +20,8 @@ struct Turn {
     locale: str = ""
     /// What had the keyboard before the input that is being handled.
     typing: Option<Typing> = .None
+    /// The shortcut that the menu bar shows for the headings.
+    menu_keys: Option<str> = .None
     /// What the pictures were last gathered for: a file, its text and its place.
     pictured: (u64, u64, str) = NOTHING
     /// Those still to load, the next one last.
@@ -35,6 +37,7 @@ priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.Window
     while !r.should_exit() && !app.quit {
         whole = false
         take_about(mut r, mut app)
+        take_headings(mut r, mut app)
         let wish = shrike.state.Wish.of_bits(Mac.scrollbar_wish())
         if wish != app.scrollbar.wish {
             app.scrollbar.wish = wish
@@ -52,8 +55,10 @@ priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.Window
                 Mac.accept_drops()
                 Mac.show_icon()
                 Mac.add_settings_menu()
+                Mac.add_headings()
             }
         }
+        if t.has_window { show_keys(app, mut t) }
         let is_gone = pump(mut r, mut app, mut t)
         if !is_gone {
             // First of all: the next key should find the settings reloaded.
@@ -264,6 +269,22 @@ fn open_about(mut app: shrike.state.App) -> bool {
     // What it wants to have the keyboard gets it by `wait_for_focus`.
     on(mut app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>())
     app.about
+}
+
+/// Jump to Heading… in the menu bar, which also takes its shortcut before the
+/// window sees that: opens the box or closes it.
+fn take_headings(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) needs { Mac } {
+    if !Mac.headings_chosen() { return }
+    on(mut app, .Do(.JumpToHeading), mut ui.Cmds.new<shrike.view.Msg>())
+    redraw(mut r)
+}
+
+/// Has the menu bar show the shortcut as it is now: the config may change it.
+priv fn show_keys(app: shrike.state.App, mut t: Turn) needs { Mac } {
+    let keys = app.config.keys_text(.JumpToHeading)
+    if t.menu_keys is .Some(shown) && shown == keys { return }
+    Mac.set_headings_keys(std.bytes.of_str(keys))
+    t.menu_keys = .Some(move keys)
 }
 
 /// The picture for the About panel, once that is open. True when it is new.

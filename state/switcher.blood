@@ -37,6 +37,7 @@ priv const TAIL: u64 = 160
 pub fn App.open_switcher(mut app: App) {
     app.files[app.active].close_language()
     app.about = false
+    app.headings = .None
     app.search_files("")
     if app.switcher is .Some(s) { app.switcher = .Some(Switcher { at: app.active, ..s.clone() }) }
 }

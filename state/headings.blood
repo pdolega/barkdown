@@ -1,0 +1,207 @@
+/// The box that goes to a heading of the file being shown: a table of contents,
+/// or what is left of it once something is typed.
+namespace shrike.state
+
+pub struct Headings {
+    pub query: str = ""
+    /// Every heading of the file, and which of them have the query in them.
+    pub all: Vec<shrike.blocks.Heading> = []
+    pub hits: Vec<u64> = []
+    /// The chosen one of `hits`.
+    pub at: u64 = 0
+    /// The one of `all` that the user is at; none above the first.
+    pub current: Option<u64> = .None
+    /// The text they are from, and how many blocks that had.
+    version: u64
+    blocks: u64
+}
+
+/// Where in the file the user is: at the caret, or after scrolling away from that
+/// at the upper edge of the page.
+@derive(Copy)
+pub struct Whereabouts {
+    at_caret: bool = false
+    caret: Option<u64> = .None
+    view: Visible = Visible { top: 0.0, offset: 0.0, height: 0.0 }
+    /// How much of the visible part a box covers, from its upper edge.
+    covered: f32 = 0.0
+}
+
+/// How far below the upper edge of the page a heading is put.
+pub const HEADING_TOP: f32 = 24.0
+/// A heading this far down still counts as the one being read.
+priv const READING_LINE: f32 = 36.0
+
+// --- Where the user is --------------------------------------------------------
+
+/// Takes note of the visible part. When only that is another one, the user has
+/// scrolled, unless the app did it for the caret (`by_app`).
+pub fn OpenFile.note_whereabouts(mut f: OpenFile, view: Visible, covered: f32, by_app: bool = false) {
+    let caret = f.caret()
+    let w = f.whereabouts
+    let at_caret = if caret != w.caret { !f.reading } else { w.at_caret && (by_app || view.offset == w.view.offset) }
+    f.whereabouts = Whereabouts { at_caret, caret, view, covered }
+}
+
+/// The page went from offset `from` to `to` without anything on screen moving.
+pub fn OpenFile.shift_whereabouts(mut f: OpenFile, from: f32, to: f32) { if f.whereabouts.view.offset == from { f.whereabouts.view.offset = to } }
+
+/// The caret is elsewhere, but the user did not move it.
+pub fn OpenFile.keep_whereabouts(mut f: OpenFile) { f.whereabouts.caret = f.caret() }
+
+priv fn OpenFile.caret(f: OpenFile) -> Option<u64> { if f.doc.selection() is .Some((_, caret)) { .Some(caret) } else { .None } }
+
+/// The block that the user is in; none on an empty page.
+priv fn OpenFile.block_here(f: OpenFile) -> Option<u64> {
+    let w = f.whereabouts
+    // The caret may have moved since.
+    let at_caret = if f.caret() != w.caret { !f.reading } else { w.at_caret }
+    if at_caret && f.caret_block() is .Some(block) { return .Some(block) }
+    if f.page.heights.is_empty() { return .None }
+    let line = (w.view.offset + w.covered + READING_LINE).to_f64()
+    .Some(f.page.find(w.view.top, f.page.drawn_editor(), { _, end => end > line }).0)
+}
+
+/// Which of `all` the user is at: the last that starts there or above.
+priv fn OpenFile.heading_here(f: OpenFile, all: Vec<shrike.blocks.Heading>) -> Option<u64> {
+    let here = f.block_here()?
+    let below = all.find_index({ h => h.block > here }) ?? all.len()
+    if below == 0 { .None } else { .Some(below - 1) }
+}
+
+// --- The box ------------------------------------------------------------------
+
+/// Opens the box with every heading in it, the one that the user is at chosen.
+pub fn App.open_headings(mut app: App) {
+    app.switcher = .None
+    app.about = false
+    let ix = app.active
+    app.files[ix].close_language()
+    app.files[ix].dragging = false
+    app.files[ix].pressed = .None
+    app.files[ix].doc.compose("", 0)
+    let all = shrike.blocks.headings(app.files[ix].doc.blocks, app.files[ix].doc.text)
+    let current = app.files[ix].heading_here(all)
+    app.headings = .Some(Headings { hits: [i for i in 0..all.len()], at: current ?? 0, current, version: app.files[ix].doc.version, blocks: app.files[ix].doc.blocks.len(), all })
+}
+
+/// Closes it and changes nothing; the keyboard goes back to where it was.
+pub fn App.close_headings(mut app: App) {
+    app.headings = .None
+    app.files[app.active].scroll.wait_for_focus()
+}
+
+/// Leaves the headings with `query` in them.
+pub fn App.search_headings(mut app: App, query: str) {
+    app.refresh_headings()
+    let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
+    h.query = query.clone()
+    h.filter()
+    h.at = if query.is_empty() { h.current ?? 0 } else { 0 }
+    app.headings = .Some(move h)
+}
+
+priv fn Headings.filter(mut h: Headings) {
+    h.hits = [i for i in 0..h.all.len() if h.query.is_empty() || !shrike.document.matches(h.all[i].title, h.query, 1).is_empty()]
+}
+
+/// Moves the choice, around the ends. The page stays.
+pub fn App.step_headings(mut app: App, down: bool) {
+    app.refresh_headings()
+    let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
+    let n = h.hits.len()
+    if n > 0 { h.at = (h.at + (if down { 1 } else { n - 1 })) % n }
+    app.headings = .Some(move h)
+}
+
+/// Goes to the chosen heading, or number `at` in the list, and closes the box.
+/// Without any it stays open.
+pub fn App.go_to_choice(mut app: App, at: Option<u64>) {
+    if at is .Some(k) && std.mem.replace(mut app.headings, .None) is .Some(h) {
+        // As it was in the list that was clicked: the text may be another by now.
+        h.at = k
+        app.headings = .Some(move h)
+    }
+    app.refresh_headings()
+    let .Some(h) = app.headings else { return }
+    if h.at >= h.hits.len() { return }
+    let block = h.all[h.hits[h.at]].block
+    app.headings = .None
+    app.files[app.active].jump_to(block)
+}
+
+/// Puts the caret at the start of what heading `block` says and that at the top of
+/// the page, which is still read or edited as before.
+priv fn OpenFile.jump_to(mut f: OpenFile, block: u64) {
+    f.doc.point_at(f.doc.blocks[block].start + shrike.blocks.title_start(f.doc.text[f.doc.blocks[block].start..f.doc.blocks[block].end]))
+    f.in_find = false
+    f.goal_x = .None
+    f.scroll.to_caret = true
+    f.scroll.to_top = true
+    f.scroll.wait_for_focus()
+    // Also while reading, and where the page ends too soon to put it at the top.
+    f.keep_whereabouts()
+    f.whereabouts.at_caret = true
+}
+
+// --- When the text changes meanwhile ------------------------------------------
+
+/// Brings the box up to date with the text and with where the user is. The choice
+/// stays on its heading.
+pub fn App.refresh_headings(mut app: App) {
+    let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
+    let ix = app.active
+    if h.version != app.files[ix].doc.version {
+        let kept = app.files[ix].doc.kept_since(h.version)
+        let n = app.files[ix].doc.blocks.len()
+        h.take(shrike.blocks.headings(app.files[ix].doc.blocks, app.files[ix].doc.text), kept, n)
+        h.version = app.files[ix].doc.version
+    }
+    h.current = app.files[ix].heading_here(h.all)
+    app.headings = .Some(move h)
+}
+
+/// Goes on with the headings `all` of a text of `n` blocks, of which the first and
+/// last so many are `kept`.
+priv fn Headings.take(mut h: Headings, move all: Vec<shrike.blocks.Heading>, kept: shrike.blocks.Kept, n: u64) {
+    let was: Option<u64> = if h.at < h.hits.len() { .Some(h.hits[h.at]) } else { .None }
+    let goal: Option<u64> = .None
+    let near: u64 = 0
+    if was is .Some(k) {
+        goal = h.now_at(k, all, kept, n)
+        near = if goal is .Some(i) { all[i].block } else { std.num.min(h.all[k].block, n - std.num.min(kept.tail, n)) }
+    }
+    h.all = move all
+    h.blocks = n
+    h.filter()
+    h.at = 0
+    if was is .None { return }
+    // The nearest one left in the list, when it is gone from there.
+    let least = std.u64.MAX
+    for i in 0..h.hits.len() {
+        let block = h.all[h.hits[i]].block
+        let far = if block > near { block - near } else { near - block }
+        if far < least {
+            least = far
+            h.at = i
+        }
+    }
+}
+
+/// Which of `all` is what was heading `k`: in the same block when that did not
+/// change, else with the same text, else in its place when it was only renamed.
+priv fn Headings.now_at(h: Headings, k: u64, all: Vec<shrike.blocks.Heading>, kept: shrike.blocks.Kept, n: u64) -> Option<u64> {
+    let block = h.all[k].block
+    let head = std.num.min(kept.head, std.num.min(h.blocks, n))
+    let tail = std.num.min(kept.tail, std.num.min(h.blocks, n) - head)
+    if block < head { return all.find_index({ a => a.block == block }) }
+    if block >= h.blocks - tail { return all.find_index({ a => a.block == block + n - h.blocks }) }
+    let old = [i for i in 0..h.all.len() if h.all[i].block >= head && h.all[i].block < h.blocks - tail]
+    let new = [i for i in 0..all.len() if all[i].block >= head && all[i].block < n - tail]
+    let old_same = [i for i in old if h.all[i].title == h.all[k].title && h.all[i].level == h.all[k].level]
+    let same = [i for i in new if all[i].title == h.all[k].title && all[i].level == h.all[k].level]
+    let rank = old_same.find_index({ i => i == k }) ?? 0
+    if same.len() == old_same.len() { return .Some(same[rank]) }
+    if new.len() == old.len() { return .Some(new[old.find_index({ i => i == k }) ?? 0]) }
+    if same.is_empty() { .None } else { .Some(same[std.num.min(rank, same.len() - 1)]) }
+}

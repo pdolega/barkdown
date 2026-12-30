@@ -328,7 +328,7 @@ fn Page.top_of(p: Page, top: f32, k: u64, editor: Option<Edited>) -> (u64, f64) 
 // --- What stays where it is ---------------------------------------------------
 
 /// The editor that was drawn last: places on screen are to be found with that.
-priv fn Page.drawn_editor(p: Page) -> Option<Edited> { if p.edited is .Some((e, _)) { .Some(e) } else { .None } }
+fn Page.drawn_editor(p: Page) -> Option<Edited> { if p.edited is .Some((e, _)) { .Some(e) } else { .None } }
 
 /// With the same text as before: the block with the caret if it is visible, or
 /// else the first that is.

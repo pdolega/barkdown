@@ -1,0 +1,422 @@
+// The box over the page that lists the headings of the file and goes to one.
+namespace shrike.tests
+
+fn headings_panel() -> ui.Id { shrike.view.headings_box() }
+/// The whole title of a heading that the list had to shorten.
+fn heading_tip(row: str = "chosen") -> ui.Id { shrike.view.headings_id().child(row).child("tip") }
+fn call_headings(mut d: Desk) { hit(mut d, .Char { ch: 'o' }, CMD_SHIFT) }
+
+/// The list as it reads: the chosen one in brackets, a star before the current one.
+fn listed(d: Desk) -> str {
+    let .Some(h) = d.app.headings else { return "closed" }
+    let out: Vec<str> = []
+    for i in 0..h.hits.len() {
+        let row = headings_panel().index(i)
+        if !is_drawn(d, row) { continue }
+        let line = "${if text_of(d, row.child("dot")).is_empty() { "" } else { "*" }}${text_of(d, row.child("level"))} ${text_of(d, row.child("title"))}${text_of(d, row.child("found"))}${text_of(d, row.child("after"))}"
+        out.push(if i == h.at { "[${line}]" } else { line })
+    }
+    if out.is_empty() { return text_of(d, headings_panel().child("none")) }
+    std.text.join(out, " | ")
+}
+
+/// How far below the upper edge of the page block `ix` starts.
+fn below_top(d: Desk, ix: u64) -> f32 { rect(d, shrike.view.block_id(ix)).y - rect(d, shrike.view.scroll_id()).y }
+fn is_at_top(d: Desk, ix: u64) -> bool { is_drawn(d, shrike.view.block_id(ix)) && (below_top(d, ix) - shrike.state.HEADING_TOP).abs() < 2.0 }
+
+/// `n` chapters, each a heading and 9 paragraphs: heading `i` is block `10 * i`.
+fn chapters(n: u64) -> str { std.text.join(["# Chapter ${i}\n\n${lines(9)}" for i in 0..n], "") }
+
+fn titles_of(text: str) -> str {
+    let doc = shrike.document.Document.new(text)
+    std.text.join(["${h.block}:${h.level}:${h.title}" for h in shrike.blocks.headings(doc.blocks, doc.text)], " | ")
+}
+
+test "headings are read from the parsed blocks" {
+    assert titles_of("") == "" && titles_of("text\n\n- a\n") == ""
+    assert titles_of("# One\n\ntext\n\n### Three\n\nSix\n===\n\nTwo\n---\n") == "0:1:One | 2:3:Three | 3:1:Six | 4:2:Two"
+    assert titles_of("# **Bold** `code` [link](x.md) ##\n") == "0:1:Bold code link"
+    // Not in code, and a quote or a list is one block of its own.
+    assert titles_of("```\n# no\n```\n\n> # quoted\n\n####### seven\n\n#tag\n") == ""
+    assert titles_of("#\n\n# Same\n\n# Same\n") == "0:1: | 1:1:Same | 2:1:Same"
+}
+test "the text of a heading starts past its marks" {
+    for (source, at) in [("# One", 2u64), ("###   Six", 6), ("  ## In", 5), ("One\n===", 0), ("# **b**", 2), ("#", 1), ("## ", 3), ("#\n", 1)] {
+        assert shrike.blocks.title_start(source) == at
+    }
+}
+test "Cmd+Shift+O lists every heading, typing narrows them, Enter goes there" {
+    let d = open("intro\n\n# Alpha\n\n${lines(30)}## Beta\n\n${lines(30)}### alphabet\n\n${lines(30)}")
+    call_headings(mut d)
+    assert listed(d) == "[H1 Alpha] | H2 Beta | H3 alphabet" && d.w.focused() == shrike.view.headings_field()
+    say(mut d, "ALPHA")
+    assert listed(d) == "[H1 Alpha] | H3 alphabet"
+    assert text_of(d, headings_panel().child("top").child("count")) == "2 / 3"
+    hit(mut d, .Down, PLAIN)
+    assert listed(d) == "H1 Alpha | [H3 alphabet]" && scrolled(d) == 0.0
+    hit(mut d, .Down, PLAIN)
+    assert listed(d) == "[H1 Alpha] | H3 alphabet"
+    hit(mut d, .Up, PLAIN)
+    hit(mut d, .Enter, PLAIN)
+    assert listed(d) == "closed" && is_at_top(d, 63)
+    // The page has the keyboard, with the caret where the title starts.
+    say(mut d, "the ")
+    assert shown_text(d).contains("### the alphabet")
+}
+test "a match may be in the middle of a title, which is shown whole" {
+    let d = open("# The big Plan here\n")
+    call_headings(mut d)
+    say(mut d, "plan")
+    let row = headings_panel().index(0)
+    assert text_of(d, row.child("title")) == "The big " && text_of(d, row.child("found")) == "Plan" && text_of(d, row.child("after")) == " here"
+}
+test "going to a heading while reading stays reading, and marks that heading" {
+    let app = showing(chapters(12))
+    app.set_reading(true)
+    let d = open_in(move app, 800.0, 600.0)
+    for goal in [7u64, 2, 11, 0] {
+        call_headings(mut d)
+        say(mut d, "chapter ${goal}")
+        if goal == 0 { assert listed(d) == "[H1 Chapter 0]" }
+        hit(mut d, .Enter, PLAIN)
+        assert d.app.is_reading() && is_drawn(d, shrike.view.block_id(goal * 10))
+        // The first and last cannot get to the top.
+        if goal != 0 && goal != 11 { assert is_at_top(d, goal * 10) }
+        call_headings(mut d)
+        assert listed(d).contains("[*H1 Chapter ${goal}]")
+        hit(mut d, .Escape, PLAIN)
+    }
+    assert shown_text(d) == chapters(12)
+}
+test "a click on a heading goes there; one beside the box, Escape and the shortcut only close it" {
+    let d = open(chapters(8))
+    click_block(mut d, 1)
+    wheel(mut d, 90.0)
+    let (caret, offset) = (d.app.file().doc.selection(), scrolled(d))
+    assert offset > 0.0
+    for way in ["escape", "again", "outside"] {
+        call_headings(mut d)
+        say(mut d, "5")
+        assert listed(d) == "[H1 Chapter 5]"
+        if way == "escape" { hit(mut d, .Escape, PLAIN) }
+        if way == "again" { call_headings(mut d) }
+        if way == "outside" {
+            let page = rect(d, shrike.view.scroll_id())
+            send(mut d, ui.Input.Down { x: page.x + 5.0, y: page.y + page.h - 5.0 })
+            send(mut d, ui.Input.Up { x: page.x + 5.0, y: page.y + page.h - 5.0 })
+        }
+        assert listed(d) == "closed" && d.app.file().doc.selection() == caret && scrolled(d) == offset
+        assert d.w.focused() == shrike.view.focus_target(d.app)
+    }
+    call_headings(mut d)
+    // Between the rows and on the hint nothing happens.
+    click(mut d, headings_panel().child("hint"))
+    assert listed(d) != "closed"
+    click(mut d, headings_panel().index(3))
+    assert listed(d) == "closed" && is_at_top(d, 30)
+}
+test "the page behind the box neither moves nor changes" {
+    for reading in [true, false] {
+        let app = showing(chapters(8))
+        app.set_reading(reading)
+        let d = open_in(move app, 800.0, 600.0)
+        if !reading { click_block(mut d, 1) }
+        wheel(mut d, 200.0)
+        let (offset, caret) = (scrolled(d), d.app.file().doc.selection())
+        call_headings(mut d)
+        for (key, mods) in [(ui.KeyIn.PageDown, PLAIN), (.PageUp, PLAIN), (.Down, OPT), (.Up, OPT), (.Down, PLAIN), (.Space, PLAIN), (.Backspace, PLAIN), (.Home, PLAIN), (.End, PLAIN)] { hit(mut d, key, mods) }
+        wheel(mut d, 300.0)
+        assert listed(d) != "closed" && scrolled(d) == offset && d.app.file().doc.selection() == caret && shown_text(d) == chapters(8)
+    }
+}
+test "without headings, or without a match, the box says so and Enter does nothing" {
+    let d = open("only text")
+    call_headings(mut d)
+    assert listed(d) == "No headings in this file"
+    for key in [ui.KeyIn.Up, .Down, .Enter] { hit(mut d, key, PLAIN) }
+    assert listed(d) == "No headings in this file"
+    hit(mut d, .Escape, PLAIN)
+    let e = open("# One\n\ntext\n")
+    call_headings(mut e)
+    say(mut e, "zz")
+    for key in [ui.KeyIn.Up, .Down, .Enter] { hit(mut e, key, PLAIN) }
+    assert listed(e) == "No matching headings"
+    if e.app.headings is .Some(h) { assert h.query == "zz" }
+    hit(mut e, .Backspace, PLAIN)
+    hit(mut e, .Backspace, PLAIN)
+    assert listed(e) == "[*H1 One]"
+}
+test "the current heading is that of the caret, after scrolling that of the page, until the caret moves" {
+    let d = open("before\n\n${chapters(8)}")
+    call_headings(mut d)
+    assert !listed(d).contains("*") && listed(d).starts_with("[H1 Chapter 0]")
+    hit(mut d, .Escape, PLAIN)
+    click_block(mut d, 3)
+    call_headings(mut d)
+    assert listed(d).starts_with("[*H1 Chapter 0]")
+    hit(mut d, .Escape, PLAIN)
+    // Chapter 3 comes to the upper edge.
+    for _ in 0..60 { if !is_drawn(d, shrike.view.block_id(31)) || below_top(d, 31) > 10.0 { wheel(mut d, 40.0) } }
+    call_headings(mut d)
+    assert listed(d).contains("[*H1 Chapter 3]")
+    hit(mut d, .Escape, PLAIN)
+    let first = [i for i in 31..40u64 if below_top(d, i) > 60.0][0]
+    click_block(mut d, first + 4)
+    wheel(mut d, -4000.0)
+    call_headings(mut d)
+    assert !listed(d).contains("*")
+    hit(mut d, .Escape, PLAIN)
+    hit(mut d, .Right, PLAIN)
+    call_headings(mut d)
+    assert listed(d).contains("[*H1 Chapter 3]")
+}
+test "while reading, the current heading is the last one at or above the upper edge" {
+    let app = showing("before\n\n${chapters(6)}")
+    app.set_reading(true)
+    let d = open_in(move app, 800.0, 600.0)
+    call_headings(mut d)
+    assert !listed(d).contains("*")
+    hit(mut d, .Escape, PLAIN)
+    let seen: Vec<u64> = []
+    for _ in 0..60 {
+        wheel(mut d, 70.0)
+        // The first heading below the line, or the end; the one before it is current.
+        let below = [i for i in 0..6u64 if is_drawn(d, shrike.view.block_id(1 + 10 * i)) && below_top(d, 1 + 10 * i) > 36.0]
+        let above = [i for i in 0..6u64 if is_drawn(d, shrike.view.block_id(1 + 10 * i)) && below_top(d, 1 + 10 * i) <= 36.0]
+        if above.is_empty() && below.is_empty() { continue }
+        let now = if !above.is_empty() { above[above.len() - 1] } else { below[0] - std.num.min(below[0], 1) }
+        call_headings(mut d)
+        if above.is_empty() && below[0] == 0 { assert !listed(d).contains("*") } else { assert listed(d).contains("[*H1 Chapter ${now}]") }
+        if !seen.contains(now) { seen.push(now) }
+        hit(mut d, .Escape, PLAIN)
+    }
+    assert seen.len() >= 5
+}
+/// Another program writes `text` into the file being shown.
+fn rewritten(mut d: Desk, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write("/d/a.md", text)?
+    assert shrike.app.check_files(mut d.app)
+    settle(mut d)
+}
+
+test "an edit above, a rename and a removal keep the choice where it belongs" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# A\n\none\n\n## Same\n\ntwo\n\n## Same\n\nthree\n\n# End\n")])?
+        d.app.set_reading(true)
+        settle(mut d)
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d) == "[*H1 A] | H2 Same | H2 Same | H1 End" || listed(d) == "*H1 A | H2 Same | [H2 Same] | H1 End"
+        for (text, says) in [
+            ("# New\n\n# A\n\none\n\n## Same\n\ntwo\n\n## Same\n\nthree\n\n# End\n", "H1 New | H1 A | H2 Same | [H2 Same] | H1 End")
+            ("# New\n\n# A\n\none\n\n## Same\n\ntwo\n\n## Renamed\n\nthree\n\n# End\n", "H1 New | H1 A | H2 Same | [H2 Renamed] | H1 End")
+            ("# New\n\n# A\n\none\n\n## Same\n\ntwo\n\nthree\n\n# End\n", "H1 New | H1 A | H2 Same | [H1 End]")
+            ("nothing\n", "No headings in this file")
+            ("# Back\n", "[H1 Back]")
+        ] {
+            rewritten(mut d, text)?
+            std.test.assert_eq("after a change", listed(d).replace("*", ""), says)
+        }
+    }
+}
+test "Enter goes to the heading as it is in the latest text, still within the search" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", chapters(8))])?
+        call_headings(mut d)
+        say(mut d, "chapter 6")
+        // Not drawn again before Enter comes.
+        write("/d/a.md", "new\n\nnewer\n\n${chapters(8)}")?
+        assert shrike.app.check_files(mut d.app)
+        d.app.go_to_choice(.None)
+        settle(mut d)
+        assert listed(d) == "closed" && is_at_top(d, 62)
+        call_headings(mut d)
+        say(mut d, "chapter")
+        rewritten(mut d, "# Other\n\n${chapters(3)}")?
+        assert listed(d).contains("H1 Chapter 2") && !listed(d).contains("Other")
+    }
+}
+test "headings follow undo and redo" {
+    let d = open("# One\n\ntext\n")
+    click_block(mut d, 0)
+    hit(mut d, .End, PLAIN)
+    say(mut d, " more")
+    call_headings(mut d)
+    assert listed(d) == "[*H1 One more]"
+    hit(mut d, .Escape, PLAIN)
+    hit(mut d, .Char { ch: 'z' }, CMD)
+    call_headings(mut d)
+    assert listed(d) == "[*H1 One]"
+    hit(mut d, .Escape, PLAIN)
+    hit(mut d, .Char { ch: 'z' }, CMD_SHIFT)
+    call_headings(mut d)
+    assert listed(d) == "[*H1 One more]"
+}
+test "another file closes the box and has its own headings" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# In a\n"), ("b.md", "# In b\n")])?
+        call_headings(mut d)
+        say(mut d, "in")
+        next(mut d)
+        assert listed(d) == "closed" && title(d) == "b.md"
+        call_headings(mut d)
+        assert listed(d).contains("H1 In b") && !listed(d).contains("In a")
+        if d.app.headings is .Some(h) { assert h.query == "" }
+    }
+}
+test "only one box is open at a time" {
+    let d = open("# One\n\ntext\n")
+    let switcher = shrike.view.switcher_id()
+    hit(mut d, .Char { ch: 'p' }, CMD)
+    call_headings(mut d)
+    assert !is_drawn(d, switcher) && listed(d) == "[*H1 One]" && d.w.focused() == shrike.view.headings_field()
+    hit(mut d, .Char { ch: 'p' }, CMD)
+    assert is_drawn(d, switcher) && listed(d) == "closed"
+    call_headings(mut d)
+    choose_about(mut d)
+    assert about(d) != "closed" && listed(d) == "closed"
+    call_headings(mut d)
+    assert about(d) == "closed" && listed(d) == "[*H1 One]"
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    assert is_drawn(d, shrike.view.find_box()) && listed(d) == "closed"
+}
+test "over an open find box, the heading comes out below that" {
+    let d = open(chapters(8))
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    say(mut d, "line")
+    call_headings(mut d)
+    say(mut d, "chapter 4")
+    hit(mut d, .Enter, PLAIN)
+    let (row, box) = (rect(d, shrike.view.block_id(40)), rect(d, shrike.view.find_box()))
+    assert row.y >= box.y + box.h && row.y < box.y + box.h + 60.0
+    assert d.w.focused() == shrike.view.focus_target(d.app) && !d.app.file().in_find
+    call_headings(mut d)
+    assert listed(d).contains("[*H1 Chapter 4]")
+}
+test "the box fits the page, however narrow or low, and moves the list with the choice" {
+    for (w, h) in [(300.0f32, 340.0f32), (420.0, 600.0), (1600.0, 900.0)] {
+        let d = open_in(showing(std.text.join(["${"#".repeat(1 + i % 6)} ${"Long title ".repeat(1 + i % 9)}${i}\n\n" for i in 0..60u64], "")), w, h)
+        // The window loop takes note of this.
+        d.app.bars = h - rect(d, shrike.view.scroll_id()).h
+        call_headings(mut d)
+        let (page, box) = (rect(d, shrike.view.scroll_id()), rect(d, headings_panel()))
+        assert box.w > 0.0 && box.w <= 420.0 && box.x >= page.x + 15.9 && box.x + box.w <= page.x + page.w - 15.9
+        assert box.y >= page.y && box.y + box.h <= page.y + page.h
+        for _ in 0..59 { hit(mut d, .Down, PLAIN) }
+        let row = rect(d, headings_panel().index(59))
+        assert row.h > 0.0 && row.y + row.h <= box.y + box.h
+        for i in 0..60u64 {
+            let (line, title) = (rect(d, headings_panel().index(i)), rect(d, headings_panel().index(i).child("title")))
+            assert title.x + title.w <= line.x + line.w + 0.5
+        }
+        // Around the end.
+        hit(mut d, .Down, PLAIN)
+        assert is_drawn(d, headings_panel().index(0))
+    }
+}
+test "deeper headings are further in, by their level, and give that up before they are shortened" {
+    let short = open("# a\n\n## a\n\n###### a\n")
+    call_headings(mut short)
+    let title_x = [rect(short, headings_panel().index(i).child("title")).x for i in 0..3u64]
+    assert (title_x[1] - title_x[0] - 10.0).abs() < 0.6 && (title_x[2] - title_x[0] - 50.0).abs() < 0.6
+    // Fits only without all of its indent.
+    let n: u64 = 20
+    let d = open("# a\n")
+    let whole = true
+    while whole {
+        d = open("# a\n\n###### ${"x".repeat(n)}\n")
+        call_headings(mut d)
+        whole = text_of(d, headings_panel().index(1).child("title")).len() == n
+        if whole { n += 1 }
+        assert n < 100
+    }
+    let shown = text_of(d, headings_panel().index(1).child("title"))
+    assert shown.ends_with("…") && rect(d, headings_panel().index(1).child("title")).x < rect(d, headings_panel().index(0).child("title")).x + 20.0
+}
+test "a shortened title is shown whole for the choice and under the pointer" {
+    let long = "word ".repeat(30).trim().clone()
+    let d = open("# short\n\n# ${long}\n\n# ${long} two\n")
+    call_headings(mut d)
+    assert !is_drawn(d, heading_tip())
+    hit(mut d, .Down, PLAIN)
+    let tip = heading_tip()
+    let told = std.text.join([text_of(d, tip.child("line${k}")) for k in 0..8u64], " ").trim().clone()
+    assert told == long
+    let row = rect(d, headings_panel().index(2))
+    send(mut d, ui.Input.Move { x: row.x + 8.0, y: row.y + 5.0 })
+    assert std.text.join([text_of(d, heading_tip("pointed").child("line${k}")) for k in 0..8u64], " ").trim() == "${long} two"
+    // The pointer resting there does not take it from the choice.
+    assert is_drawn(d, tip)
+    // It does not get in the way of a click.
+    click(mut d, headings_panel().index(2))
+    assert listed(d) == "closed" && d.app.file().doc.caret_block() == .Some(2)
+}
+test "a screen reader is told the whole title, the level, the choice and the current heading" {
+    let long = "word ".repeat(30).trim().clone()
+    let d = open("# First\n\n### ${long}\n")
+    click_block(mut d, 0)
+    call_headings(mut d)
+    hit(mut d, .Down, PLAIN)
+    let told: Vec<(u8, str)> = []
+    let decl = d.w.slab.v.decl
+    for m in decl.marks {
+        let says = std.text.from_utf8_slice(decl.bytes[m.value_at.to_u64()..(m.value_at + m.value_len).to_u64()]) ?? ""
+        if says.contains(", level ") { told.push((m.flags, says)) }
+    }
+    assert told.len() == 2
+    assert told[0].1 == "First, level 1, current heading" && told[0].0 & ui.SELECTED == 0
+    assert told[1].1 == "${long}, level 3" && told[1].0 & ui.SELECTED != 0
+}
+test "the shortcut can be another, or none" {
+    let app = showing("# One\n")
+    app.config = shrike.config.parse("jump_to_heading = cmd+j\n")
+    app.config.reading = false
+    let d = open_in(move app, 800.0, 600.0)
+    call_headings(mut d)
+    assert listed(d) == "closed"
+    hit(mut d, .Char { ch: 'j' }, CMD)
+    assert listed(d) == "[*H1 One]"
+    assert d.app.config.keys_text(.JumpToHeading) == "cmd+j" && shrike.config.parse("jump_to_heading = none").keys_text(.JumpToHeading) == ""
+    assert shrike.config.parse("").keys_text(.JumpToHeading) == "cmd+shift+o"
+}
+test "Jump to Heading is first in the View menu, with its shortcut, and says when it was chosen" {
+    provide { shrike.app.Mac } {
+        for (keys, shows) in [("cmd+shift+o", "cmd+shift+o"), ("", "0000"), ("f5", "F708"), ("ctrl+opt+left", "ctrl+opt+F702"), ("cmd+plus", "cmd++"), ("cmd+f", "cmd+f")] {
+            let raw = std.bytes.Bytes.zeroed(400)
+            let out: [u8] = raw.slice_mut(0, 400)
+            let len = shrike.app.Mac.try_view_menu(std.bytes.of_str(keys), mut out)
+            std.test.assert_eq("the menu", std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "", "Jump to Heading… chooseHeadings: ${shows}\n-\nEnter Full Screen toggleFullScreen: ctrl+cmd+f")
+            assert shrike.app.Mac.headings_chosen() && !shrike.app.Mac.headings_chosen()
+        }
+    }
+}
+test "the list is there in the turn after it is chosen in the menu, with the keyboard, and goes the same way" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("# One\n")
+        let r = windowed(mut app)
+        defer r.close()
+        let t = shrike.app.Turn {}
+        go_on(mut r, mut app, mut t, 12)
+        for shown in [true, false] {
+            let raw = std.bytes.Bytes.zeroed(1)
+            let out: [u8] = raw.slice_mut(0, 1)
+            let _ = shrike.app.Mac.try_view_menu(std.bytes.of_str(""), mut out)
+            shrike.app.take_headings(mut r, mut app)
+            go_on(mut r, mut app, mut t, 8)
+            assert (seen_at(mut r, headings_panel()).0.h > 0.0) == shown
+            assert (focused_in(mut r) == shrike.view.headings_field()) == shown
+        }
+    }
+}
+test "among thousands of headings the list still goes to the right one" {
+    let d = open(chapters(3000))
+    call_headings(mut d)
+    assert text_of(d, headings_panel().child("top").child("count")) == ""
+    say(mut d, "chapter 29")
+    assert text_of(d, headings_panel().child("top").child("count")) == "111 / 3000"
+    say(mut d, "99")
+    assert listed(d) == "[H1 Chapter 2999]"
+    hit(mut d, .Enter, PLAIN)
+    assert d.app.file().doc.caret_block() == .Some(29990) && is_drawn(d, shrike.view.block_id(29990))
+}

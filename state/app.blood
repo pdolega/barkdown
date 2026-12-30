@@ -36,6 +36,8 @@ pub struct App {
     overruled_at: Option<u64> = .None
     /// The search box over the page.
     pub switcher: Option<Switcher> = .None
+    /// The one over the headings of the file being shown.
+    pub headings: Option<Headings> = .None
     /// The panel that tells which build this is, and what it tells.
     pub about: bool = false
     pub build: Build = Build {}
@@ -139,6 +141,8 @@ pub fn App.set_reading(mut app: App, reading: bool) {
 /// The caret keeps its place while reading, out of sight.
 priv fn OpenFile.set_reading(mut f: OpenFile, reading: bool) {
     f.reading = reading
+    // The caret is out of sight now.
+    if reading { f.whereabouts.at_caret = false }
     f.close_language()
     f.dragging = false
     f.doc.compose("", 0)
@@ -180,6 +184,8 @@ priv const FOCUS_TURNS: u64 = 8
 pub struct Scroll {
     /// Bring the caret into view.
     pub to_caret: bool = false
+    /// Not just into view: its block to the top of the page.
+    pub to_top: bool = false
     /// Turns that has waited for the caret's block to be on screen.
     pub waited: u64 = 0
     /// The text may have become shorter than the scroll position.

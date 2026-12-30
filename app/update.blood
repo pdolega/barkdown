@@ -5,6 +5,13 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
     // Writing and finding go on where they are seen.
     if msg is .Edit(_) | .Find(_) && app.about { app.show_about(false) }
     if msg is .Find(_) && app.switcher is .Some(_) { app.close_switcher() }
+    if msg is .Find(_) && app.headings is .Some(_) { app.close_headings() }
+    if app.headings is .Some(h) && msg is .Edit(edit) {
+        // The box is up and its field may only just get the keyboard: nothing goes
+        // into the text behind it.
+        if edit is .Typed { text } { app.search_headings("${h.query}${text}") }
+        return
+    }
     match move msg {
         .Do(command) => run_command(mut app, command, mut cmds)
         .Queue(work) => {
@@ -12,6 +19,7 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
             app.files[app.active].dragging = false
             app.files[app.active].pressed = .None
             if work is .Quit && app.switcher is .Some(_) { app.close_switcher() }
+            if work is .Quit && app.headings is .Some(_) { app.close_headings() }
             if work is .Quit && app.about { app.show_about(false) }
             app.queue(move work)
         }
@@ -45,6 +53,9 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
         .SwitcherQuery { text } => app.search_files(text)
         .SwitcherStep { down } => app.step_switcher(down)
         .SwitcherGo { at } => app.go_to_hit(at)
+        .HeadingsQuery { text } => app.search_headings(text)
+        .HeadingsStep { down } => app.step_headings(down)
+        .HeadingsGo { at } => app.go_to_choice(at)
         .StayOpen => app.leaving = .None
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
     }
