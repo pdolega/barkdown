@@ -1,4 +1,4 @@
-name: CI
+name: CI (push)
 
 on:
   # Every branch. A pull request from this repository shows the run of its last push.

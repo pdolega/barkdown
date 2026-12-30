@@ -1,4 +1,4 @@
-name: CI without a push
+name: "CI (fork & release PRs)"
 
 # For pull requests whose pushes do not run `ci.yml`: from forks and from
 # release-please. The others are skipped here, as macOS minutes are dear in a
