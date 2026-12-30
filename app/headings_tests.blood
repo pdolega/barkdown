@@ -862,6 +862,57 @@ test "a name and Enter typed right after the menu item go to that heading" {
         assert (app.file().doc.caret_block() ?? 99) == 1u64
     }
 }
+test "a new heading between the choice and its text does not take the choice" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# Start\n\n# Guide\n\nInstall the app.\n\n# End\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H1 Guide]")
+        rewritten(mut d, "# Start\n\n# Guide\n\n## Setup\n\nInstall the app.\n\n# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "another section of the same name that begins alike does not take the choice" {
+    provide { std.sys.MemFs } {
+        let london = "## Report\n\nStatus: open\n\nLondon office\n\nThe Thames is rising.\n\nContact Alice.\n\n"
+        let paris = "## Report\n\nStatus: open\n\nParis office\n\nThe Seine is stable.\n\nContact Bob.\n\n"
+        let d = with_texts([("a.md", "# Weekly\n\n${london}# End\n")])?
+        call_headings(mut d)
+        say(mut d, "report")
+        assert listed(d) == "[H2 Report]"
+        rewritten(mut d, "# Weekly\n\n${paris}${london}# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 6u64
+    }
+}
+test "a heading with another link in it does not take the choice" {
+    provide { std.sys.MemFs } {
+        let london = "# [Report](london.md)\n\n## London\n\nThe Thames is rising.\n\n"
+        let paris = "# [Report](paris.md)\n\n## Paris\n\nThe Seine is stable.\n\n"
+        let d = with_texts([("a.md", "# Weekly\n\n${london}# End\n")])?
+        call_headings(mut d)
+        say(mut d, "report")
+        assert listed(d) == "[H1 Report]"
+        rewritten(mut d, "# Weekly\n\n${paris}${london}# End revised\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 4u64
+    }
+}
+test "a new section of the same name does not take the choice from an edited one" {
+    provide { std.sys.MemFs } {
+        let london = "## Report\n\nLondon office\n\nThe Thames is rising.\n\nContact Alice.\n\n"
+        let paris = "## Report\n\nParis office\n\nThe Seine is stable.\n\nContact Bob.\n\n"
+        let d = with_texts([("a.md", "# Weekly\n\n${london}# End\n")])?
+        call_headings(mut d)
+        say(mut d, "report")
+        assert listed(d) == "[H2 Report]"
+        let updated = london.replace("rising", "falling")
+        rewritten(mut d, "# Weekly\n\n${paris}${updated}# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 5u64
+    }
+}
 /// Sections as (name, text), of which the text is there once only.
 fn sections_text(all: Vec<(u64, u64)>) -> str { std.text.join(["## Name ${s.0}\n\ntext ${s.1}\n\n" for s in all], "") }
 
@@ -880,14 +931,15 @@ test "after any mix of new, moved, renamed and removed sections the choice is st
                 state = (state * 48271) % 2147483647
                 let where = state / 8 % new.len()
                 match state % 4 {
-                    0 => new.insert(where, (state / 64 % 3, 100 + step))?
+                    // Were it renamed and one of its old name new, either could be meant.
+                    0 => new.insert(where, (if seed % 2 == 0 { state / 64 % 3 } else { 3 + step }, 100 + step))?
                     1 => if new[where].1 != at { let _ = new.remove(where)? }
                     2 => {
                         let one = new[where]
                         let _ = new.remove(where)?
                         new.insert(state / 64 % (new.len() + 1), one)?
                     }
-                    _ => new[where] = (state / 64 % 3, new[where].1)
+                    _ => if if seed % 2 == 1 { new[where].1 < 100 } else { new[where].1 != at } { new[where] = (state / 64 % 3, new[where].1) }
                 }
             }
             if sections_text(new) == sections_text(old) { continue }
@@ -958,6 +1010,48 @@ test "when the choice is removed with any others the nearest that is left is cho
             rewritten(mut d, sections_text(new))?
             hit(mut d, .Enter, PLAIN)
             std.test.assert_eq("round ${round}, without ${at}: ${sections_text(new)}", d.app.file().doc.caret_block() ?? 999, goal * 2)
+        }
+    }
+}
+/// Reports that differ in the city only, each with a heading under it.
+fn reports(cities: [str]) -> str { std.text.join(["## Report\n\nStatus: open\n\n${c} office\n\n### Costs\n\nMore in ${c}.\n\nRegards\n\n" for c in cities], "") }
+
+test "small changes around much alike sections leave the choice on its own" (seed: u64) {
+    provide { std.sys.MemFs } {
+        let state = seed * 7919 + 3
+        for round in 0..12u64 {
+            let cities: Vec<str> = ["Oslo", "Paris", "Rome", "Vienna"]
+            // Long enough for much of it to be passed over.
+            let more = if seed % 2 == 0 { "" } else { "## Log\n\n${lines(300)}" }
+            let old = "${more}# Weekly\n\n${reports(cities)}# End\n\n${more}"
+            state = (state * 48271) % 2147483647
+            let mine = cities[state % 4].clone()
+            let at = state % 4 * 2
+            // Another one before or after any, or one less.
+            state = (state * 48271) % 2147483647
+            let where = state / 8 % 5
+            if state % 3 > 0 { cities.insert(where, "Bern")? } else if where < 4 && cities[where] != mine { let _ = cities.remove(where)? }
+            let new = "${more}# Weekly\n\n${reports(cities)}# End\n\n${more}"
+            // And one change to its own, or to what is around them all.
+            state = (state * 48271) % 2147483647
+            new = match state % 6 {
+                0 => new.replace("${mine} office\n\n", "${mine} office\n\nOne more.\n\n")
+                1 => new.replace("More in ${mine}.", "Less by now.")
+                2 => new.replace("${mine} office\n\n", "${mine} office\n\n### Staff\n\n")
+                3 => new.replace("# End", "# The end")
+                4 => new.replace("# Weekly", "# Monthly")
+                _ => "Preface\n\n${new}"
+            }
+            if new == old { continue }
+            let d = with_texts([("a.md", old.clone())])?
+            call_headings(mut d)
+            say(mut d, "report")
+            for _ in 0..at / 2 { hit(mut d, .Down, PLAIN) }
+            rewritten(mut d, new)?
+            hit(mut d, .Enter, PLAIN)
+            let doc = d.app.file().doc
+            let k = doc.caret_block() ?? 0
+            std.test.assert_eq("round ${round}, ${mine} in ${new}", doc.text[doc.blocks[k].start..std.num.min(doc.text.len(), doc.blocks[k + 2].end)].trim().clone(), "## Report\n\nStatus: open\n\n${mine} office")
         }
     }
 }
