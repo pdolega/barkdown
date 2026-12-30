@@ -31,10 +31,8 @@ jobs:
         with:
           version: 0.0.20
       - run: |
-          mkdir ../two && mv base ../two/main && cp -R . ../two/branch
-          for v in main branch; do
-            (cd ../two/$v && sed -i '' 's/assert after < fresh + 2 \* TEN_MB/assert "fresh=${fresh} after=${after}" == ""/' app/heap_tests.blood && blood pkg fetch)
+          sed -i '' 's/assert after < most$/assert "fresh=${fresh} after=${log}" == ""/; s/let after = most$/let after = most; let log = ""/; s/after = Memory.live() - live$/after = Memory.live() - live; log.push(" ${after}"); after = most/' app/heap_tests.blood
+          blood pkg fetch
+          for i in $(seq 22); do
+            BLOOD_NO_VERDICT_CACHE=1 blood test 'shrike.tests.a file takes at most fifteen times its size, also after all of it was selected' --engine native 2>&1 | grep -E 'fresh=|refused|rejected' | sed "s/^/branch /" || true
           done
-          for i in $(seq 14); do for v in main branch; do
-            (cd ../two/$v && BLOOD_NO_VERDICT_CACHE=1 blood test 'shrike.tests.a file takes at most fifteen times its size, also after all of it was selected' --engine native 2>&1 | grep 'fresh=' | sed "s/^/$v /" || true)
-          done; done
