@@ -156,20 +156,30 @@ test "the name is set in the wordmark's own face, and in bold mono without it" {
         assert font_of(d, "Shrike") == if has_it { (shrike.view.WORDMARK, 26.0) } else { (18, 26.0) }
     }
 }
-test "the window has the wordmark's face, and macOS has New York where it is looked for" {
+/// How wide the name in the panel is once the window has `file` as the wordmark.
+fn name_width(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, file: str) -> f32 needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let found = false
+    let _ = r.with_window(ui.app.MAIN) { mut sh => found = sh.font(shrike.view.WORDMARK, file, 0) }
+    assert found
+    run_turns(mut r, mut app)
+    seen_at(mut r, shrike.view.about_id().child("name")).0.w
+}
+test "the window sets the name in New York, not in the Georgia that stands in for it" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("one")
         let r = windowed(mut app)
         defer r.close()
         let _ = shrike.app.load_fonts(mut r, mut app)
-        assert app.has_wordmark
-        let found = false
-        let _ = r.with_window(ui.app.MAIN) { mut sh => found = sh.font(shrike.view.WORDMARK, shrike.view.NEW_YORK, 0) }
-        assert found
+        app.show_about(true)
+        run_turns(mut r, mut app)
+        let width = seen_at(mut r, shrike.view.about_id().child("name")).0.w
+        assert app.has_wordmark && width > 0.0
+        assert width != name_width(mut r, mut app, "Georgia")
+        assert width == name_width(mut r, mut app, shrike.view.NEW_YORK)
     }
 }
 test "Close stays on a page with little room, whichever face the name has" {
-    for (w, h, sidebar) in [(800.0f32, 225.0f32, false), (290.0, 300.0, true), (290.0, 380.0, true)] {
+    for (w, h, sidebar) in [(800.0f32, 225.0f32, false), (290.0, 300.0, true), (290.0, 428.0, true)] {
         for has_it in [true, false] {
             let app = showing("one")
             app.has_plex = true
@@ -181,6 +191,8 @@ test "Close stays on a page with little room, whichever face the name has" {
             choose_about(mut d)
             let (page, close) = (rect(d, shrike.view.scroll_id()), rect(d, shrike.view.about_id().child("close")))
             assert close.h > 0.0 && close.y + close.h <= page.y + page.h
+            // The last page is high enough, but a larger name would wrap there.
+            assert font_of(d, "Shrike").1 == 18.0
         }
     }
 }
