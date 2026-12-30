@@ -1,0 +1,90 @@
+// Changes to a file of much alike sections, where each block is known by a number.
+namespace shrike.state
+
+/// A block, and which one it is whatever its text.
+priv struct Tag { text: str, id: u64 }
+/// A number below `n` after `s`.
+priv fn next(mut s: u64, n: u64) -> u64 {
+    s = (s * 48271) % 2147483647
+    s / 7 % n
+}
+priv fn text_of_all(all: Vec<Tag>) -> str { std.text.join(["${t.text}\n\n" for t in all], "") }
+priv fn para(mut s: u64) -> str { if next(mut s, 3) == 0 { "Pending." } else { "Text ${next(mut s, 400)}." } }
+priv fn section(mut s: u64, mut id: u64) -> Vec<Tag> {
+    let out: Vec<Tag> = []
+    let names = ["Budget", "Report", "Notes", "London", "Paris", "Costs ${next(mut s, 30)}"]
+    let top = next(mut s, 2)
+    for part in 0..1 + next(mut s, 3) {
+        let marks = "#".repeat(top + 1 + std.num.min(part, 1))
+        out.push(Tag { text: "${marks} ${names[next(mut s, 6)]}", id })
+        id += 1
+        for _ in 0..next(mut s, 4) {
+            out.push(Tag { text: para(mut s), id })
+            id += 1
+        }
+    }
+    out
+}
+test "after any one change every heading that is left is known, and after two nearly all" {
+    for edits in [1u64, 2] {
+        let (total, wrong) = (0u64, 0u64)
+        for seed in 0..400u64 {
+            let s = seed * 7919 + edits
+            let id: u64 = 1
+            let old: Vec<Tag> = []
+            for _ in 0..3 + next(mut s, 6) { for t in section(mut s, mut id) { old.push(t.clone()) } }
+            let new = old.clone()
+            for _ in 0..edits { change(mut new, mut s, mut id)? }
+            let (a, b) = (text_of_all(old), text_of_all(new))
+            if a == b { continue }
+            let f = OpenFile { doc: shrike.document.Document.new(a) }
+            let was = shrike.blocks.headings(f.doc.blocks, a)
+            let (blocks, version) = (f.doc.blocks.len(), f.doc.version)
+            let _ = f.plan_page(Setting { width: 600.0, char_w: 8.0, scale: 1.0, plex: false, reading: false }, .None, .None, Visible { top: 0.0, offset: 0.0, height: 500.0 })
+            f.doc = shrike.document.Document.new(b)
+            f.doc.version = version + 1
+            let now = shrike.blocks.headings(f.doc.blocks, b)
+            assert blocks == old.len() && f.doc.blocks.len() == new.len()
+            let to = f.follow(version, blocks, was, now)
+            for i in 0..was.len() {
+                let goal = now.find_index({ h => new[h.block].id == old[was[i].block].id })
+                if goal is .None { continue }
+                total += 1
+                if to[i] == goal { continue }
+                wrong += 1
+                if edits == 1 { std.test.assert_eq("block ${was[i].block} of ${a}", b, "") }
+            }
+        }
+        // Two changes may leave it open which of two is meant.
+        assert total > 3000 && wrong * 100 <= total * (edits - 1)
+    }
+}
+/// One change: a section, a block or a name.
+priv fn change(mut new: Vec<Tag>, mut s: u64, mut id: u64) fails { std.NotFound } {
+    let heads = [i for i in 0..new.len() if new[i].text.starts_with("#")]
+    let paras = [i for i in 0..new.len() if !new[i].text.starts_with("#")]
+    if heads.is_empty() || paras.is_empty() { return }
+    let h = heads[next(mut s, heads.len())]
+    let p = paras[next(mut s, paras.len())]
+    match next(mut s, 7) {
+        0 => for t in section(mut s, mut id) {
+            new.insert(h, t.clone())?
+            h += 1
+        }
+        1 => {
+            let _ = new.remove(h)?
+            while h < new.len() && !new[h].text.starts_with("#") { let _ = new.remove(h)? }
+        }
+        2 => new[p].text = para(mut s)
+        3 => {
+            new[p] = Tag { text: "## ${["Setup", "Report", "Notes"][next(mut s, 3)]}", id }
+            id += 1
+        }
+        4 => new[h].text = "# ${["Setup", "Report", "Budget"][next(mut s, 3)]}"
+        5 => {
+            new.insert(p, Tag { text: para(mut s), id })?
+            id += 1
+        }
+        _ => for t in section(mut s, mut id) { new.push(t.clone()) }
+    }
+}

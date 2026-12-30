@@ -913,6 +913,91 @@ test "a new section of the same name does not take the choice from an edited one
         assert (d.app.file().doc.caret_block() ?? 999) == 5u64
     }
 }
+test "a new section at the end with the same headings does not take the choice" {
+    provide { std.sys.MemFs } {
+        let old = "# London\n\n## Budget\n\nPending.\n"
+        let d = with_texts([("a.md", old.clone())])?
+        call_headings(mut d)
+        say(mut d, "budget")
+        assert listed(d) == "[H2 Budget]"
+        rewritten(mut d, "${old}\n# Paris\n\n## Budget\n\nPending.\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "a new link of the same name before it does not take the choice" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# Reports\n\n## [Report](london.md)\n\n## [Report](paris.md)\n\n# End\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H2 Report]")
+        rewritten(mut d, "# Reports\n\n## [Report](berlin.md)\n\n## [Report](london.md)\n\n## [Report](paris.md)\n\n# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 2u64
+    }
+}
+test "a long section that only ends differently does not take the choice" {
+    provide { std.sys.MemFs } {
+        let template = std.text.join(["Question ${i}\n\nPending.\n\n" for i in 1..17u64], "")
+        let london = "## Report\n\n${template}London office\n\nContact Alice.\n\n"
+        let paris = "## Report\n\n${template}Paris office\n\nContact Bob.\n\n"
+        let d = with_texts([("a.md", "# Weekly\n\n${london}# End\n")])?
+        call_headings(mut d)
+        say(mut d, "report")
+        assert listed(d) == "[H2 Report]"
+        rewritten(mut d, "# Weekly\n\n${london}${paris}# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "the list goes on through reloads of files without text or headings" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "")])?
+        call_headings(mut d)
+        say(mut d, "goal")
+        for text in ["hello\n", lines(620), "", "# Goal\n", "", "# Other\n", "   \n", "# Goal\n\n# Another\n", lines(700), "# Goal\n"] {
+            rewritten(mut d, text)?
+            assert d.app.headings is .Some(h) && h.query == "goal"
+            if text.starts_with("# Goal") {
+                assert d.app.headings is .Some(h) && h.hits.len() == 1 && h.at == 0
+            } else {
+                hit(mut d, .Enter, PLAIN)
+                assert d.app.headings is .Some(h) && h.hits.is_empty() && h.at == 0
+            }
+        }
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 99) == 0u64
+    }
+}
+test "a line that becomes a heading does not take the choice from the one above" {
+    provide { std.sys.MemFs } {
+        let steps = "Install the app.\n\nOpen Settings.\n\nSelect Accounts.\n\nChoose Add account.\n\nEnter your name.\n\nConfirm your email.\n\nPress Done.\n\n"
+        let old = "# Start\n\n# Guide\n\nThis guide covers account setup.\n\nSetup\n\n${steps}# End\n"
+        let d = with_texts([("a.md", old.clone())])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H1 Guide]")
+        rewritten(mut d, old.replace("Setup", "# Setup"))?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "a long form like it before a section does not take the choice" {
+    provide { std.sys.MemFs } {
+        for n in [255u64, 256] {
+            let form = std.text.join(["Check ${i} passed.\n\n" for i in 0..n], "")
+            let london = "## Inspection\n\n${form}London office\n\nSigned by Alice.\n\n"
+            let paris = "## Inspection\n\n${form}Paris office\n\nSigned by Bob.\n\nFollow up in March.\n\n"
+            let d = with_texts([("a.md", "# Log\n\n${london}# End\n")])?
+            call_headings(mut d)
+            say(mut d, "inspection")
+            assert listed(d) == "[H2 Inspection]"
+            rewritten(mut d, "# Log\n\n${paris}${london}# End\n")?
+            hit(mut d, .Enter, PLAIN)
+            assert (d.app.file().doc.caret_block() ?? 999) == n + 5
+        }
+    }
+}
 /// Sections as (name, text), of which the text is there once only.
 fn sections_text(all: Vec<(u64, u64)>) -> str { std.text.join(["## Name ${s.0}\n\ntext ${s.1}\n\n" for s in all], "") }
 
