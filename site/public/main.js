@@ -8,13 +8,13 @@ const follow = () => { if (!at("showing").checked) at(night.matches ? "dark" : "
 night.addEventListener("change", follow);
 follow();
 
-// The film is a third thing to show there, once `data-film` has its address.
+// The film is a third thing to show there, while `data-film` has its address.
 const address = at("play").dataset.film;
 if (address) {
   at("filming").hidden = at("film").hidden = false;
   at("play").addEventListener("click", () => {
     const film = document.createElement("video");
-    Object.assign(film, { src: address, controls: true, autoplay: true, playsInline: true, ariaLabel: "Shrike in 30 seconds" });
+    Object.assign(film, { src: address, controls: true, autoplay: true, playsInline: true, ariaLabel: "Shrike in 27 seconds" });
     for (const other of [at("light"), at("dark")]) other.addEventListener("change", () => film.pause());
     at("film").replaceChildren(film);
     film.focus();
