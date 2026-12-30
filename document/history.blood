@@ -214,16 +214,7 @@ priv fn Lines.same(mut l: Lines, i: u64, k: u64) -> bool {
 priv fn by_lines(move whole: Patch, most: u64 = MOST_LINES) -> Vec<Patch> {
     let at = whole.at
     let l = Lines { a: line_starts(whole.old), b: line_starts(whole.new), old: whole.old, new: whole.new }
-    if l.shortest(most) is .Some(stay) {
-        let out: Vec<Patch> = []
-        let (i, k) = (0u64, 0u64)
-        for s in stay {
-            l.pair_up(mut out, at, (i, k), s)
-            i = s.0 + 1
-            k = s.1 + 1
-        }
-        return out
-    }
+    if l.shortest(most) is .Some(stay) { return l.paired(at, stay) }
     let stay = l.anchors()
     let none = stay.is_empty()
     if most < MOST_LINES {
@@ -325,7 +316,7 @@ priv const MOST_LINES: u64 = 2500
 priv const FEW_LINES: u64 = 300
 
 /// The lines that stay when as few as can be go and come, each as its place in the
-/// old and the new text, and the end of both. (Myers, "An O(ND) Difference Algorithm")
+/// old and the new text. (Myers, "An O(ND) Difference Algorithm")
 priv fn Lines.shortest(l: Lines, most: u64) -> Option<Vec<(u64, u64)>> {
     let ids = Map.new<str, u64>()
     let (a, b) = (numbered(l.old, l.a, mut ids), numbered(l.new, l.b, mut ids))
@@ -355,7 +346,7 @@ priv fn Lines.shortest(l: Lines, most: u64) -> Option<Vec<(u64, u64)>> {
 
 /// The lines that stay on the way that `trace` found.
 priv fn way_back(trace: Vec<Vec<u32>>, n: u64, m: u64) -> Vec<(u64, u64)> {
-    let out: Vec<(u64, u64)> = [(n, m)]
+    let out: Vec<(u64, u64)> = []
     let (x, y) = (n, m)
     let round = trace.len() - 1
     while x > 0 || y > 0 {
@@ -404,7 +395,7 @@ priv fn Lines.looked_up(mut l: Lines, at: u64, move stay: Vec<(u64, u64)>) -> Ve
             continue
         }
         let (gone, come) = l.next_same(i, k, stay[next])
-        out.push(difference(l.old[l.a[i]..l.a[i + gone]], l.new[l.b[k]..l.b[k + come]], at + l.a[i]))
+        out.push(l.patch(at, (i, k), (i + gone, k + come)))
         i += gone
         k += come
     }

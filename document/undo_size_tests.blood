@@ -192,6 +192,18 @@ test "a new line among changed ones leaves the others in pairs" {
         assert sum <= most
     }
 }
+test "long parts that come among lines that are all there twice hold nothing else" {
+    let part = std.text.join(["- item ${i}\n" for i in 0..3000], "")
+    let more = std.text.join(["1. step ${i}\n" for i in 0..1500], "")
+    let (short, long) = ("${part}same\n${part}", "${more}${part}same\n${more}${part}")
+    for (old, new) in [(short.clone(), long.clone()), (long.clone(), short.clone())] {
+        let patches = by_lines(Patch { at: 0, old: old.clone(), new: new.clone() })
+        assert patches.len() == 2 && size(patches) == 2 * more.len()
+        let d = Document.new(old)
+        apply(mut d, patches)
+        assert d.text == new
+    }
+}
 test "a section in a paste with many other lines leaves those below as they are" {
     let heads = std.text.join(["## Endpoint ${i} v1\n" for i in 0..200], "")
     let part = "Use command ${"word ".repeat(20)} for it. ${"text ".repeat(40)}end.\n\n"
