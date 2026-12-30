@@ -1,5 +1,5 @@
 // Reading mode: the finished page only, with nothing that edits it by accident.
-namespace barkdown.tests
+namespace shrike.tests
 
 const PAGE: str = "# Title\n\nSome **bold** and a [link](https://e.com) here.\n\n- [ ] task\n\n```\ncode\n```\n\nlast"
 
@@ -57,30 +57,30 @@ test "finding marks the match on the finished page and scrolls there" {
     hit(mut d, .Char { ch: 'f' }, CMD)
     say(mut d, "needle")
     assert !is_editing(d) && is_visible(d, 60)
-    let (mark, word) = (rect(d, barkdown.view.mark_id(60, 0)), word_rect(d, "needle"))
+    let (mark, word) = (rect(d, shrike.view.mark_id(60, 0)), word_rect(d, "needle"))
     assert (mark.x - word.x).abs() < 3.0 && (mark.w - word.w).abs() < 11.0 && (mark.y - word.y).abs() < 12.0
     // A space goes into the field, it does not turn the page.
-    let before = d.w.scroll_of(barkdown.view.scroll_id())
+    let before = d.w.scroll_of(shrike.view.scroll_id())
     hit(mut d, .Space, PLAIN)
-    assert d.app.file().find is .Some(f) && f.query == "needle " && (d.w.scroll_of(barkdown.view.scroll_id()) - before).abs() < 40.0
+    assert d.app.file().find is .Some(f) && f.query == "needle " && (d.w.scroll_of(shrike.view.scroll_id()) - before).abs() < 40.0
     // Nor does a search without a match leave the old one marked.
     say(mut d, "zzz")
-    assert rect(d, barkdown.view.mark_id(60, 0)).x < 0.0
+    assert rect(d, shrike.view.mark_id(60, 0)).x < 0.0
     hit(mut d, .Escape, PLAIN)
     hit(mut d, .Escape, PLAIN)
-    assert rect(d, barkdown.view.mark_id(60, 0)).x < 0.0
+    assert rect(d, shrike.view.mark_id(60, 0)).x < 0.0
 }
 test "a match over bold and spaces is marked as it is drawn, from its first letter to its last" {
     let d = reading("one **two** three")
     hit(mut d, .Char { ch: 'f' }, CMD)
     say(mut d, "e **two** thr")
-    let (one, three, mark) = (word_rect(d, "one"), word_rect(d, "three"), rect(d, barkdown.view.mark_id(0, 0)))
+    let (one, three, mark) = (word_rect(d, "one"), word_rect(d, "three"), rect(d, shrike.view.mark_id(0, 0)))
     // A match has an outline a little off the letters.
     assert (mark.x + 2.0 - one.x - one.w * 2.0 / 3.0).abs() < 3.0 && (mark.x + mark.w - 2.0 - three.x - three.w * 3.0 / 5.0).abs() < 3.0
 }
 test "Space, arrows, Home and End move the page while reading" {
     let d = reading("line\n\n".repeat(80))
-    let page = barkdown.view.scroll_id()
+    let page = shrike.view.scroll_id()
     let top = d.w.scroll_of(page)
     hit(mut d, .Down, PLAIN)
     let line = d.w.scroll_of(page)
@@ -96,7 +96,7 @@ test "Space, arrows, Home and End move the page while reading" {
 }
 test "the search fields keep Space, Home and the arrows while reading; after a click the page has them" {
     let d = reading("${"word one\n\n".repeat(80)}")
-    let page = barkdown.view.scroll_id()
+    let page = shrike.view.scroll_id()
     hit(mut d, .Char { ch: 'p' }, CMD)
     say(mut d, "word")
     hit(mut d, .Space, PLAIN)
@@ -119,12 +119,12 @@ test "a match in a wide table, or in the address of a link, still shows where it
     let d = reading("${"line\n\n".repeat(50)}${wide}\n\n- [first](https://e.com/zebra)\n${"- item\n".repeat(90)}")
     hit(mut d, .Char { ch: 'f' }, CMD)
     say(mut d, "needle")
-    assert (rect(d, barkdown.view.mark_id(50, 0)).x - word_rect(d, "needle").x).abs() < 3.0
+    assert (rect(d, shrike.view.mark_id(50, 0)).x - word_rect(d, "needle").x).abs() < 3.0
     hit(mut d, .Escape, PLAIN)
     hit(mut d, .Char { ch: 'f' }, CMD)
     for _ in 0..6 { hit(mut d, .Backspace, PLAIN) }
     say(mut d, "zebra")
-    let mark = rect(d, barkdown.view.mark_id(51, 0))
+    let mark = rect(d, shrike.view.mark_id(51, 0))
     assert (mark.x - word_rect(d, "first").x).abs() < 3.0 && mark.y > 0.0 && mark.y < 600.0
 }
 test "what is marked can be copied" {
@@ -158,7 +158,7 @@ test "text is selected with the mouse and copied as it is drawn, without Markdow
     let d = reading(PAGE)
     drag(mut d, "Some", "bold")
     assert copied(mut d) == "Some bold" && !is_editing(d) && d.app.file().doc.text == PAGE
-    assert is_drawn(d, barkdown.view.mark_id(1, 0)) && !d.app.file().dragging
+    assert is_drawn(d, shrike.view.mark_id(1, 0)) && !d.app.file().dragging
     drag(mut d, "bold", "link")
     assert copied(mut d) == "bold and a link"
     // Backwards too.
@@ -188,8 +188,8 @@ test "empty cells are copied, too, wherever the table is" {
 test "wrapped lines are copied as one, wherever they broke" {
     let text = "word ".repeat(60).trim_end()
     let d = reading("${text}\n\n```\n${"abcdefghi ".repeat(20).trim_end()}\n```")
-    let first = rect(d, barkdown.view.block_id(0))
-    let last = rect(d, barkdown.view.block_id(1))
+    let first = rect(d, shrike.view.block_id(0))
+    let last = rect(d, shrike.view.block_id(1))
     press_at(mut d, first.x + 1.0, first.y + 5.0)
     send(mut d, ui.Input.Move { x: last.x + last.w - 2.0, y: last.y + last.h + 200.0 })
     release_at(mut d, last.x + last.w - 2.0, last.y + last.h + 200.0)
@@ -210,14 +210,14 @@ test "after a click while reading, editing goes on there; an empty code block st
     assert d.app.file().doc.selection() == .Some((9, 9))
     hit(mut d, .Char { ch: 'e' }, CMD)
     drag(mut d, "one", "last")
-    let code = rect(d, barkdown.view.block_id(2))
+    let code = rect(d, shrike.view.block_id(2))
     press_at(mut d, code.x + 20.0, code.y + 10.0)
     release_at(mut d, code.x + 20.0, code.y + 10.0)
     assert d.app.file().doc.text == text && !d.app.file().doc.file.dirty
 }
 test "an empty code block clicked while reading can be typed into afterwards" {
     let d = reading("one\n\n```\n```\n\nlast")
-    let code = rect(d, barkdown.view.block_id(1))
+    let code = rect(d, shrike.view.block_id(1))
     press_at(mut d, code.x + 20.0, code.y + 10.0)
     release_at(mut d, code.x + 20.0, code.y + 10.0)
     hit(mut d, .Char { ch: 'e' }, CMD)
@@ -257,7 +257,7 @@ test "after a button or a task the keyboard is back on the page" {
 }
 test "a drag past the edge scrolls on while it is held there, one along the last line does not" {
     let d = reading("line of words\n\n".repeat(60))
-    let page = barkdown.view.scroll_id()
+    let page = shrike.view.scroll_id()
     let view = rect(d, page)
     press_at(mut d, view.x + 60.0, view.y + view.h - 12.0)
     for k in 0..6u64 { send(mut d, ui.Input.Move { x: view.x + 70.0 + 4.0 * k.to_f32(), y: view.y + view.h - 6.0 }) }

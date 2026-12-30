@@ -1,7 +1,7 @@
 /// Keeping what the user changes in the window for the next start. Only values
 /// change in the config file; everything else in it is the user's own and stays
 /// as it is.
-namespace barkdown.config
+namespace shrike.config
 
 /// The config file as far as it is known here.
 pub struct SettingsFile {
@@ -42,13 +42,13 @@ priv fn SettingsFile.write(f: SettingsFile, now: Vec<str>) needs { std.sys.Fs } 
     }
     if new == old { return }
     std.sys.Fs.make_dir_all(std.path.parent(f.path) ?? "/")?
-    barkdown.paths.write_text(f.path, new)?
+    shrike.paths.write_text(f.path, new)?
 }
 
 /// Every setting as the file says it, in the order of `SETTINGS`.
 priv fn values(c: Config) -> Vec<str> { [c.value(SETTINGS[i].0) for i in 0..SETTINGS.len()] }
 
-priv const HEADER: str = "# Barkdown keeps the settings here that you change in its window. Lines and\n# comments of your own stay as they are.\n\n"
+priv const HEADER: str = "# Shrike keeps the settings here that you change in its window. Lines and\n# comments of your own stay as they are.\n\n"
 
 /// Makes a config file for the user to write in, unless one is there: that one is
 /// never touched.

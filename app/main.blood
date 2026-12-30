@@ -1,13 +1,13 @@
-/// Barkdown: a one-pane Markdown editor. This file starts it, once for each
+/// Shrike: a one-pane Markdown editor. This file starts it, once for each
 /// config; the window comes from `ui`, Markdown parsing from `md`, dialogs from
 /// `ui.desktop`.
-namespace barkdown.app
+namespace shrike.app
 
-priv const WELCOME: str = "# Barkdown
+priv const WELCOME: str = "# Shrike
 
 *Just you and the page.*
 
-Welcome, and make yourself at home. Barkdown is **minimal** and **calm**, with nothing to pull you away from your words. It styles your Markdown *as you type*, so the page always looks finished and you can stay in the **flow**.
+Welcome, and make yourself at home. Shrike is **minimal** and **calm**, with nothing to pull you away from your words. It styles your Markdown *as you type*, so the page always looks finished and you can stay in the **flow**.
 
 Start typing whenever you like. The bar at the bottom is where you make it yours:
 
@@ -25,43 +25,43 @@ priv const BUILD_INFO: u64 = 256
 /// What `ui` has no call for, see `mac.m`.
 extern service Mac {
     /// True when another process took over and this one should end.
-    fn detach() -> bool = "barkdown_detach"
-    /// False when no Barkdown called `name` is running.
-    fn hand_over(name: [u8], paths: [u8]) -> bool = "barkdown_hand_over"
+    fn detach() -> bool = "shrike_detach"
+    /// False when no Shrike called `name` is running.
+    fn hand_over(name: [u8], paths: [u8]) -> bool = "shrike_hand_over"
     /// False when one is running already.
-    fn listen(name: [u8]) -> bool = "barkdown_listen"
+    fn listen(name: [u8]) -> bool = "shrike_listen"
     /// Another launch, or Finder, has called; `len` bytes of paths wait.
-    fn was_called(mut len: u64) -> bool = "barkdown_was_called"
-    fn take_handed(mut out: [u8]) = "barkdown_take_handed"
-    fn come_forward() = "barkdown_come_forward"
+    fn was_called(mut len: u64) -> bool = "shrike_was_called"
+    fn take_handed(mut out: [u8]) = "shrike_take_handed"
+    fn come_forward() = "shrike_come_forward"
     /// What `build.sh` wrote down about this build; answers its length.
-    fn build_info(mut out: [u8]) -> u64 = "barkdown_build_info"
-    /// Puts About Barkdown first in the application menu, once there is a window.
-    fn add_about() = "barkdown_add_about"
+    fn build_info(mut out: [u8]) -> u64 = "shrike_build_info"
+    /// Puts About Shrike first in the application menu, once there is a window.
+    fn add_about() = "shrike_add_about"
     /// It was chosen since the last time.
-    fn about_chosen() -> bool = "barkdown_about_chosen"
+    fn about_chosen() -> bool = "shrike_about_chosen"
     /// For the tests: chooses item `at` of a menu like the one `ui` makes, and
     /// writes down its items, one a line: title, action, key. Gives the length.
-    fn try_menu(at: u64, mut out: [u8]) -> u64 = "barkdown_try_menu"
-    fn find_assets() = "barkdown_find_assets"
-    fn show_icon() = "barkdown_show_icon"
+    fn try_menu(at: u64, mut out: [u8]) -> u64 = "shrike_try_menu"
+    fn find_assets() = "shrike_find_assets"
+    fn show_icon() = "shrike_show_icon"
     /// Where it was the last time, or half of the screen; remembered as `name`.
-    fn place_window(name: [u8]) = "barkdown_place_window"
+    fn place_window(name: [u8]) = "shrike_place_window"
     /// Files dropped on the window come in like those of another launch.
-    fn accept_drops() = "barkdown_accept_drops"
+    fn accept_drops() = "shrike_accept_drops"
     /// Opens the file at `path` in the user's text editor. False when there is none.
-    fn edit_text(path: [u8]) -> bool = "barkdown_edit_text"
+    fn edit_text(path: [u8]) -> bool = "shrike_edit_text"
     /// Puts the two items for the config file into the app menu.
-    fn add_settings_menu() = "barkdown_add_settings_menu"
+    fn add_settings_menu() = "shrike_add_settings_menu"
     /// Whether the item was chosen since the last time.
-    fn settings_chosen() -> bool = "barkdown_settings_chosen"
-    fn reload_chosen() -> bool = "barkdown_reload_chosen"
-    fn act_on_double_click() = "barkdown_title_bar_double_click"
+    fn settings_chosen() -> bool = "shrike_settings_chosen"
+    fn reload_chosen() -> bool = "shrike_reload_chosen"
+    fn act_on_double_click() = "shrike_title_bar_double_click"
     /// Writes `n` into `out` as `locale` does, without one as the user has it
     /// set in macOS. Gives the length; 0 when it does not fit.
-    fn format_count(n: u64, locale: [u8], mut out: [u8]) -> u64 = "barkdown_format_count"
+    fn format_count(n: u64, locale: [u8], mut out: [u8]) -> u64 = "shrike_format_count"
     /// 1 to always show scrollbars, 2 for less motion, 4 for more contrast.
-    fn scrollbar_wish() -> u32 = "barkdown_scrollbar_wish"
+    fn scrollbar_wish() -> u32 = "shrike_scrollbar_wish"
 }
 
 pub fn main() -> u8 {
@@ -70,10 +70,10 @@ pub fn main() -> u8 {
     }
 }
 
-/// Hands the files to the Barkdown that is running, or becomes that one.
+/// Hands the files to the Shrike that is running, or becomes that one.
 priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
     let home = std.sys.Env.var("HOME") ?? ""
-    let config = barkdown.config.location(home, std.sys.Env.var("XDG_CONFIG_HOME") ?? "")
+    let config = shrike.config.location(home, std.sys.Env.var("XDG_CONFIG_HOME") ?? "")
     // Flags (macOS adds `-psn_...`) are skipped.
     let paths = std.os.args().filter { a => !a.is_empty() && !a.starts_with("-") }.map { p => absolute(p) }
     let packed = std.bytes.Bytes.new()
@@ -82,7 +82,7 @@ priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.de
         packed.push_byte(0)
     }
     // One for each config: another config is another setup, with its own window.
-    let name = std.bytes.of_str("local.barkdown.${barkdown.paths.short_hash(config)}")
+    let name = std.bytes.of_str("local.shrike.${shrike.paths.short_hash(config)}")
     if Mac.hand_over(name, packed.view_of()) || Mac.detach() { return 0 }
     // Two started at once: the other one was faster.
     if !Mac.listen(name) && Mac.hand_over(name, packed.view_of()) { return 0 }
@@ -91,30 +91,30 @@ priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.de
     app.home = home
     app.build = running_build()
     // Without a home folder there is no place for the settings.
-    app.configure(barkdown.config.load(config), if config.starts_with("/") { config } else { "" })
+    app.configure(shrike.config.load(config), if config.starts_with("/") { config } else { "" })
     if !paths.is_empty() { open_all(mut app, paths) }
     run(move app, name)
 }
 
 /// Which build this is.
-priv fn running_build() -> barkdown.state.Build needs { Mac } {
+priv fn running_build() -> shrike.state.Build needs { Mac } {
     let raw = std.bytes.Bytes.zeroed(BUILD_INFO)
     let out: [u8] = raw.slice_mut(0, BUILD_INFO)
     let len = Mac.build_info(mut out)
-    barkdown.state.Build.from_text(std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "")
+    shrike.state.Build.from_text(std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "")
 }
 
 /// An app showing the welcome text, with the caret on a fresh line below it.
-pub fn start_page() -> barkdown.state.App {
-    let page = barkdown.document.Document.new(WELCOME)
+pub fn start_page() -> shrike.state.App {
+    let page = shrike.document.Document.new(WELCOME)
     page.enter_end()
-    let app = barkdown.state.App.new(move page)
+    let app = shrike.state.App.new(move page)
     app.files[0].scroll.wait_for_focus()
     app
 }
 
 /// Opens what later launches and Finder gave. True when there was something.
-priv fn open_handed(mut app: barkdown.state.App) -> bool needs { Mac, std.sys.Fs } {
+priv fn open_handed(mut app: shrike.state.App) -> bool needs { Mac, std.sys.Fs } {
     let len: u64 = 0
     if !Mac.was_called(mut len) { return false }
     let raw = std.bytes.Bytes.zeroed(len)

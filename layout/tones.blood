@@ -1,6 +1,6 @@
 /// The colours of code. They come after the layout: rows are cut where the colour
 /// changes, but nothing moves or wraps in another place.
-namespace barkdown.layout
+namespace shrike.layout
 
 /// Whether code in `language` has any.
 pub fn has_tones(language: str) -> bool { syntax.lang_from_name(lexer_name(language)) != .Plain }
@@ -23,7 +23,7 @@ pub fn tones(code: str, language: str) -> Vec<syntax.Span> {
     let line: Vec<syntax.Span> = []
     let at: u64 = 0
     while at <= code.len() {
-        let end = barkdown.source.line_end(code, at)
+        let end = shrike.source.line_end(code, at)
         syntax.lex_line(mut lexer, code[at..end], mut line)
         for s in line {
             let span = syntax.Span { start: at + s.start, end: at + s.end, tone: if is_inked(s.tone) { s.tone } else { .Plain } }
@@ -36,7 +36,7 @@ pub fn tones(code: str, language: str) -> Vec<syntax.Span> {
 }
 
 /// Gives the pieces of `rows`, which lay out the same code, their `tones`.
-pub fn tint(mut rows: Vec<SourceRow>, tones: Vec<syntax.Span>, measure: (str, barkdown.blocks.RunStyle, f32) -> f32) {
+pub fn tint(mut rows: Vec<SourceRow>, tones: Vec<syntax.Span>, measure: (str, shrike.blocks.RunStyle, f32) -> f32) {
     if tones.is_empty() { return }
     let k: u64 = 0
     for r in mut rows {

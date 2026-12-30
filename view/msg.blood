@@ -1,12 +1,12 @@
 /// Everything the window can ask the app to do.
-namespace barkdown.view
+namespace shrike.view
 
 @derive(Eq, Show)
 pub enum Msg {
     /// A command, from its shortcut or its button.
-    Do(barkdown.config.Command)
+    Do(shrike.config.Command)
     /// Work for the file being shown that needs the disk, a dialog or another app.
-    Queue(barkdown.state.Work)
+    Queue(shrike.state.Work)
     /// Only while the page is edited, or only while it is read.
     Edit(EditMsg)
     Read(ReadMsg)
@@ -16,7 +16,7 @@ pub enum Msg {
     Find(FindMsg)
     Language(LanguageMsg)
     /// Moves the page, not the caret.
-    Travel(barkdown.state.Travel)
+    Travel(shrike.state.Travel)
     Scrollbar(ScrollbarMsg)
     ToggleTask { block: u64, task: u64 }
     /// The pointer button released: a drag-selection ends.

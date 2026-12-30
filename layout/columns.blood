@@ -1,5 +1,5 @@
 /// Table column widths.
-namespace barkdown.layout
+namespace shrike.layout
 
 /// Fits columns of `natural` widths into `avail`: unchanged when they fit, else
 /// narrow columns keep their width and the wide ones share the rest.

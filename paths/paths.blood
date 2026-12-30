@@ -1,5 +1,5 @@
 /// File paths, files on disk, and what link targets in a document mean.
-namespace barkdown.paths
+namespace shrike.paths
 
 /// The last component of `path`.
 pub fn basename(path: str) -> str {

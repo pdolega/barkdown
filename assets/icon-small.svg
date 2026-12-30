@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- The app icon at 64 pixels and below: a thicker perch and no seal, so that the bird stays crisp. The smaller frames are left out of Shrike.icns: macOS scales this one down, but puts those on a grey plate. -->
+  <defs>
+  <linearGradient id="ivory" x1="0" y1="0" x2=".42" y2="1">
+    <stop offset="0" stop-color="#FFFDF7"/>
+    <stop offset=".55" stop-color="#F7F4EC"/>
+    <stop offset="1" stop-color="#E5DFD1"/>
+  </linearGradient>
+  <linearGradient id="wash" x1=".2" y1="0" x2=".7" y2=".95">
+    <stop offset="0" stop-color="#59696F"/>
+    <stop offset=".48" stop-color="#ABB1AD"/>
+    <stop offset="1" stop-color="#E2DED2"/>
+  </linearGradient>
+  <linearGradient id="feather" x1=".2" y1="0" x2=".55" y2=".87">
+    <stop offset="0" stop-color="#59696F"/>
+    <stop offset=".64" stop-color="#192227"/>
+    <stop offset="1" stop-color="#101619"/>
+  </linearGradient>
+  <path id="tile" d="M68 0 H152 C178 0 189 2 200 10 C214 20 220 32 220 69 V151 C220 188 214 200 200 210 C189 218 178 220 152 220 H68 C42 220 31 218 20 210 C6 200 0 188 0 151 V69 C0 32 6 20 20 10 C31 2 42 0 68 0 Z"/>
+  <clipPath id="cut"><use href="#tile"/></clipPath>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3"/></filter>
+  </defs>
+  <g transform="translate(100 100) scale(3.7454545)">
+  <use href="#tile" y="3" fill="#000000" fill-opacity=".3" filter="url(#shadow)"/>
+  <g clip-path="url(#cut)">
+  <use href="#tile" fill="url(#ivory)"/>
+  <g id="bird">
+
+  <!-- Main calligraphic branch -->
+  <path fill="#192227" stroke="#192227" stroke-width="5" stroke-linejoin="round" d="
+    M77 224
+    Q91 197 99 170
+    L100 161L103 159L109 142L104 134L116 139
+    Q129 135 151 121
+    L142 130
+    Q164 119 189 99
+    Q175 116 156 128
+    L164 128L143 135L117 149
+    Q108 153 106 164
+    L95 195L97 191L86 224Z"/>
+
+  <!-- Broken dry-brush edges -->
+  <path fill="#59696F" d="
+    M72 224L97 170L87 198L92 191L79 224Z
+    M103 164L115 144L141 133L114 150Z
+    M92 220L105 177L102 193Z"/>
+
+  <!-- Bare secondary twigs -->
+  <path fill="#192227" stroke="#192227" stroke-width="5" stroke-linejoin="round" d="
+    M139 134L165 96L155 116L158 114L150 129Z
+    M98 178L98 161L92 151L101 159L102 170Z"/>
+
+  <!-- Feet gripping the branch -->
+  <path fill="#192227" stroke="#192227" stroke-width="5" stroke-linejoin="round" d="
+    M97 116L104 115L119 135L128 137L130 142
+    L125 139L115 139L111 145L111 138L115 135Z
+    M83 123L89 121L106 137L110 142L101 141
+    L97 146L98 139L101 137Z"/>
+
+  <!-- Long tapered tail feathers -->
+  <path fill="url(#feather)" d="
+    M72 103L97 111
+    Q68 167 29 192
+    L54 151L38 171Z"/>
+
+  <path fill="#59696F" d="
+    M40 190L86 125Q68 168 40 190Z
+    M27 184L51 146L43 164Z"/>
+
+  <!-- Soft cap, back and torso -->
+  <path fill="url(#wash)" d="
+    M49 148
+    Q57 110 75 84
+    L101 58
+    Q114 25 147 40
+    Q159 45 163 61
+    L154 70
+    Q151 110 124 121
+    Q101 136 72 132Z"/>
+
+  <!-- Paper breast -->
+  <path fill="url(#ivory)" d="
+    M84 126
+    Q110 99 111 77
+    L127 61L154 66
+    Q154 98 128 115
+    Q111 129 84 126Z"/>
+
+  <!-- Fine breast contour -->
+  <path fill="#192227" d="
+    M154 66
+    Q160 92 135 111
+    L141 103L122 119
+    Q151 92 150 69Z"/>
+
+  <!-- Pale eyebrow -->
+  <path fill="#F7F4EC" d="
+    M106 59Q122 44 154 54L161 60L130 66Z"/>
+
+  <!-- Characteristic shrike mask and hooked bill -->
+  <path fill="#192227" d="
+    M103 60
+    Q120 51 142 55
+    L160 59
+    Q182 61 176 74
+    L171 68L155 68
+    Q145 68 136 74
+    L119 74L126 70L109 68L116 64Z"/>
+
+  <path fill="#59696F"
+        d="M156 60Q171 59 176 66L157 63Z"/>
+
+  <circle cx="142" cy="61" r="5.6" fill="#101619"/>
+  <circle cx="143" cy="59.5" r="2" fill="#FFFDF7"/>
+
+  <!-- Folded wing -->
+  <path fill="url(#feather)" d="
+    M47 148
+    Q60 113 76 90
+    Q98 62 120 77
+    Q118 95 92 115
+    L99 112
+    Q76 137 47 148Z"/>
+
+  <path fill="#192227" d="
+    M43 149L75 103
+    Q102 97 111 88
+    Q102 113 69 132
+    L78 129Z"/>
+
+  <!-- White primary feather flash -->
+  <path fill="#F7F4EC" d="
+    M65 124Q85 95 109 93L92 101L100 100Z"/>
+
+  <path fill="#ABB1AD" d="
+    M61 111Q77 75 101 73L84 83L89 82Z
+    M53 142L88 116L73 130Z"/>
+</g>
+  <use href="#tile" fill="none" stroke="#192227" stroke-opacity=".22" stroke-width="2"/>
+  </g>
+  </g>
+</svg>

@@ -16,17 +16,17 @@ And how the parts talk to each other.
 ```mermaid
 sequenceDiagram
   participant U as User
-  participant B as Barkdown
+  participant S as Shrike
   participant M as mermaid
-  U->>B: Press Esc
-  B->>+M: parse(source)
+  U->>S: Press Esc
+  S->>+M: parse(source)
   alt valid
-    M-->>-B: scene
-    B-->>U: Drawing
+    M-->>-S: scene
+    S-->>U: Drawing
   else broken
-    M-->>B: line and reason
+    M-->>S: line and reason
   end
-  Note over U,B: Double-click to edit
+  Note over U,S: Double-click to edit
 ```
 
 Text goes on below it.

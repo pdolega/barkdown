@@ -1,7 +1,7 @@
 /// The scrollbar of the page: how tall its thumb is, where that stands, and where
 /// the page goes when it is dragged. All of it follows from the scroll offset and
 /// the heights of the blocks, of which many are guesses.
-namespace barkdown.state
+namespace shrike.state
 
 /// Kept free above and below the thumb at the ends of the page.
 pub const THUMB_INSET: f32 = 3.0

@@ -1,7 +1,7 @@
 /// Reading mode: selecting on the finished page, and showing what is selected.
 /// The selection is the document's own, in source offsets, so that a search uses
 /// it as well and editing goes on from there.
-namespace barkdown.view
+namespace shrike.view
 
 /// A hand is never quite still: a press that moves less than this is a click.
 priv const SHAKE: f32 = 4.0
@@ -10,20 +10,20 @@ priv const SHAKE: f32 = 4.0
 priv struct PageBlock {
     ix: u64
     top: f32
-    rows: Vec<barkdown.layout.RenderedRow>
+    rows: Vec<shrike.layout.RenderedRow>
 }
 
 /// Box `k` of what is marked in block `ix`.
 pub fn mark_id(ix: u64, k: u64) -> ui.Id { block_id(ix).child("marked").child("marks").index(k).child("m") }
 
 /// Events on the column, whose text starts `margin` from its left.
-priv fn reading_reply(app: barkdown.state.App, pages: Vec<PageBlock>, margin: f32, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+priv fn reading_reply(app: shrike.state.App, pages: Vec<PageBlock>, margin: f32, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     let doc = app.file().doc
     let left = ev.x - margin
     if pages.is_empty() { return .Pass }
     let k = pages.find_index({ p => p.top > ev.y }) ?? pages.len()
     let page = pages[std.num.max(k, 1) - 1]
-    let link = barkdown.layout.link_at_point(page.rows, left, ev.y - page.top)
+    let link = shrike.layout.link_at_point(page.rows, left, ev.y - page.top)
     match ev.kind {
         .Down { button, clicks } => {
             // Else the page behind would take it for a press beside the text.
@@ -60,15 +60,15 @@ priv fn reading_reply(app: barkdown.state.App, pages: Vec<PageBlock>, margin: f3
     }
 }
 
-priv fn has_selection(doc: barkdown.document.Document) -> bool { if doc.selection() is .Some((a, b)) { a != b } else { false } }
+priv fn has_selection(doc: shrike.document.Document) -> bool { if doc.selection() is .Some((a, b)) { a != b } else { false } }
 
 /// The document offset of what is drawn at a point of the column.
-priv fn offset_in(doc: barkdown.document.Document, page: PageBlock, x: f32, y: f32) -> u64 {
-    barkdown.layout.source_at_point(page.rows, x, y - page.top) ?? doc.blocks[page.ix].start
+priv fn offset_in(doc: shrike.document.Document, page: PageBlock, x: f32, y: f32) -> u64 {
+    shrike.layout.source_at_point(page.rows, x, y - page.top) ?? doc.blocks[page.ix].start
 }
 
 /// What is selected, when that reaches into block `ix`.
-priv fn selected_in(doc: barkdown.document.Document, ix: u64) -> Option<(u64, u64)> {
+priv fn selected_in(doc: shrike.document.Document, ix: u64) -> Option<(u64, u64)> {
     let .Some((anchor, caret)) = doc.selection() else { return .None }
     let (lo, hi) = (std.num.min(anchor, caret), std.num.max(anchor, caret))
     if lo == hi || lo >= doc.blocks[ix].end || hi <= doc.blocks[ix].start { .None } else { .Some((lo, hi)) }
@@ -79,7 +79,7 @@ priv const ENDLESS: f32 = 1000000.0
 
 /// What is selected, as it is drawn; blocks are a blank line apart. It may reach
 /// past what is drawn, so it is put together from the blocks themselves.
-pub fn selected_text(app: barkdown.state.App) -> str {
+pub fn selected_text(app: shrike.state.App) -> str {
     let doc = app.file().doc
     let out = ""
     for ix in 0..doc.blocks.len() {
@@ -94,7 +94,7 @@ pub fn selected_text(app: barkdown.state.App) -> str {
 }
 
 /// Puts together what `lo..hi` of the document is drawn as in one block, with the
-/// same result as `barkdown.layout.drawn_text` of its rows where no line wraps.
+/// same result as `shrike.layout.drawn_text` of its rows where no line wraps.
 priv struct Copying {
     pen: Pen
     lo: u64
@@ -131,7 +131,7 @@ priv fn Copying.take_plain(mut c: Copying, text: str, at: u64) {
     if from < to { c.take(text[text.floor_char_boundary(from - at)..text.floor_char_boundary(to - at)]) }
 }
 
-priv fn Copying.add(mut c: Copying, node: barkdown.blocks.Node) {
+priv fn Copying.add(mut c: Copying, node: shrike.blocks.Node) {
     match node {
         .Heading { runs, .. } | .Para { runs } => c.add_runs(runs, "\n")
         .Code { text, lines, .. } => c.add_lines(if text.ends_with("\n") { text[0..text.len() - 1] } else { text }, lines)
@@ -147,7 +147,7 @@ priv fn Copying.add(mut c: Copying, node: barkdown.blocks.Node) {
             let ink = Pen { app: c.pen.app, block: c.pen.block }
             aside.col("aside", ui.Box { w: .Fill }) { mut v => { let _ = ink.render(node, Spot { width: ENDLESS }, mut v) } }
             if !ink.rows.any({ r => r.pieces.any({ piece => piece.whole }) }) { return c.add_lines(code, lines) }
-            let whole = barkdown.layout.drawn_text(ink.rows, c.lo, c.hi)
+            let whole = shrike.layout.drawn_text(ink.rows, c.lo, c.hi)
             c.new_line("\n")
             if !whole.is_empty() { c.take(whole) }
         }
@@ -174,7 +174,7 @@ priv fn Copying.add(mut c: Copying, node: barkdown.blocks.Node) {
 priv fn Copying.add_lines(mut c: Copying, text: str, lines: Vec<u64>) {
     let (k, from) = (0u64, 0u64)
     while from <= text.len() {
-        let end = barkdown.source.line_end(text, from)
+        let end = shrike.source.line_end(text, from)
         let at = c.pen.line_at(lines, k)
         c.new_line("\n")
         if end > from { c.take_plain(text[from..end], at) } else if at >= c.lo && at < c.hi { c.take("") }
@@ -183,7 +183,7 @@ priv fn Copying.add_lines(mut c: Copying, text: str, lines: Vec<u64>) {
     }
 }
 
-priv fn Copying.add_runs(mut c: Copying, runs: Vec<barkdown.blocks.Run>, apart: str) {
+priv fn Copying.add_runs(mut c: Copying, runs: Vec<shrike.blocks.Run>, apart: str) {
     c.new_line(apart)
     for run in runs {
         // Its alt text stands for a picture that is not loaded.
@@ -191,7 +191,7 @@ priv fn Copying.add_runs(mut c: Copying, runs: Vec<barkdown.blocks.Run>, apart: 
     }
 }
 
-priv fn Copying.add_run(mut c: Copying, run: barkdown.blocks.Run) {
+priv fn Copying.add_run(mut c: Copying, run: shrike.blocks.Run) {
     if run.hard { return c.new_line("\n") }
     // A line does not begin with spaces.
     let skip = if c.begun || run.image is .Some(_) { 0 } else { std.text.skip_bytes(run.text, 0) { b => b == ' ' || b == '\t' } }
@@ -205,7 +205,7 @@ priv fn Copying.add_run(mut c: Copying, run: barkdown.blocks.Run) {
 }
 
 /// Whether block `ix` has something to mark.
-priv fn is_marked(app: barkdown.state.App, ix: u64) -> bool {
+priv fn is_marked(app: shrike.state.App, ix: u64) -> bool {
     if !app.is_reading() || selected_in(app.file().doc, ix) is .None { return false }
     // Not the match of an earlier search, while this one finds nothing.
     if app.file().find is .Some(find) { find.has_match() || !find.is_showing(app.file().doc) } else { true }
@@ -213,13 +213,13 @@ priv fn is_marked(app: barkdown.state.App, ix: u64) -> bool {
 
 /// Over the text, so see-through: where its rows are is known only once drawn.
 /// A match gets an outline, a selection the usual shade.
-priv fn draw_marks(app: barkdown.state.App, ix: u64, rows: Vec<barkdown.layout.RenderedRow>, mut v: ui.View<Msg>) {
+priv fn draw_marks(app: shrike.state.App, ix: u64, rows: Vec<shrike.layout.RenderedRow>, mut v: ui.View<Msg>) {
     let doc = app.file().doc
     let light = app.look().light
     let .Some((lo, hi)) = selected_in(doc, ix) else { return }
     let is_match = if app.file().find is .Some(find) { find.is_showing(doc) } else { false }
     let style = v.style(if is_match { ui.Style { bg: .Some(mark_tint(light)), border: .Some(mark_edge(light)), border_w: 1.0, radius: 4.0 } } else { ui.Style { bg: .Some(select_tint(light)) } })
-    let boxes = barkdown.layout.marked(rows, lo, hi, is_match)
+    let boxes = shrike.layout.marked(rows, lo, hi, is_match)
     v.stack("marks", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         for k in 0..boxes.len() {
             // The outline stands a little off the letters.

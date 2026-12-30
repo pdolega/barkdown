@@ -1,6 +1,6 @@
 /// Minimal palette and typography, after Omawrite: IBM Plex Mono, or Literata
 /// for the text if the user likes a serif, one ink, one faint, one hairline per mode, nothing else.
-namespace barkdown.view
+namespace shrike.view
 
 // The bundled fonts: regular, italic, bold and bold italic, in four slots each.
 // The first 16 slots are the system's. Semibold is bold enough for Literata.
@@ -8,6 +8,8 @@ priv const PLEX: u8 = 16
 priv const PLEX_FILES: [str; 4] = ["IBMPlexMono-Regular", "IBMPlexMono-Italic", "IBMPlexMono-Bold", "IBMPlexMono-BoldItalic"]
 priv const LITERATA: u8 = 20
 priv const LITERATA_FILES: [str; 4] = ["Literata-Regular", "Literata-Italic", "Literata-SemiBold", "Literata-SemiBoldItalic"]
+/// The name of the app is set in what macOS has: New York, or else Georgia.
+priv const WORDMARK: u8 = 24
 /// Literata's letters are smaller than Plex Mono's, so it gets more.
 priv const SERIF_SIZE: f32 = 17.0 / 15.0
 
@@ -83,6 +85,7 @@ priv const TITLE_PT: f32 = 12.5
 /// there.
 pub fn register_plex(mut sh: ui.Window) -> bool needs { ui.WindowHost } { register(mut sh, PLEX, PLEX_FILES) }
 pub fn register_literata(mut sh: ui.Window) -> bool needs { ui.WindowHost } { register(mut sh, LITERATA, LITERATA_FILES) }
+pub fn register_wordmark(mut sh: ui.Window) -> bool needs { ui.WindowHost } { sh.font(WORDMARK, "New York", 0) || sh.font(WORDMARK, "Georgia", 0) }
 
 priv fn register(mut sh: ui.Window, first: u8, files: [str; 4]) -> bool needs { ui.WindowHost } {
     for i in 0..files.len() { if !sh.font(first + i.to_u8(), "assets/fonts/${files[i]}.ttf", 0) { return false } }
@@ -91,41 +94,41 @@ priv fn register(mut sh: ui.Window, first: u8, files: [str; 4]) -> bool needs { 
 
 /// The font of text in one inline style; code and markers are always mono.
 /// `size` is what mono has.
-priv fn font_for(style: barkdown.blocks.RunStyle, look: barkdown.state.Look, size: f32) -> ui.Font {
+priv fn font_for(style: shrike.blocks.RunStyle, look: shrike.state.Look, size: f32) -> ui.Font {
     if look.serif && !style.is_mono() { ui.Font.sized(size * SERIF_SIZE, LITERATA + cut_of(style)) } else { mono_font(style, look, size) }
 }
 
-priv fn mono_font(style: barkdown.blocks.RunStyle, look: barkdown.state.Look, size: f32) -> ui.Font {
+priv fn mono_font(style: shrike.blocks.RunStyle, look: shrike.state.Look, size: f32) -> ui.Font {
     ui.Font.sized(size, if look.plex { PLEX + cut_of(style) } else { ui.FACE_MONO })
 }
 
 /// Which of a font's four files a style is set in.
-priv fn cut_of(style: barkdown.blocks.RunStyle) -> u8 { (if style.bold { 2 } else { 0 }) + (if style.italic { 1 } else { 0 }) }
+priv fn cut_of(style: shrike.blocks.RunStyle) -> u8 { (if style.bold { 2 } else { 0 }) + (if style.italic { 1 } else { 0 }) }
 
 /// What a line of the text's font needs of the size: Literata has long tails.
-priv fn tight(look: barkdown.state.Look) -> f32 { if look.serif { 1.485 * SERIF_SIZE } else { barkdown.layout.TIGHT } }
+priv fn tight(look: shrike.state.Look) -> f32 { if look.serif { 1.485 * SERIF_SIZE } else { shrike.layout.TIGHT } }
 
 /// How much lower than mono the serif's baseline is in a line, both being
 /// centred. Mono parts, bullets and lines go down by it to stand level.
-priv fn sink(look: barkdown.state.Look, size: f32) -> f32 { if look.serif { size * 0.1175 } else { 0.0 } }
+priv fn sink(look: shrike.state.Look, size: f32) -> f32 { if look.serif { size * 0.1175 } else { 0.0 } }
 
 /// The font of code, the title strip and the bars.
-priv fn bar_font(look: barkdown.state.Look, size: f32) -> ui.Font { mono_font(barkdown.blocks.RunStyle {}, look, size) }
+priv fn bar_font(look: shrike.state.Look, size: f32) -> ui.Font { mono_font(shrike.blocks.RunStyle {}, look, size) }
 
 /// The font of code in colours; a slanted letter is as wide.
-priv fn tone_font(tone: syntax.Tone, look: barkdown.state.Look, size: f32) -> ui.Font { mono_font(barkdown.blocks.RunStyle { italic: tone is .Comment }, look, size) }
+priv fn tone_font(tone: syntax.Tone, look: shrike.state.Look, size: f32) -> ui.Font { mono_font(shrike.blocks.RunStyle { italic: tone is .Comment }, look, size) }
 
 /// Ink of one inline style; `quiet` text (quotes) is dimmed.
-priv fn ink_for(style: barkdown.blocks.RunStyle, quiet: bool, look: barkdown.state.Look) -> ui.Color {
+priv fn ink_for(style: shrike.blocks.RunStyle, quiet: bool, look: shrike.state.Look) -> ui.Color {
     if style.link { link(look.light) } else if quiet { quoted(look.light) } else if style.bold { strong(look.light) } else { paper(look.light) }
 }
 
 /// How wide a character of body text is, on average.
-priv fn char_width(look: barkdown.state.Look) -> f32 { (if look.serif { 0.5225 } else { 0.6 }) * barkdown.layout.BODY_PT * look.scale }
+priv fn char_width(look: shrike.state.Look) -> f32 { (if look.serif { 0.5225 } else { 0.6 }) * shrike.layout.BODY_PT * look.scale }
 
 /// Column width in a window `window_w` points wide, never wider than the window
 /// without its side margins.
-priv fn column_width(look: barkdown.state.Look, window_w: f32) -> f32 {
+priv fn column_width(look: shrike.state.Look, window_w: f32) -> f32 {
     let avail = window_w - 2.0 * SIDE_PAD
     // Counted in characters, so that larger text keeps its line breaks.
     let char_w = char_width(look)

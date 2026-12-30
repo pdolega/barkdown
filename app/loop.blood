@@ -1,5 +1,5 @@
 /// The window loop: draws, routes input, and does what follows from it.
-namespace barkdown.app
+namespace shrike.app
 
 /// How often to look whether another program changed the file, though nobody
 /// touches the window.
@@ -26,8 +26,8 @@ struct Turn {
     wanted: Vec<str> = []
 }
 
-priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
-    let r = ui.app.Runner.open<ui.app.Main, barkdown.view.Msg>()
+priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let r = ui.app.Runner.open<ui.app.Main, shrike.view.Msg>()
     defer r.close()
     let t = Turn {}
     let whole = true
@@ -35,7 +35,7 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
     while !r.should_exit() && !app.quit {
         whole = false
         take_about(mut r, mut app)
-        let wish = barkdown.state.Wish.of_bits(Mac.scrollbar_wish())
+        let wish = shrike.state.Wish.of_bits(Mac.scrollbar_wish())
         if wish != app.scrollbar.wish {
             app.scrollbar.wish = wish
             redraw(mut r)
@@ -73,14 +73,14 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
 }
 
 /// Queues what was chosen in the app menu.
-priv fn take_menu(mut app: barkdown.state.App) needs { Mac } {
+priv fn take_menu(mut app: shrike.state.App) needs { Mac } {
     if Mac.settings_chosen() { app.queue(.EditSettings) }
     if Mac.reload_chosen() { app.queue(.ReloadSettings) }
 }
 
 /// Hands the config file to a text editor when that was asked for. True when
 /// there is something to tell.
-priv fn open_settings(mut app: barkdown.state.App) -> bool needs { Mac } {
+priv fn open_settings(mut app: shrike.state.App) -> bool needs { Mac } {
     if !std.mem.replace(mut app.edit_settings, false) { return false }
     app.status = if Mac.edit_text(std.bytes.of_str(app.settings_file.path)) { "Settings opened in a text editor" } else { "Could not open ${app.settings_file.path}" }
     true
@@ -90,30 +90,31 @@ priv fn open_settings(mut app: barkdown.state.App) -> bool needs { Mac } {
 /// in `rest`, or it is time to look at the file.
 fn sleep_ms(rest: Option<u64>) -> u64 { std.num.min(rest ?? LOOK_EVERY_NS, LOOK_EVERY_NS) / 1_000_000 + 1 }
 
-fn show_window(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, app: barkdown.state.App) needs { ui.WindowHost } {
+fn show_window(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App) needs { ui.WindowHost } {
     r.sh.clear()
-    r.sh.window_with(ui.app.MAIN, "${if app.files[app.active].doc.file.dirty { "● " } else { "" }}${app.file().name()} — Barkdown", ui.app.WindowSpec {
+    r.sh.window_with(ui.app.MAIN, "${if app.files[app.active].doc.file.dirty { "● " } else { "" }}${app.file().name()} — Shrike", ui.app.WindowSpec {
         // `tabbed` leaves Cmd+W to the app; Close Window is Cmd+Shift+W then.
         kind: .Standard { initial_size: ui.app.Size { w: 820.0, h: 640.0 }, tabbed: true }
         theme: if app.config.light { .Light } else { .Dark }
     })
     // The close button and Quit both come as this message: the window stays
     // until the app says so.
-    r.sh.on_close(barkdown.view.Msg.Queue(.Quit))
+    r.sh.on_close(shrike.view.Msg.Queue(.Quit))
     r.reconcile_windows()
 }
 
 /// Registers the bundled faces. False while there is no window yet.
-priv fn load_fonts(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) -> bool needs { ui.WindowHost } {
+priv fn load_fonts(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) -> bool needs { ui.WindowHost } {
     r.with_window(ui.app.MAIN) { mut sh =>
-        app.has_literata = barkdown.view.register_literata(mut sh)
-        app.has_plex = barkdown.view.register_plex(mut sh)
+        app.has_literata = shrike.view.register_literata(mut sh)
+        app.has_plex = shrike.view.register_plex(mut sh)
+        app.has_wordmark = shrike.view.register_wordmark(mut sh)
         app.check_font()
     }
 }
 
 /// Draws and routes everything pending. True when the app was asked to quit.
-fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: Turn) -> bool needs { Mac, ui.WindowHost } {
+fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) -> bool needs { Mac, ui.WindowHost } {
     let step = r.begin_pre_shell()
     loop {
         match move step {
@@ -134,7 +135,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.
                     defer r.restore_slot(slot, move lease)
                     // A probe is thrown away: the change would never be shown.
                     if !lease.session.scene.draft.is_probe { let _ = write_count(mut app, t.locale) }
-                    if lease.session.scene.draft.is_probe && lease.session.scene.focused() != barkdown.view.scrollbar_id() { t.typing = typing_in(lease.session.scene, app) }
+                    if lease.session.scene.draft.is_probe && lease.session.scene.focused() != shrike.view.scrollbar_id() { t.typing = typing_in(lease.session.scene, app) }
                     draw_page(mut lease.session.scene, mut app)
                 }
                 t.laid_out = true
@@ -157,7 +158,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.
 }
 
 /// Everything that follows from the turn's messages.
-fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: Turn) needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     // A resize lays out against the previous viewport for one frame; draw
     // again once the size settles, so the column centers.
     if r.window(ui.app.MAIN) is .Some(info) && (info.w != t.size.w || info.h != t.size.h) {
@@ -202,7 +203,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
 
 /// Writes the word count of the file being shown the way macOS writes numbers
 /// now. True when that is not what it was.
-priv fn write_count(mut app: barkdown.state.App, locale: str) -> bool needs { Mac } {
+priv fn write_count(mut app: shrike.state.App, locale: str) -> bool needs { Mac } {
     let n = app.file().doc.words()
     let now = Option.Some((n, format_count(n, locale)))
     if app.counted == now { return false }
@@ -220,27 +221,27 @@ fn format_count(n: u64, locale: str) -> str needs { Mac } {
 }
 
 /// What the pointer looks like where it is now.
-pub fn pointer_over(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> ui.PointerCursor {
+pub fn pointer_over(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> ui.PointerCursor {
     let over = w.hovered()
     // The sidebar's edge shows that it can be dragged.
-    if over == barkdown.view.grip_id() { return .ResizeEW }
+    if over == shrike.view.grip_id() { return .ResizeEW }
     if app.is_reading() { return .Default }
     // Right after reading, nothing is hovered until the pointer moves.
     if over.is_none() {
-        return if w.rect_of(barkdown.view.scroll_id()) is .Some(r) && r.contains(w.eph.pointer_x, w.eph.pointer_y) { .Text } else { .Default }
+        return if w.rect_of(shrike.view.scroll_id()) is .Some(r) && r.contains(w.eph.pointer_x, w.eph.pointer_y) { .Text } else { .Default }
     }
     // An empty page has nothing drawn, but its first block is there to click.
-    let is_text = over == barkdown.view.scroll_id() || over == barkdown.view.gap_editor_id() || over == barkdown.view.block_id(0) || app.file().page.drawn_one({ ix => barkdown.view.block_id(ix) == over }) is .Some(_)
+    let is_text = over == shrike.view.scroll_id() || over == shrike.view.gap_editor_id() || over == shrike.view.block_id(0) || app.file().page.drawn_one({ ix => shrike.view.block_id(ix) == over }) is .Some(_)
     if is_text { .Text } else { .Default }
 }
 
 /// Draws again right away instead of waiting for the next event.
-priv fn redraw(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) {
+priv fn redraw(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>) {
     r.invalidate(ui.app.MAIN)
     r.wake_now()
 }
 
-priv fn use_clipboard(host: u64, mut app: barkdown.state.App, job: barkdown.state.Job) needs { ui.WindowHost } {
+priv fn use_clipboard(host: u64, mut app: shrike.state.App, job: shrike.state.Job) needs { ui.WindowHost } {
     if host == 0 { return }
     if job.work is .WriteClipboard(text) { let _ = ui.engine.host_clipboard_write(host, text) }
     if job.work is .ReadClipboard {
@@ -252,24 +253,24 @@ priv fn use_clipboard(host: u64, mut app: barkdown.state.App, job: barkdown.stat
 }
 
 /// Does what was chosen in the menu bar since the last turn, if it was About.
-fn take_about(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { Mac } {
+fn take_about(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) needs { Mac } {
     if Mac.about_chosen() && open_about(mut app) { redraw(mut r) }
 }
 
-/// About Barkdown in the menu bar: opens the panel, or leaves it open. True when
+/// About Shrike in the menu bar: opens the panel, or leaves it open. True when
 /// it was closed.
-fn open_about(mut app: barkdown.state.App) -> bool {
+fn open_about(mut app: shrike.state.App) -> bool {
     if app.about { return false }
     // What it wants to have the keyboard gets it by `wait_for_focus`.
-    on(mut app, .Do(.About), mut ui.Cmds.new<barkdown.view.Msg>())
+    on(mut app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>())
     app.about
 }
 
 /// The picture for the About panel, once that is open. True when it is new.
-priv fn load_icon(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) -> bool needs { ui.WindowHost, std.sys.Fs } {
+priv fn load_icon(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) -> bool needs { ui.WindowHost, std.sys.Fs } {
     if !app.about || app.icon is .Some(_) { return false }
     let id = ui.ImageId.none()
-    if barkdown.pictures.read("assets/icon.png") is .Some(decoded) {
+    if shrike.pictures.read("assets/icon.png") is .Some(decoded) {
         let px = decoded.pixels
         let _ = r.with_window(ui.app.MAIN) { mut sh => id = sh.upload_image(px.pixels.view_of(), px.w.to_u64(), px.h.to_u64()) }
     }
@@ -279,14 +280,14 @@ priv fn load_icon(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app:
 
 /// Brings the window's pictures in line with the file being shown, loading one
 /// per turn so that a page full of them stays usable. True when something changed.
-priv fn load_pictures(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: Turn, look: bool) -> bool needs { ui.WindowHost, std.sys.Fs } {
+priv fn load_pictures(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn, look: bool) -> bool needs { ui.WindowHost, std.sys.Fs } {
     let ix = app.active
     let now = (app.files[ix].id, app.files[ix].doc.version, app.files[ix].doc.file.path.clone() ?? "")
     if look || t.pictured != now {
-        let shown = barkdown.pictures.shown(app.files[ix].doc.blocks, app.files[ix].doc.text, app.files[ix].doc.file.path)
+        let shown = shrike.pictures.shown(app.files[ix].doc.blocks, app.files[ix].doc.text, app.files[ix].doc.file.path)
         app.drop_stale_pictures(ix, shown)
         t.pictured = move now
-        t.wanted = barkdown.pictures.missing(app.files[ix].pictures, shown)
+        t.wanted = shrike.pictures.missing(app.files[ix].pictures, shown)
         app.make_room_for_pictures(t.wanted.len())
         // Taken from the end: the top of the document comes first.
         t.wanted.reverse()
@@ -298,8 +299,8 @@ priv fn load_pictures(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut 
     }
     let path = t.wanted.pop() ?? ""
     if path.is_empty() { return changed }
-    let p = barkdown.pictures.Picture { path: path.clone(), stamp: barkdown.paths.stamp(path) }
-    if barkdown.pictures.read(path) is .Some(decoded) {
+    let p = shrike.pictures.Picture { path: path.clone(), stamp: shrike.paths.stamp(path) }
+    if shrike.pictures.read(path) is .Some(decoded) {
         p.w = decoded.w
         p.h = decoded.h
         let px = decoded.pixels

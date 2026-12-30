@@ -1,5 +1,5 @@
 // Mermaid diagrams: drawn on the page, their source while they are edited.
-namespace barkdown.tests
+namespace shrike.tests
 
 const FLOW: str = "```mermaid\nflowchart LR\n  A[Start] --> B[Finish]\n```"
 const SEQUENCE: str = "```mermaid\nsequenceDiagram\n  Alice->>Bob: Hello\n```"
@@ -168,7 +168,7 @@ test "a diagram wider or bigger than the page shrinks into the column, whole" {
     let people = std.text.join([" P${i}->>P${i + 1}: message number ${i}\n" for i in 0..20], "")
     for (source, last) in [("flowchart LR\n${chain}", "Step number 40"), ("flowchart TD\n${fan}", "Leaf number 79"), ("sequenceDiagram\n${people}", "message number 19")] {
         let d = open("```mermaid\n${source}```")
-        let column = rect(d, barkdown.view.column_id())
+        let column = rect(d, shrike.view.column_id())
         assert paints(d, last)
         for text in painted(d) {
             let r = live_rect(d, text)
@@ -180,7 +180,7 @@ test "a diagram wider or bigger than the page shrinks into the column, whole" {
 }
 test "a small diagram is centred and grows with the text size" {
     let d = open(FLOW)
-    let column = rect(d, barkdown.view.column_id())
+    let column = rect(d, shrike.view.column_id())
     let (a, b) = (live_rect(d, "Start"), live_rect(d, "Finish"))
     assert (a.x - column.x - (column.x + column.w - b.x - b.w)).abs() < 12.0
     let app = showing(FLOW)
@@ -195,6 +195,6 @@ test "while reading a diagram is not edited; it is copied and found as its sourc
     assert copied(mut d) == "above\n\nflowchart LR\n  A[Start] --> B[Finish]\n\nbelow"
     hit(mut d, .Char { ch: 'f' }, CMD)
     say(mut d, "Finish")
-    let (mark, label) = (rect(d, barkdown.view.mark_id(1, 0)), live_rect(d, "Finish"))
+    let (mark, label) = (rect(d, shrike.view.mark_id(1, 0)), live_rect(d, "Finish"))
     assert mark.w > 0.0 && mark.x <= label.x && mark.x + mark.w >= label.x + label.w && mark.y <= label.y
 }

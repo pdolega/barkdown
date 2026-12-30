@@ -1,6 +1,6 @@
 /// Bold and italic (Cmd+B, Cmd+I) on the raw source: marks go on or come off so
 /// that the selected text ends up formatted, whatever marks it touches.
-namespace barkdown.document
+namespace shrike.document
 
 /// One change to the source: `del` bytes go at `at`, then `ins` comes in.
 struct MarkEdit {
@@ -15,12 +15,12 @@ struct MarkEdit {
 priv struct Part {
     lo: u64
     hi: u64
-    pairs: Vec<barkdown.source.Pair>
+    pairs: Vec<shrike.source.Pair>
 }
 
 /// The format being toggled and its mark.
 priv struct Format {
-    kind: barkdown.source.PairKind
+    kind: shrike.source.PairKind
     mark: str
 }
 
@@ -32,9 +32,9 @@ pub fn Editor.toggle_mark(mut e: Editor, bold: bool) -> Vec<MarkEdit> {
     let (lo, hi) = if e.has_selection() { e.span() } else { word_around(e.text, e.sel.caret) }
     if lo == hi { return toggle_empty(mut e, f.mark) }
     let parts: Vec<Part> = []
-    for s in barkdown.blocks.prose(e.text) {
+    for s in shrike.blocks.prose(e.text) {
         let (a, b) = trimmed(e.text, std.num.max(lo, s.start), std.num.min(hi, s.end))
-        if a < b { parts.push(Part { lo: a, hi: b, pairs: barkdown.source.pairs_in(e.text, s.start, s.end) }) }
+        if a < b { parts.push(Part { lo: a, hi: b, pairs: shrike.source.pairs_in(e.text, s.start, s.end) }) }
     }
     if parts.is_empty() { return [] }
     // The marks come off only when all of the selection has them.
@@ -62,7 +62,7 @@ pub fn Editor.toggle_mark(mut e: Editor, bold: bool) -> Vec<MarkEdit> {
 priv fn toggle_empty(mut e: Editor, mark: str) -> Vec<MarkEdit> {
     let at = e.sel.caret
     let left = at - std.text.rskip_bytes(e.text, at) { b => b == '*' }
-    let run = std.num.min(left, barkdown.source.run_len(e.text, at, e.text.len(), '*'))
+    let run = std.num.min(left, shrike.source.run_len(e.text, at, e.text.len(), '*'))
     let k = mark.len()
     if if k == 2 { run >= 2 } else { run % 2 == 1 } {
         e.replace(at - k, at + k, "")
@@ -70,11 +70,11 @@ priv fn toggle_empty(mut e: Editor, mark: str) -> Vec<MarkEdit> {
     }
     // Only in prose, behind the markers of its line. Where nothing is written yet
     // a letter shows what it would be.
-    let (start, end) = (barkdown.source.line_start(e.text, at), barkdown.source.line_end(e.text, at))
-    let body = barkdown.source.text_start(e.text, start, end)
+    let (start, end) = (shrike.source.line_start(e.text, at), shrike.source.line_end(e.text, at))
+    let body = shrike.source.text_start(e.text, start, end)
     if at < body && !e.text[start..end].trim().is_empty() { return [] }
     let text = if e.text[body..end].trim().is_empty() { "${e.text[0..at]}x${e.text[at..]}" } else { e.text.clone() }
-    if !barkdown.blocks.prose(text).any({ s => at >= s.start && at <= barkdown.source.line_end(text, s.end) }) { return [] }
+    if !shrike.blocks.prose(text).any({ s => at >= s.start && at <= shrike.source.line_end(text, s.end) }) { return [] }
     e.replace(at, at, "${mark}${mark}")
     e.set_caret(at + k, false)
     [MarkEdit { at, ins: "${mark}${mark}" }]
@@ -129,7 +129,7 @@ priv fn mark_rest(text: str, from: u64, to: u64, f: Format, mut edits: Vec<MarkE
 }
 
 /// `lo..hi`, grown over every pair it does not hold yet but `takes`.
-priv fn grown(pairs: Vec<barkdown.source.Pair>, lo: u64, hi: u64, takes: |barkdown.source.Pair, u64, u64| -> bool) -> (u64, u64) {
+priv fn grown(pairs: Vec<shrike.source.Pair>, lo: u64, hi: u64, takes: |shrike.source.Pair, u64, u64| -> bool) -> (u64, u64) {
     let a = lo
     let b = hi
     let moved = true
@@ -146,10 +146,10 @@ priv fn grown(pairs: Vec<barkdown.source.Pair>, lo: u64, hi: u64, takes: |barkdo
 }
 
 /// Whether all text of the part already has the format.
-priv fn all_marked(text: str, part: Part, kind: barkdown.source.PairKind) -> bool {
+priv fn all_marked(text: str, part: Part, kind: shrike.source.PairKind) -> bool {
     let any = false
     for i in part.lo..part.hi {
-        if barkdown.source.is_blank(text.byte(i)) { continue }
+        if shrike.source.is_blank(text.byte(i)) { continue }
         if part.pairs.any({ p => (i >= p.open && i < p.inner) || (i >= p.inner_end && i < p.end) }) { continue }
         if !part.pairs.any({ p => p.kind == kind && i >= p.inner && i < p.inner_end }) { return false }
         any = true
@@ -195,18 +195,18 @@ priv fn trimmed(text: str, lo: u64, hi: u64) -> (u64, u64) {
     if lo >= hi { return (lo, lo) }
     let a = lo
     let b = hi
-    while a < b && barkdown.source.is_blank(text.byte(a)) {
+    while a < b && shrike.source.is_blank(text.byte(a)) {
         a += 1
-        if text.byte(a - 1) == '\n' { a = barkdown.source.quote_end(text, a, b) }
+        if text.byte(a - 1) == '\n' { a = shrike.source.quote_end(text, a, b) }
     }
     while b > a {
-        if barkdown.source.is_blank(text.byte(b - 1)) {
+        if shrike.source.is_blank(text.byte(b - 1)) {
             b -= 1
             continue
         }
         // Only a quote marker left of here on this line: it goes too.
-        let start = barkdown.source.line_start(text, b)
-        if start <= a || !barkdown.source.is_only(text[start..b], "> ") { break }
+        let start = shrike.source.line_start(text, b)
+        if start <= a || !shrike.source.is_only(text[start..b], "> ") { break }
         b = start
     }
     (a, b)

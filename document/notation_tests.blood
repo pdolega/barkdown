@@ -1,10 +1,10 @@
 // How the tests write an edited document: `‸` is the caret, `«…»` a selection.
-namespace barkdown.tests
+namespace shrike.tests
 
 /// The document drawn as `case`, being edited there.
-fn doc(case: str) -> barkdown.document.Document {
+fn doc(case: str) -> shrike.document.Document {
     let text = case.replace("‸", "").replace("«", "").replace("»", "")
-    let d = barkdown.document.Document.new(text)
+    let d = shrike.document.Document.new(text)
     if d.blocks.is_empty() {
         let _ = d.enter(0, 0)
         return d
@@ -24,7 +24,7 @@ fn doc(case: str) -> barkdown.document.Document {
 }
 
 /// `d` in the same notation.
-fn drawn(d: barkdown.document.Document) -> str {
+fn drawn(d: shrike.document.Document) -> str {
     let .Some((anchor, caret)) = d.selection() else { return d.text.clone() }
     let lo = std.num.min(std.num.min(anchor, caret), d.text.len())
     let hi = std.num.min(std.num.max(anchor, caret), d.text.len())
@@ -32,7 +32,7 @@ fn drawn(d: barkdown.document.Document) -> str {
     "${d.text[0..lo]}«${d.text[lo..hi]}»${d.text[hi..]}"
 }
 
-fn press(mut d: barkdown.document.Document, key: ui.KeyIn) { let _ = d.key(key, ui.Mods {}) }
+fn press(mut d: shrike.document.Document, key: ui.KeyIn) { let _ = d.key(key, ui.Mods {}) }
 
 /// `case` after one key press.
 fn after(case: str, key: ui.KeyIn) -> str { after_with(case, key, ui.Mods {}) }
@@ -49,8 +49,8 @@ fn after_typing(case: str, text: str) -> str {
     drawn(d)
 }
 
-fn undo(mut d: barkdown.document.Document) { let _ = d.key(.Char { ch: 'z' }, CMD) }
-fn redo(mut d: barkdown.document.Document) { let _ = d.key(.Char { ch: 'z' }, CMD_SHIFT) }
+fn undo(mut d: shrike.document.Document) { let _ = d.key(.Char { ch: 'z' }, CMD) }
+fn redo(mut d: shrike.document.Document) { let _ = d.key(.Char { ch: 'z' }, CMD_SHIFT) }
 
 const CMD: ui.Mods = ui.Mods { cmd: true }
 const SHIFT: ui.Mods = ui.Mods { shift: true }

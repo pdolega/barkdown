@@ -1,6 +1,6 @@
 /// The config file: one `name = value` a line, `#` starts a comment. Whatever
 /// is missing or wrong keeps its default; wrong lines are named to the user.
-namespace barkdown.config
+namespace shrike.config
 
 /// What the text on the page is set in. Code is always mono.
 @derive(Copy, Eq, Show)
@@ -60,7 +60,7 @@ pub fn Config.widen_sidebar(mut c: Config, width: f32) { c.sidebar_width = .Some
 /// `XDG_CONFIG_HOME` says.
 pub fn location(home: str, xdg: str) -> str {
     let dir = if xdg.starts_with("/") { xdg.clone() } else { std.path.join(home, ".config") }
-    std.path.join(dir, "barkdown/config")
+    std.path.join(dir, "shrike/config")
 }
 
 /// What a look at the config file found.

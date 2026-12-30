@@ -2,7 +2,7 @@
 
 <img src="assets/icon.png" alt="" width="128">
 
-# Barkdown
+# Shrike
 
 **A one-pane Markdown editor for macOS, written in [Blood](https://blood-lang.org).**
 
@@ -30,29 +30,29 @@ This is an early version. It is tested, but young, so keep a backup of texts you
 You need macOS 15 or newer on a Mac with Apple Silicon.
 
 1. Download the zip from the [latest release](../../releases/latest) and open it.
-2. Move `Barkdown.app` to Applications.
+2. Move `Shrike.app` to Applications.
 3. Open it. **macOS blocks it the first time**, see below.
 
 ### macOS blocks the first start
 
-Barkdown is not registered with Apple, which costs a yearly fee. So macOS says that it could not verify the app, and offers only **Done** and **Move to Trash**. To allow it:
+Shrike is not registered with Apple, which costs a yearly fee. So macOS says that it could not verify the app, and offers only **Done** and **Move to Trash**. To allow it:
 
 1. Click **Done**.
 2. Open **System Settings → Privacy & Security** and scroll down to **Security**.
-3. Next to the line about Barkdown click **Open Anyway**. It is there for about an hour after you tried to open the app; if it is missing, open Barkdown once more.
+3. Next to the line about Shrike click **Open Anyway**. It is there for about an hour after you tried to open the app; if it is missing, open Shrike once more.
 4. Confirm with **Open Anyway** and your password or Touch ID.
 
 You do this once for each version you download. Or do the same in the terminal, which takes away the mark that macOS puts on downloads:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/Barkdown.app
+xattr -dr com.apple.quarantine /Applications/Shrike.app
 ```
 
 Only do this for an app you trust. If you would rather not, [build it yourself](CONTRIBUTING.md#build-and-test): what you build is not blocked.
 
 ### Open Markdown files with it
 
-Right-click a Markdown file in Finder and choose **Open With → Barkdown**. To make it the usual one, choose **Get Info**, pick Barkdown under **Open with** and click **Change All…**.
+Right-click a Markdown file in Finder and choose **Open With → Shrike**. To make it the usual one, choose **Get Info**, pick Shrike under **Open with** and click **Change All…**.
 
 Files can also be dropped on the window or on the icon in the Dock.
 
@@ -62,11 +62,11 @@ To open files from there, give the program inside the app a short name:
 
 ```sh
 mkdir -p ~/.local/bin
-ln -s /Applications/Barkdown.app/Contents/MacOS/Barkdown ~/.local/bin/barkdown
-barkdown notes.md ideas.md      # when ~/.local/bin is in your PATH
+ln -s /Applications/Shrike.app/Contents/MacOS/Shrike ~/.local/bin/shrike
+shrike notes.md ideas.md      # when ~/.local/bin is in your PATH
 ```
 
-The prompt comes back at once. When Barkdown is running already, its window takes the files.
+The prompt comes back at once. When Shrike is running already, its window takes the files.
 
 ## Using it
 
@@ -89,7 +89,7 @@ The prompt comes back at once. When Barkdown is running already, its window take
 
 Good to know:
 
-- **About Barkdown** in the menu bar, under **Barkdown**, tells which Barkdown you are running.
+- **About Shrike** in the menu bar, under **Shrike**, tells which Shrike you are running.
 - In the sidebar `●` marks unsaved edits, `!` a file that another program changed as well.
 - **Edits are saved by themselves when you move on** to another file or another app. `autosave = off` turns that off. Closing and quitting always ask.
 - Three backticks open a code block and ask for its language: type it, Tab takes the suggestion, Enter goes on to the code. Down leaves the block.
@@ -98,7 +98,7 @@ Good to know:
 
 ## Settings
 
-They are in `~/.config/barkdown/config`, or `$XDG_CONFIG_HOME/barkdown/config`, which is read when Barkdown starts. **Settings…** (⌘,) in the Barkdown menu, next to the Apple menu, opens the file in your text editor, and makes one that lists the general settings if there is none. Save it there and choose **Reload Configuration** in the same menu: the new settings apply at once, and open files stay as they are.
+They are in `~/.config/shrike/config`, or `$XDG_CONFIG_HOME/shrike/config`, which is read when Shrike starts. **Settings…** (⌘,) in the Shrike menu, next to the Apple menu, opens the file in your text editor, and makes one that lists the general settings if there is none. Save it there and choose **Reload Configuration** in the same menu: the new settings apply at once, and open files stay as they are.
 
 What you change in the window is written there too; your own lines and comments stay as they are. One `name = value` a line, `#` starts a comment:
 
@@ -135,7 +135,7 @@ zoom_reset = none          # no shortcut
 
 A shortcut is `cmd`, `ctrl`, `opt` and `shift` with a character, `f1` to `f12`, `plus`, or `tab`, `enter`, `escape`, `space`, `backspace`, `delete`, `home`, `end`, `pageup`, `pagedown`, `left`, `right`, `up`, `down`. Keys that type, edit or belong to macOS cannot be taken, and two commands cannot share one.
 
-Nothing in the file can keep Barkdown from starting: a wrong line is named at the bottom of the window and its setting keeps the default. The same goes for reloading. A file that cannot be read at all changes nothing then.
+Nothing in the file can keep Shrike from starting: a wrong line is named at the bottom of the window and its setting keeps the default. The same goes for reloading. A file that cannot be read at all changes nothing then.
 
 </details>
 
@@ -151,7 +151,7 @@ Code has no colours, and Mermaid diagrams show as code.
 
 ## Thanks
 
-Barkdown stands on ideas from others:
+Shrike stands on ideas from others:
 
 - [Typora](https://typora.io), for editing in the finished page, and for what Enter and three backticks do.
 - [Omawrite](https://github.com/omacom/omawrite), for the calm look: one typeface, little colour, nothing around the text.

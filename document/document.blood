@@ -1,10 +1,10 @@
 /// The open document: its text, the blocks parsed from it, and the editor on
 /// the focused one. Nothing here knows about windows, colours or scrolling.
-namespace barkdown.document
+namespace shrike.document
 
 pub struct Document {
     pub text: str = ""
-    pub blocks: Vec<barkdown.blocks.Block> = []
+    pub blocks: Vec<shrike.blocks.Block> = []
     /// Where the caret is; `.None` while just reading.
     pub editor: Option<Editor> = .None
     pub file: File = File {}
@@ -13,18 +13,18 @@ pub struct Document {
     history: History = History {}
     word_count: u64 = 0
     /// What the last few changes left as it was, the newest last.
-    kept: Vec<barkdown.blocks.Kept> = []
+    kept: Vec<shrike.blocks.Kept> = []
 }
 
 /// How many changes `kept` goes back. The page is drawn after one or two.
 priv const RECENT: u64 = 16
 
 pub fn Document.new(text: str) -> Document {
-    Document { text: text.clone(), blocks: barkdown.blocks.parse_blocks(text), word_count: words_from(text, 0, text.len()) }
+    Document { text: text.clone(), blocks: shrike.blocks.parse_blocks(text), word_count: words_from(text, 0, text.len()) }
 }
 
 /// What to draw of block `ix`.
-pub fn Document.node(d: Document, ix: u64) -> barkdown.blocks.Node { d.blocks[ix].node(d.text) }
+pub fn Document.node(d: Document, ix: u64) -> shrike.blocks.Node { d.blocks[ix].node(d.text) }
 
 /// The block being edited.
 pub fn Document.focus(d: Document) -> Option<u64> {
@@ -37,10 +37,10 @@ pub fn Document.home(d: Document) -> Option<u64> {
 }
 
 /// How many blocks at the start and at the end are surely as they were at `version`.
-pub fn Document.kept_since(d: Document, version: u64) -> barkdown.blocks.Kept {
+pub fn Document.kept_since(d: Document, version: u64) -> shrike.blocks.Kept {
     let changes = d.version - std.num.min(version, d.version)
-    if changes > d.kept.len() { return barkdown.blocks.Kept { head: 0, tail: 0 } }
-    let out = barkdown.blocks.Kept { head: d.blocks.len(), tail: d.blocks.len() }
+    if changes > d.kept.len() { return shrike.blocks.Kept { head: 0, tail: 0 } }
+    let out = shrike.blocks.Kept { head: d.blocks.len(), tail: d.blocks.len() }
     for k in d.kept[d.kept.len() - changes..] {
         out.head = std.num.min(out.head, k.head)
         out.tail = std.num.min(out.tail, k.tail)
@@ -98,7 +98,7 @@ pub fn Document.enter_end(mut d: Document) {
     let start = content_end(d, last)
     let tail = d.text[start..].clone()
     // One blank line apart, whatever the file ends with.
-    while barkdown.source.line_count(tail) < 3 { tail.push("\n") }
+    while shrike.source.line_count(tail) < 3 { tail.push("\n") }
     d.editor = .Some(Editor { end: d.text.len(), ..Editor.new(last, start, tail, tail.len(), .Gap) })
 }
 
@@ -117,7 +117,7 @@ pub fn Document.compose(mut d: Document, text: str, caret: u64) {
 pub fn Document.toggle_task(mut d: Document, block: u64, task: u64) {
     if block >= d.blocks.len() { return }
     let (start, end) = (d.blocks[block].start, d.blocks[block].end)
-    let new = barkdown.blocks.toggle_task(d.text[start..end].clone(), task)
+    let new = shrike.blocks.toggle_task(d.text[start..end].clone(), task)
     if new == d.text[start..end] { return }
     begin(mut d)
     splice(mut d, start, end, new)
@@ -143,11 +143,11 @@ priv fn apply(mut d: Document, change: Vec<Patch>) {
     for p in change { more += p.new.len() }
     let out = ""
     out.reserve(d.text.len() + more)
-    let places: Vec<barkdown.blocks.Place> = []
+    let places: Vec<shrike.blocks.Place> = []
     let at: u64 = 0
     for p in change {
         out.push(d.text[at..p.at])
-        let place = barkdown.blocks.Place { from: p.at, old_to: p.at + p.old.len(), new_from: out.len(), new_to: out.len() + p.new.len() }
+        let place = shrike.blocks.Place { from: p.at, old_to: p.at + p.old.len(), new_from: out.len(), new_to: out.len() + p.new.len() }
         if !places.is_empty() && p.at - at < APART {
             let last = places.len() - 1
             place.from = places[last].from
@@ -167,7 +167,7 @@ priv fn apply(mut d: Document, change: Vec<Patch>) {
         for p in places { d.word_count = d.word_count - words_from(d.text, p.from, p.old_to + 1) + words_from(out, p.new_from, p.new_to + 1) }
     }
     if d.kept.len() >= RECENT { d.kept.drop_front(1) }
-    d.kept.push(barkdown.blocks.update_places(mut d.blocks, d.text, out, places))
+    d.kept.push(shrike.blocks.update_places(mut d.blocks, d.text, out, places))
     d.text = move out
     d.version += 1
 }
@@ -184,8 +184,8 @@ priv fn edit_range(d: Document, ix: u64) -> (u64, u64) {
     let start = d.blocks[ix].start
     let end = content_end(d, ix)
     if !is_closed_fence(d, ix) { return (start, end) }
-    let inner = barkdown.source.line_end(d.text, start) + 1
-    let close = barkdown.source.line_start(d.text, end)
+    let inner = shrike.source.line_end(d.text, start) + 1
+    let close = shrike.source.line_start(d.text, end)
     (inner, if close > inner { close - 1 } else { inner })
 }
 
@@ -201,8 +201,8 @@ priv fn editor_on(d: Document, ix: u64, caret: u64) -> Editor {
 /// own that is no edit.
 priv fn add_code_line(mut d: Document, ix: u64) {
     if !is_closed_fence(d, ix) { return }
-    let inner = barkdown.source.line_end(d.text, d.blocks[ix].start) + 1
-    if barkdown.source.line_start(d.text, content_end(d, ix)) > inner { return }
+    let inner = shrike.source.line_end(d.text, d.blocks[ix].start) + 1
+    if shrike.source.line_start(d.text, content_end(d, ix)) > inner { return }
     replace_text(mut d, inner, inner, "\n")
 }
 
@@ -213,14 +213,14 @@ priv fn is_closed_fence(d: Document, ix: u64) -> bool {
     if !src.contains("\n") || !src.starts_with("```") && !src.starts_with("~~~") { return false }
     // The closing fence is on a line of its own and at least as long as the opening one.
     let mark = src.byte(0)
-    is_only_marks(src, barkdown.source.line_start(src, src.len()), mark) && src.ends_with(src[0..barkdown.source.run_len(src, 0, src.len(), mark)])
+    is_only_marks(src, shrike.source.line_start(src, src.len()), mark) && src.ends_with(src[0..shrike.source.run_len(src, 0, src.len(), mark)])
 }
 
 /// Whether the last line of `src`, from `at`, is a run of `mark` and nothing else.
 /// Four spaces or a tab before it make it code.
 priv fn is_only_marks(src: str, at: u64, mark: u8) -> bool {
-    let marks = barkdown.source.skip_spaces(src, at, src.len())
-    marks - at < 4 && marks + barkdown.source.run_len(src, marks, src.len(), mark) == src.len()
+    let marks = shrike.source.skip_spaces(src, at, src.len())
+    marks - at < 4 && marks + shrike.source.run_len(src, marks, src.len(), mark) == src.len()
 }
 
 /// Blocks whose source must not be merged into.
@@ -234,7 +234,7 @@ priv fn content_end(d: Document, ix: u64) -> u64 {
     let zone = zone_end(d, ix)
     let at = std.num.min(d.blocks[ix].end, zone)
     while at > d.blocks[ix].start && d.text.byte(at - 1) == '\n' { at -= 1 }
-    std.num.min(barkdown.source.line_end(d.text, at), zone)
+    std.num.min(shrike.source.line_end(d.text, at), zone)
 }
 
 /// The end of block `ix` with the blank space after it: the next block, or the
@@ -244,7 +244,7 @@ priv fn zone_end(d: Document, ix: u64) -> u64 {
 }
 
 /// The last block starting at or before `at` (the first one if none does).
-priv fn block_at(d: Document, at: u64) -> u64 { barkdown.blocks.block_at(d.blocks, at) }
+priv fn block_at(d: Document, at: u64) -> u64 { shrike.blocks.block_at(d.blocks, at) }
 
 // --- The editor in the document ----------------------------------------------
 

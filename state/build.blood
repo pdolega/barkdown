@@ -1,5 +1,5 @@
-/// Which Barkdown is running, as `build.sh` put it into the program.
-namespace barkdown.state
+/// Which Shrike is running, as `build.sh` put it into the program.
+namespace shrike.state
 
 @derive(Eq, Show)
 pub struct Build {

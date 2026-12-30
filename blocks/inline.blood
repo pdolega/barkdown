@@ -1,6 +1,6 @@
 /// Inline events to runs that know where they were written. The parser gives the
 /// text in order but not its place, so it is followed through the source.
-namespace barkdown.blocks
+namespace shrike.blocks
 
 /// What the parser reads, and where in it the top-level block starts that is
 /// being built.
@@ -57,7 +57,7 @@ priv fn inline_runs(mut inlines: md.Inlines, mut told: std.bytes.Bytes, source: 
         match ev {
             .Text { text } => { if is_sure { f.push(source, text, style, link, true) } else { told.push_bytes(text) } }
             .Code { text } => {
-                let ticks = barkdown.source.run_len(f.text, f.at, f.text.len(), '`')
+                let ticks = shrike.source.run_len(f.text, f.at, f.text.len(), '`')
                 f.at += ticks
                 f.push(source, text, RunStyle { code: true }, .None)
                 f.at = (f.text.find_from("`", f.at) ?? f.at) + ticks
@@ -119,7 +119,7 @@ priv fn Follower.place(f: Follower, source: Source, from: u64, to: u64) -> md.Sp
 
 /// Past up to `most` bytes of Markdown out of `marks`.
 priv fn Follower.skip(mut f: Follower, marks: str, most: u64) {
-    for _ in 0..most { if f.at < f.text.len() && barkdown.source.is_one_of(f.text.byte(f.at), marks) { f.at += 1 } }
+    for _ in 0..most { if f.at < f.text.len() && shrike.source.is_one_of(f.text.byte(f.at), marks) { f.at += 1 } }
 }
 
 /// Past what begins or ends `tag`. Text is struck out by one `~`, too.
@@ -130,7 +130,7 @@ priv fn Follower.skip_target(mut f: Follower) {
     f.skip("]", 1)
     if f.at >= f.text.len() { return }
     if f.text.byte(f.at) == '(' {
-        f.at = barkdown.source.target_end(f.text, f.at)
+        f.at = shrike.source.target_end(f.text, f.at)
     } else if f.text.byte(f.at) == '[' {
         f.at = label_end(f.text, f.at)
     }
@@ -138,7 +138,7 @@ priv fn Follower.skip_target(mut f: Follower) {
 
 /// Behind the `[label]` or `[]` at `at`; `at` when it is none.
 priv fn label_end(text: str, at: u64) -> u64 {
-    let end = barkdown.source.closing_bracket(text, at, text.len())
+    let end = shrike.source.closing_bracket(text, at, text.len())
     if end >= text.len() || end > at + 1 && (std.text.skip_bytes(text, at + 1) { c => c == ' ' || c == '\t' || c == '\n' || c == '\r' }) >= end { return at }
     // Another bracket in it would have to be escaped.
     let i = at + 1
@@ -226,7 +226,7 @@ priv fn follow(text: str, at: u64, body: str, is_prose: bool, mut steps: Vec<Ste
     while k < body.len() {
         if i >= text.len() { return false }
         let b = text.byte(i)
-        let entity = if is_prose { barkdown.source.entity_end(text, i, text.len()) } else { i }
+        let entity = if is_prose { shrike.source.entity_end(text, i, text.len()) } else { i }
         let spelled = if entity > i { meaning(text[i..entity].clone()) } else { "" }
         let (len, size) = if is_prose && b == '\\' && i + 1 < text.len() && text.byte(i + 1) == body.byte(k) {
             (1u64, 2u64)

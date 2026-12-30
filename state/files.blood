@@ -1,5 +1,5 @@
 /// The open files and which of them is shown.
-namespace barkdown.state
+namespace shrike.state
 
 /// One open file with everything that belongs to it alone.
 pub struct OpenFile {
@@ -7,9 +7,9 @@ pub struct OpenFile {
     pub id: u64 = 0
     /// Tells untitled files apart.
     number: u64 = 1
-    pub doc: barkdown.document.Document = barkdown.document.Document {}
+    pub doc: shrike.document.Document = shrike.document.Document {}
     /// The open find bar.
-    pub find: Option<barkdown.document.Find> = .None
+    pub find: Option<shrike.document.Find> = .None
     /// The find field has the keyboard, not the text.
     pub in_find: bool = false
     /// The language field of the code block with the caret.
@@ -21,7 +21,7 @@ pub struct OpenFile {
     pub inset: f32 = 0.0
     /// Which blocks are drawn, and how tall the others are.
     pub page: Page = Page {}
-    pub pictures: Vec<barkdown.pictures.Picture> = []
+    pub pictures: Vec<shrike.pictures.Picture> = []
     /// Reading mode: every block is rendered and nothing edits.
     pub reading: bool = false
     /// A press is held: moves extend the selection, plain hover does not.
@@ -32,11 +32,11 @@ pub struct OpenFile {
     /// The x that a selection made with Shift+Up and Shift+Down keeps.
     pub goal_x: Option<f32> = .None
     /// The file on disk as it was last read in the background.
-    pub seen: Option<barkdown.paths.Stamp> = .None
+    pub seen: Option<shrike.paths.Stamp> = .None
 }
 
 /// An app showing just `doc`.
-pub fn App.new(move doc: barkdown.document.Document) -> App { App { files: [OpenFile { doc }] } }
+pub fn App.new(move doc: shrike.document.Document) -> App { App { files: [OpenFile { doc }] } }
 
 /// The file being shown.
 pub fn App.file(app: App) -> view OpenFile from { app } { app.files[app.active] }
@@ -46,7 +46,7 @@ pub fn App.find_file(app: App, id: u64) -> Option<u64> { app.files.find_index({ 
 
 /// Lists `doc` as another file and shows it. An untouched untitled page, such as
 /// the start page, makes room for it.
-pub fn App.add(mut app: App, move doc: barkdown.document.Document) {
+pub fn App.add(mut app: App, move doc: shrike.document.Document) {
     let reading = app.config.reading && doc.file.path is .Some(_)
     let fresh = OpenFile { id: app.next_id, doc, reading }
     app.next_id += 1
@@ -99,7 +99,7 @@ pub fn App.remove(mut app: App, ix: u64) {
     let .Some(gone) = app.files.try_remove(ix) else { return }
     for p in gone.pictures { app.free_picture(p) }
     if app.files.is_empty() {
-        app.files.push(OpenFile { id: app.next_id, doc: barkdown.document.Document.blank() })
+        app.files.push(OpenFile { id: app.next_id, doc: shrike.document.Document.blank() })
         app.next_id += 1
     }
     let was_shown = ix == app.active
@@ -129,7 +129,7 @@ pub fn OpenFile.is_safe(f: OpenFile) -> bool {
 
 /// What the file is called in the window.
 pub fn OpenFile.name(f: OpenFile) -> str {
-    if f.doc.file.path is .Some(p) { return barkdown.paths.basename(p) }
+    if f.doc.file.path is .Some(p) { return shrike.paths.basename(p) }
     if f.number > 1 { "Untitled ${f.number}" } else { "Untitled" }
 }
 
@@ -137,23 +137,23 @@ pub fn OpenFile.name(f: OpenFile) -> str {
 /// open file has the same name.
 pub fn App.folder_hint(app: App, ix: u64) -> str {
     let .Some(path) = app.files[ix].doc.file.path else { return "" }
-    let name = barkdown.paths.basename(path)
+    let name = shrike.paths.basename(path)
     let others: Vec<str> = []
     for i in 0..app.files.len() {
-        if i != ix && app.files[i].doc.file.path is .Some(p) && barkdown.paths.basename(p) == name { others.push(barkdown.paths.short_folder(p, app.home)) }
+        if i != ix && app.files[i].doc.file.path is .Some(p) && shrike.paths.basename(p) == name { others.push(shrike.paths.short_folder(p, app.home)) }
     }
-    if others.is_empty() { "" } else { barkdown.paths.unlike(barkdown.paths.short_folder(path, app.home), others) }
+    if others.is_empty() { "" } else { shrike.paths.unlike(shrike.paths.short_folder(path, app.home), others) }
 }
 
 /// Forgets the pictures of the file at `ix` that are not among those `shown` any
 /// more or that changed on disk.
 pub fn App.drop_stale_pictures(mut app: App, ix: u64, shown: Vec<str>) needs { std.sys.Fs } {
     for p in move std.mem.take(mut app.files[ix].pictures) {
-        if shown.contains(p.path) && barkdown.paths.stamp(p.path) == p.stamp { app.files[ix].pictures.push(move p) } else { app.free_picture(p) }
+        if shown.contains(p.path) && shrike.paths.stamp(p.path) == p.stamp { app.files[ix].pictures.push(move p) } else { app.free_picture(p) }
     }
 }
 
-priv fn App.free_picture(mut app: App, p: barkdown.pictures.Picture) { if !p.id.is_none() { app.free_pictures.push(p.id) } }
+priv fn App.free_picture(mut app: App, p: shrike.pictures.Picture) { if !p.id.is_none() { app.free_pictures.push(p.id) } }
 
 /// Whether the window can hold `more` pictures next to those of every open file.
 /// If not, the files in the background give theirs up; they load again when the
@@ -161,7 +161,7 @@ priv fn App.free_picture(mut app: App, p: barkdown.pictures.Picture) { if !p.id.
 pub fn App.make_room_for_pictures(mut app: App, more: u64) {
     let held: u64 = 0
     for f in app.files { held += f.pictures.len() }
-    if held + more <= barkdown.pictures.MAX_PICTURES { return }
+    if held + more <= shrike.pictures.MAX_PICTURES { return }
     for i in 0..app.files.len() {
         if i == app.active { continue }
         for p in move std.mem.take(mut app.files[i].pictures) { app.free_picture(p) }

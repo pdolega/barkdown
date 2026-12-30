@@ -16,12 +16,12 @@
 #if __has_include("build_info.h")
 #include "build_info.h"
 #else
-#define BARKDOWN_BUILD ""
+#define SHRIKE_BUILD ""
 #endif
 
-size_t barkdown_build_info(uint8_t *out, size_t len) {
-    size_t n = MIN(strlen(BARKDOWN_BUILD), len);
-    memcpy(out, BARKDOWN_BUILD, n);
+size_t shrike_build_info(uint8_t *out, size_t len) {
+    size_t n = MIN(strlen(SHRIKE_BUILD), len);
+    memcpy(out, SHRIKE_BUILD, n);
     return n;
 }
 
@@ -29,21 +29,21 @@ size_t barkdown_build_info(uint8_t *out, size_t len) {
 // prompt comes back and closing the terminal does not close the window. AppKit
 // cannot live in a fork: the program is started anew, with the same arguments
 // and folder. True when that worked and this process should end.
-bool barkdown_detach(void) {
+bool shrike_detach(void) {
     if (!isatty(STDIN_FILENO) && !isatty(STDOUT_FILENO) && !isatty(STDERR_FILENO)) return false;
     char path[4096];
     uint32_t size = sizeof path;
     if (_NSGetExecutablePath(path, &size) != 0) return false;
     // macOS names a program without a bundle by its file: the Dock and the app
-    // switcher as it is on disk, which is why it is built as "Barkdown", others
+    // switcher as it is on disk, which is why it is built as "Shrike", others
     // as it was started, which users type in lowercase or through a link. Disks
     // normally do not tell the cases apart; on one that does the name stays.
     char real[PATH_MAX];
     if (realpath(path, real)) {
         char *name = strrchr(real, '/') + 1;
-        if (strcmp(name, "barkdown") == 0) {
-            name[0] = 'B';
-            if (access(real, X_OK) != 0) name[0] = 'b';
+        if (strcmp(name, "shrike") == 0) {
+            name[0] = 'S';
+            if (access(real, X_OK) != 0) name[0] = 's';
         }
         strlcpy(path, real, sizeof path);
     }
@@ -69,7 +69,7 @@ bool barkdown_detach(void) {
 // Goes to where the assets are, beside the program or in its bundle: they are
 // looked up from the current folder, and that is wherever the user typed the
 // command.
-void barkdown_find_assets(void) {
+void shrike_find_assets(void) {
     @autoreleasepool {
         NSString *dir = NSBundle.mainBundle.executablePath.stringByResolvingSymlinksInPath.stringByDeletingLastPathComponent;
         NSString *resources = [dir.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Resources"];
@@ -83,9 +83,9 @@ void barkdown_find_assets(void) {
 
 // The bundle has its icon from its Info.plist. The bare program, as it is
 // started from a terminal, would show a blank one in the Dock.
-void barkdown_show_icon(void) {
+void shrike_show_icon(void) {
     if (NSBundle.mainBundle.bundleIdentifier) return;
-    NSImage *icon = [[NSImage alloc] initWithContentsOfFile:@"assets/Barkdown.icns"];
+    NSImage *icon = [[NSImage alloc] initWithContentsOfFile:@"assets/Shrike.icns"];
     if (icon) NSApp.applicationIconImage = icon;
 }
 
@@ -126,9 +126,9 @@ static CFDataRef on_handed(CFMessagePortRef port, SInt32 kind, CFDataRef data, v
 
 // Finder names files in an event, not as arguments, also when it starts the app
 // for them.
-@interface BarkdownFinder : NSObject
+@interface ShrikeFinder : NSObject
 @end
-@implementation BarkdownFinder
+@implementation ShrikeFinder
 - (void)open:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
     (void)reply;
     NSAppleEventDescriptor *files = [event paramDescriptorForKeyword:keyDirectObject];
@@ -143,8 +143,8 @@ static CFDataRef on_handed(CFMessagePortRef port, SInt32 kind, CFDataRef data, v
 
 // AppKit sets a handler of its own while it starts, so this one comes after.
 static void listen_to_finder(void) {
-    static BarkdownFinder *finder;
-    finder = [BarkdownFinder new];
+    static ShrikeFinder *finder;
+    finder = [ShrikeFinder new];
     [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationWillFinishLaunchingNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
         (void)n;
         [NSAppleEventManager.sharedAppleEventManager setEventHandler:finder andSelector:@selector(open:reply:) forEventClass:kCoreEventClass andEventID:kAEOpenDocuments];
@@ -155,9 +155,9 @@ static NSString *port_name(const uint8_t *name, size_t len) {
     return [[NSString alloc] initWithBytes:name length:len encoding:NSUTF8StringEncoding];
 }
 
-// Gives `paths` (NUL after each) to the Barkdown running as `name`. False when
+// Gives `paths` (NUL after each) to the Shrike running as `name`. False when
 // there is none, or it does not answer.
-bool barkdown_hand_over(const uint8_t *name, size_t name_len, const uint8_t *paths, size_t len) {
+bool shrike_hand_over(const uint8_t *name, size_t name_len, const uint8_t *paths, size_t len) {
     @autoreleasepool {
         CFMessagePortRef port = CFMessagePortCreateRemote(NULL, (__bridge CFStringRef)port_name(name, name_len));
         if (!port) return false;
@@ -183,7 +183,7 @@ bool barkdown_hand_over(const uint8_t *name, size_t name_len, const uint8_t *pat
 
 // Takes files from later launches and from Finder from now on. False when another process
 // already does under this name.
-bool barkdown_listen(const uint8_t *name, size_t name_len) {
+bool shrike_listen(const uint8_t *name, size_t name_len) {
     @autoreleasepool {
         CFMessagePortRef port = CFMessagePortCreateLocal(NULL, (__bridge CFStringRef)port_name(name, name_len), on_handed, NULL, NULL);
         if (!port) return false;
@@ -197,9 +197,9 @@ bool barkdown_listen(const uint8_t *name, size_t name_len) {
 
 // Lies over the page, unseen, and takes text files that are dropped on it.
 // Clicks go through to what is below.
-@interface BarkdownDrop : NSView
+@interface ShrikeDrop : NSView
 @end
-@implementation BarkdownDrop
+@implementation ShrikeDrop
 - (NSView *)hitTest:(NSPoint)point { (void)point; return nil; }
 - (NSArray<NSURL *> *)filesIn:(id<NSDraggingInfo>)drag {
     return [drag.draggingPasteboard readObjectsForClasses:@[NSURL.class] options:@{
@@ -213,10 +213,10 @@ bool barkdown_listen(const uint8_t *name, size_t name_len) {
 }
 @end
 
-void barkdown_accept_drops(void) {
+void shrike_accept_drops(void) {
     for (NSWindow *w in NSApp.windows) {
         if (!w.titlebarAppearsTransparent) continue;
-        BarkdownDrop *drop = [[BarkdownDrop alloc] initWithFrame:w.contentView.bounds];
+        ShrikeDrop *drop = [[ShrikeDrop alloc] initWithFrame:w.contentView.bounds];
         drop.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         [drop registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
         [w.contentView addSubview:drop];
@@ -224,14 +224,14 @@ void barkdown_accept_drops(void) {
 }
 
 // Whether another launch called since the last time, and how long its paths are.
-bool barkdown_was_called(uint64_t *len) {
+bool shrike_was_called(uint64_t *len) {
     bool called = was_called;
     was_called = false;
     *len = handed.length;
     return called;
 }
 
-void barkdown_take_handed(uint8_t *out, size_t len) {
+void shrike_take_handed(uint8_t *out, size_t len) {
     [handed getBytes:out length:len];
     [handed replaceBytesInRange:NSMakeRange(0, MIN(len, handed.length)) withBytes:NULL length:0];
 }
@@ -244,7 +244,7 @@ static void show_window(void) {
     }
 }
 
-void barkdown_come_forward(void) {
+void shrike_come_forward(void) {
     show_window();
     [NSApp unhide:nil];
     [NSApp activateIgnoringOtherApps:YES];
@@ -254,7 +254,7 @@ void barkdown_come_forward(void) {
 // those unless told otherwise. With this they do what the user has chosen in
 // System Settings, as on any other window. The property is not in the public
 // headers, so it is looked up first: without it nothing changes.
-void barkdown_title_bar_double_click(void) {
+void shrike_title_bar_double_click(void) {
     SEL set = NSSelectorFromString(@"setTitlebarHandlesDoubleClickWhenTransparent:");
     for (NSWindow *w in NSApp.windows) {
         if (w.titlebarAppearsTransparent && [w respondsToSelector:set]) {
@@ -265,14 +265,14 @@ void barkdown_title_bar_double_click(void) {
 
 // Opens a file in the app the user has for plain text. The config file has no
 // extension to choose one by. False when it could not be started.
-bool barkdown_edit_text(const uint8_t *path, size_t len) {
+bool shrike_edit_text(const uint8_t *path, size_t len) {
     @autoreleasepool {
         NSString *name = [[NSString alloc] initWithBytes:path length:len encoding:NSUTF8StringEncoding];
         if (!name) return false;
         NSWorkspace *apps = NSWorkspace.sharedWorkspace;
         NSURL *editor = [apps URLForApplicationToOpenContentType:UTTypePlainText];
         // Here the comments would show as headings.
-        if (!editor || [[NSBundle bundleWithURL:editor].bundleIdentifier isEqualToString:@"local.barkdown.editor"]) {
+        if (!editor || [[NSBundle bundleWithURL:editor].bundleIdentifier isEqualToString:@"local.shrike.editor"]) {
             editor = [apps URLForApplicationWithBundleIdentifier:@"com.apple.TextEdit"];
         }
         if (!editor) return false;
@@ -286,9 +286,9 @@ bool barkdown_edit_text(const uint8_t *path, size_t len) {
 
 static bool settings_chosen, reload_chosen;
 
-@interface BarkdownSettings : NSObject <NSMenuItemValidation>
+@interface ShrikeSettings : NSObject <NSMenuItemValidation>
 @end
-@implementation BarkdownSettings
+@implementation ShrikeSettings
 - (void)edit:(id)sender { (void)sender; settings_chosen = true; wake_loop(); }
 - (void)reload:(id)sender { (void)sender; reload_chosen = true; wake_loop(); }
 // While a file dialog is open the loop waits for that.
@@ -297,11 +297,11 @@ static bool settings_chosen, reload_chosen;
 
 // The menu is the one `ui` makes, so these go into it, right above Hide, with a
 // divider below them. Whatever else is in the menu stays as it is.
-void barkdown_add_settings_menu(void) {
-    static BarkdownSettings *target;
+void shrike_add_settings_menu(void) {
+    static ShrikeSettings *target;
     NSMenu *menu = [NSApp.mainMenu itemAtIndex:0].submenu;
     if (target || !menu) return;
-    target = [BarkdownSettings new];
+    target = [ShrikeSettings new];
     NSUInteger hide = [menu.itemArray indexOfObjectPassingTest:^BOOL(NSMenuItem *item, NSUInteger i, BOOL *stop) {
         (void)i; (void)stop;
         return item.action == @selector(hide:);
@@ -313,12 +313,12 @@ void barkdown_add_settings_menu(void) {
     [menu insertItem:NSMenuItem.separatorItem atIndex:at + 2];
 }
 
-bool barkdown_settings_chosen(void) { bool was = settings_chosen; settings_chosen = false; return was; }
-bool barkdown_reload_chosen(void) { bool was = reload_chosen; reload_chosen = false; return was; }
+bool shrike_settings_chosen(void) { bool was = settings_chosen; settings_chosen = false; return was; }
+bool shrike_reload_chosen(void) { bool was = reload_chosen; reload_chosen = false; return was; }
 
 // How the user wants scrollbars in all apps, see `Mac.scrollbar_wish`. Asked for
 // every turn, so it is only looked up again once macOS says that it changed.
-uint32_t barkdown_scrollbar_wish(void) {
+uint32_t shrike_scrollbar_wish(void) {
     static uint32_t wish;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -340,9 +340,9 @@ uint32_t barkdown_scrollbar_wish(void) {
 
 static bool about_chosen;
 
-@interface BarkdownAbout : NSObject
+@interface ShrikeAbout : NSObject
 @end
-@implementation BarkdownAbout
+@implementation ShrikeAbout
 - (void)chooseAbout:(id)sender {
     (void)sender;
     about_chosen = true;
@@ -355,29 +355,29 @@ static bool about_chosen;
 // Adds to the menu that `ui` made, next to the name of the app in the menu bar.
 // Looks for the other items by what they do: there may be more of them.
 static void add_about(NSMenu *menu) {
-    static BarkdownAbout *about;
-    if (!about) about = [BarkdownAbout new];
+    static ShrikeAbout *about;
+    if (!about) about = [ShrikeAbout new];
     // `ui` names these after the window, and that is the file that was open first.
     for (NSMenuItem *item in menu.itemArray) {
-        if (item.action == @selector(hide:)) item.title = @"Hide Barkdown";
-        if ([item.keyEquivalent isEqualToString:@"q"]) item.title = @"Quit Barkdown";
+        if (item.action == @selector(hide:)) item.title = @"Hide Shrike";
+        if ([item.keyEquivalent isEqualToString:@"q"]) item.title = @"Quit Shrike";
     }
-    [menu insertItemWithTitle:@"About Barkdown" action:@selector(chooseAbout:) keyEquivalent:@"" atIndex:0].target = about;
+    [menu insertItemWithTitle:@"About Shrike" action:@selector(chooseAbout:) keyEquivalent:@"" atIndex:0].target = about;
     [menu insertItem:NSMenuItem.separatorItem atIndex:1];
 }
 
-void barkdown_add_about(void) {
+void shrike_add_about(void) {
     NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
     if (menu) add_about(menu);
 }
 
-bool barkdown_about_chosen(void) {
+bool shrike_about_chosen(void) {
     bool chosen = about_chosen;
     about_chosen = false;
     return chosen;
 }
 
-size_t barkdown_try_menu(uint64_t at, uint8_t *out, size_t cap) {
+size_t shrike_try_menu(uint64_t at, uint8_t *out, size_t cap) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         NSMenu *menu = [NSMenu new];
@@ -415,12 +415,12 @@ static NSRect first_place(NSRect screen) {
 // the user's macOS preferences under `name`. They have a domain of their own:
 // the bare program and the bundle would each use another one. AppKit moves a
 // window whose screen is gone to one that is there.
-void barkdown_place_window(const uint8_t *name, size_t len) {
+void shrike_place_window(const uint8_t *name, size_t len) {
     @autoreleasepool {
         NSWindow *win = nil;
         for (NSWindow *w in NSApp.windows) if (w.titlebarAppearsTransparent) win = w;
         if (!win) return;
-        NSUserDefaults *kept = [[NSUserDefaults alloc] initWithSuiteName:@"local.barkdown.window"];
+        NSUserDefaults *kept = [[NSUserDefaults alloc] initWithSuiteName:@"local.shrike.window"];
         NSString *key = port_name(name, len);
         NSString *place = [kept stringForKey:key];
         NSScreen *screen = win.screen ?: NSScreen.mainScreen;
@@ -446,7 +446,7 @@ void barkdown_place_window(const uint8_t *name, size_t len) {
 // Writes `n` as `locale` does, or as the user has it set in System Settings when
 // that is empty. The formatter is made anew each time, which takes microseconds:
 // one that is kept would keep the settings it was made with.
-uint64_t barkdown_format_count(uint64_t n, const uint8_t *locale, size_t locale_len, uint8_t *out, size_t cap) {
+uint64_t shrike_format_count(uint64_t n, const uint8_t *locale, size_t locale_len, uint8_t *out, size_t cap) {
     @autoreleasepool {
         NSNumberFormatter *format = [NSNumberFormatter new];
         format.numberStyle = NSNumberFormatterDecimalStyle;
@@ -460,13 +460,13 @@ uint64_t barkdown_format_count(uint64_t n, const uint8_t *locale, size_t locale_
 
 // For the tests: what is allocated now, and the memory of this process as Activity
 // Monitor shows it. That has also what was freed and is kept for later.
-uint64_t barkdown_heap_live(void) {
+uint64_t shrike_heap_live(void) {
     malloc_statistics_t s;
     malloc_zone_statistics(NULL, &s);
     return s.size_in_use;
 }
 
-uint64_t barkdown_memory_used(void) {
+uint64_t shrike_memory_used(void) {
     task_vm_info_data_t info;
     mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
     if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &n) != KERN_SUCCESS) return 0;

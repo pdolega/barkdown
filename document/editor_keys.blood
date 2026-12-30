@@ -1,6 +1,6 @@
 /// The key table of the editor. Chords decode through `ui.edit_key`, so they
 /// match every other Blood editor.
-namespace barkdown.document
+namespace shrike.document
 
 pub fn Editor.apply_key(mut e: Editor, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
     let before = e.sel
@@ -37,8 +37,8 @@ priv fn plain_key(mut e: Editor, key: ui.KeyIn, mods: ui.Mods) -> bool {
         .Enter => return break_line(mut e)
         .Tab => return if mods.shift { shift_lines(mut e, false) } else { tab(mut e) }
         .Up | .Down => move_line(mut e, key is .Down, mods.shift)
-        .Home => e.set_caret(barkdown.source.line_start(e.text, e.sel.caret), mods.shift)
-        .End => e.set_caret(barkdown.source.line_end(e.text, e.sel.caret), mods.shift)
+        .Home => e.set_caret(shrike.source.line_start(e.text, e.sel.caret), mods.shift)
+        .End => e.set_caret(shrike.source.line_end(e.text, e.sel.caret), mods.shift)
         _ => ()
     }
     false
@@ -47,7 +47,7 @@ priv fn plain_key(mut e: Editor, key: ui.KeyIn, mods: ui.Mods) -> bool {
 /// Where the caret lands one `unit` further.
 priv fn step(e: Editor, unit: ui.CaretUnit, right: bool) -> u64 {
     match unit {
-        .Line => if right { barkdown.source.line_end(e.text, e.sel.caret) } else { barkdown.source.line_start(e.text, e.sel.caret) }
+        .Line => if right { shrike.source.line_end(e.text, e.sel.caret) } else { shrike.source.line_start(e.text, e.sel.caret) }
         _ => ui.edit_step(e.text, 0, e.text.len(), e.sel.caret, right, unit)
     }
 }
@@ -70,11 +70,11 @@ priv fn delete(mut e: Editor, unit: ui.CaretUnit, right: bool) -> bool {
 /// Up and Down keep the column, counted in characters. Past the first or last
 /// line they go to the text's end.
 priv fn move_line(mut e: Editor, down: bool, extend: bool) {
-    let (start, end) = (barkdown.source.line_start(e.text, e.sel.caret), barkdown.source.line_end(e.text, e.sel.caret))
+    let (start, end) = (shrike.source.line_start(e.text, e.sel.caret), shrike.source.line_end(e.text, e.sel.caret))
     if !down && start == 0 { return e.set_caret(0, extend) }
     if down && end == e.text.len() { return e.set_caret(end, extend) }
-    let col = barkdown.source.column_at(e.text, e.sel.caret)
-    let to = if down { end + 1 } else { barkdown.source.line_start(e.text, start - 1) }
-    to += barkdown.source.column_offset(e.text[to..barkdown.source.line_end(e.text, to)], col)
+    let col = shrike.source.column_at(e.text, e.sel.caret)
+    let to = if down { end + 1 } else { shrike.source.line_start(e.text, start - 1) }
+    to += shrike.source.column_offset(e.text[to..shrike.source.line_end(e.text, to)], col)
     e.set_caret(ui.edit_snap(e.text, 0, e.text.len(), to), extend)
 }

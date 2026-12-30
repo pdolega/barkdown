@@ -1,5 +1,5 @@
 /// Pointer and key events turned into messages.
-namespace barkdown.view
+namespace shrike.view
 
 /// Keys and text, wherever they land: the document sends every edit to its
 /// focused block, so typing goes on even while the keyboard still sits on a
@@ -35,9 +35,9 @@ priv fn key_reply(key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Msg> {
 /// Events on the focused editor. Moves that depend on what is on screen
 /// (clicks, wrapped lines, Home and End) are resolved here; the document does
 /// the rest.
-priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layout: EditorLayout, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+priv fn editor_reply(app: shrike.state.App, e: shrike.document.Editor, layout: EditorLayout, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     let rows = layout.rows
-    let at = barkdown.layout.offset_at(rows, ev.x, ev.y, layout.serif)
+    let at = shrike.layout.offset_at(rows, ev.x, ev.y, layout.serif)
     match ev.kind {
         .Down { clicks, .. } => {
             if ev.mods.cmd && link_in(e, at) is .Some(target) { return .Send(Msg.Queue(.FollowLink(target.clone()))) }
@@ -63,11 +63,11 @@ priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layou
     }
 }
 
-priv fn link_in(e: barkdown.document.Editor, at: u64) -> Option<str> { if e.is_code() { .None } else { barkdown.source.link_at(e.text, at) } }
+priv fn link_in(e: shrike.document.Editor, at: u64) -> Option<str> { if e.is_code() { .None } else { shrike.source.link_at(e.text, at) } }
 
 /// Where in the document the selection goes from the caret to the row drawn
 /// below or above, also in the next block. `.None` when there is no such row.
-priv fn row_target(doc: barkdown.document.Document, e: barkdown.document.Editor, layout: EditorLayout, down: bool) -> Option<u64> {
+priv fn row_target(doc: shrike.document.Document, e: shrike.document.Editor, layout: EditorLayout, down: bool) -> Option<u64> {
     let rows = layout.rows
     let k = layout.caret_row
     while !e.is_gap() && (if down { k + 1 < rows.len() } else { k > 0 }) {
@@ -81,7 +81,7 @@ priv fn row_target(doc: barkdown.document.Document, e: barkdown.document.Editor,
         let anchor = e.start + e.sel.anchor
         let has_anchor = anchor >= from && anchor <= to
         if doc.is_between(to) && !has_anchor { continue }
-        let at = e.start + barkdown.layout.offset_on_row(rows, k, layout.goal_x, layout.serif)
+        let at = e.start + shrike.layout.offset_on_row(rows, k, layout.goal_x, layout.serif)
         // Nor is what a block is indented by.
         return .Some(if has_anchor { at } else { doc.past_blank(at) })
     }
@@ -101,8 +101,8 @@ priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.
         .Up | .Down if mods.opt && extend => key_reply(key, mods)
         .Up if mods.opt => .Send(Msg.Edit(.PrevBlock))
         .Down if mods.opt => .Send(Msg.Edit(.NextBlock))
-        .Up if barkdown.layout.is_soft_wrap(rows, k) => .Send(Msg.Edit(.Caret { at: rows[k - 1].offset_at_x(layout.caret_x, layout.serif), extend }))
-        .Down if barkdown.layout.is_soft_wrap(rows, k + 1) => .Send(Msg.Edit(.Caret { at: rows[k + 1].offset_at_x(layout.caret_x, layout.serif), extend }))
+        .Up if shrike.layout.is_soft_wrap(rows, k) => .Send(Msg.Edit(.Caret { at: rows[k - 1].offset_at_x(layout.caret_x, layout.serif), extend }))
+        .Down if shrike.layout.is_soft_wrap(rows, k + 1) => .Send(Msg.Edit(.Caret { at: rows[k + 1].offset_at_x(layout.caret_x, layout.serif), extend }))
         .Home => .Send(Msg.Edit(.Caret { at: rows[k].start, extend }))
         .End => .Send(Msg.Edit(.Caret { at: rows[k].end, extend }))
         _ => key_reply(key, mods)
@@ -111,15 +111,15 @@ priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.
 
 /// Events on a rendered block: a click puts the caret there, Cmd+click follows
 /// a link. A diagram takes two, so that it is not lost to a stray one.
-pub fn rendered_reply(block: u64, rows: Vec<barkdown.layout.RenderedRow>, hover: str, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+pub fn rendered_reply(block: u64, rows: Vec<shrike.layout.RenderedRow>, hover: str, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     match ev.kind {
         .Down { clicks, .. } => {
-            if ev.mods.cmd && barkdown.layout.link_at_point(rows, ev.x, ev.y) is .Some(target) { return .Send(Msg.Queue(.FollowLink(target))) }
-            let at = barkdown.layout.source_at_point(rows, ev.x, ev.y) ?? 0
-            if !barkdown.layout.is_drawing_at(rows, ev.x, ev.y) { return .Send(Msg.Edit(.Focus { block, at })) }
+            if ev.mods.cmd && shrike.layout.link_at_point(rows, ev.x, ev.y) is .Some(target) { return .Send(Msg.Queue(.FollowLink(target))) }
+            let at = shrike.layout.source_at_point(rows, ev.x, ev.y) ?? 0
+            if !shrike.layout.is_drawing_at(rows, ev.x, ev.y) { return .Send(Msg.Edit(.Focus { block, at })) }
             .Send(Msg.Edit(if clicks == 2 { .Open { block, at } } else { .Stay }))
         }
-        .Move => hover_reply(hover, barkdown.layout.link_at_point(rows, ev.x, ev.y))
+        .Move => hover_reply(hover, shrike.layout.link_at_point(rows, ev.x, ev.y))
         .Leave => hover_reply(hover, .None)
         _ => typing_reply(ev.kind, ev.mods)
     }

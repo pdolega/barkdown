@@ -1,6 +1,6 @@
 // A selection over a long document: only what is near the window and the caret is
 // laid out, copying does not draw, and what is typed over it is one step.
-namespace barkdown.tests
+namespace shrike.tests
 
 /// Text with blocks of many kinds, `n` times.
 fn varied(n: u64) -> str {
@@ -10,7 +10,7 @@ fn varied(n: u64) -> str {
 /// How many blocks of source the editor over several blocks draws now.
 fn source_blocks(d: Desk) -> u64 {
     let n: u64 = 0
-    let .Some(e) = barkdown.view.edited_blocks(d.app.file()) else { return n }
+    let .Some(e) = shrike.view.edited_blocks(d.app.file()) else { return n }
     for (a, b) in d.app.file().page.drawn { for i in a..b { if i >= e.from && i <= e.last { n += 1 } } }
     n
 }
@@ -79,19 +79,19 @@ test "typing over everything is one step and counts the words" {
 }
 test "rows laid out block by block are those of the whole text" {
     let text = "\n# Head\ntext right below that wraps over rows\n- a\n- b\n\n  more\n\n\n\n> q\n>\n> r\n\n```\nx\n\ny\n```\n1. one\n\nlast\n\n"
-    let d = barkdown.document.Document.new(text)
+    let d = shrike.document.Document.new(text)
     d.select_all()
-    let whole = barkdown.layout.source_rows(text, 100.0, 1.0, 1.0, false) { t, _style, size => t.len().to_f32() * size * 0.5 }
-    let rows: Vec<barkdown.layout.SourceRow> = []
+    let whole = shrike.layout.source_rows(text, 100.0, 1.0, 1.0, false) { t, _style, size => t.len().to_f32() * size * 0.5 }
+    let rows: Vec<shrike.layout.SourceRow> = []
     let y: f32 = 0.0
     for k in 0..d.blocks.len() {
         let (from, to) = d.part_of_editor(k, k)
-        rows.append_move(barkdown.layout.rows_of_part(text, from, to, y, 100.0, 1.0, 1.0) { t, _style, size => t.len().to_f32() * size * 0.5 })
+        rows.append_move(shrike.layout.rows_of_part(text, from, to, y, 100.0, 1.0, 1.0) { t, _style, size => t.len().to_f32() * size * 0.5 })
         y = rows[rows.len() - 1].y + rows[rows.len() - 1].h
     }
     assert d.blocks.len() > 6 && told_rows(rows) == told_rows(whole)
 }
-fn told_rows(rows: Vec<barkdown.layout.SourceRow>) -> str { std.text.join(["${r.start}-${r.end} ${r.x} ${r.y} ${r.h}" for r in rows], "\n") }
+fn told_rows(rows: Vec<shrike.layout.SourceRow>) -> str { std.text.join(["${r.start}-${r.end} ${r.x} ${r.y} ${r.h}" for r in rows], "\n") }
 test "blocks are as tall as before once a selection over them is gone" {
     let d = open_in(in_folder("${lines(10)}![pic](p.png)\n\n![pic](p.png)\n\n${lines(60)}"), 800.0, 600.0)
     d.app.files[0].pictures.push(picture(500))
@@ -120,7 +120,7 @@ test "Shift with an arrow goes on from a caret that is far out of sight" {
 }
 fn is_visible_caret(d: Desk) -> bool {
     let .Some(e) = d.app.file().doc.editor else { return false }
-    let (r, page) = (rect(d, barkdown.view.caret_id(barkdown.view.editor_id(e))), rect(d, barkdown.view.scroll_id()))
+    let (r, page) = (rect(d, shrike.view.caret_id(shrike.view.editor_id(e))), rect(d, shrike.view.scroll_id()))
     r.h > 0.0 && r.y >= page.y && r.y + r.h <= page.y + page.h
 }
 test "while editing the source is copied, while reading what is seen" {
@@ -154,9 +154,9 @@ test "a wheel step into what is not drawn of a selection asks for a new draw" {
     let d = open(lines(300))
     click_block(mut d, 0)
     select_everything(mut d)
-    assert !barkdown.app.has_run_out(d.w, d.app)
-    d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy: -1700.0 }, barkdown.view.draw, barkdown.app.on_cmd)
-    assert barkdown.app.has_run_out(d.w, d.app)
+    assert !shrike.app.has_run_out(d.w, d.app)
+    d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy: -1700.0 }, shrike.view.draw, shrike.app.on_cmd)
+    assert shrike.app.has_run_out(d.w, d.app)
 }
 test "Shift with an arrow stops at indented blocks too" {
     for block in ["  para", "  # head", " - item", "  > quote"] {
@@ -198,7 +198,7 @@ test "blocks that share a line are drawn all together or not at all" {
     select_everything(mut d)
     for dy in [-2400.0f32, -300.0, 900.0, -100000.0, 8500.0, 100000.0] {
         wheel(mut d, dy)
-        assert is_filled(d) && !barkdown.app.has_run_out(d.w, d.app)
+        assert is_filled(d) && !shrike.app.has_run_out(d.w, d.app)
     }
     // The caret before all of it, also when that is far out of sight.
     d.app.files[0].doc.set_caret(0, true)
@@ -213,9 +213,9 @@ test "a click in a selection over lines with many blocks stays in place" {
     wheel(mut d, 1000000.0)
     wheel(mut d, -1500.0)
     let was = scrolled(d)
-    let r = rect(d, barkdown.view.block_id(0))
+    let r = rect(d, shrike.view.block_id(0))
     send(mut d, ui.Input.Down { x: r.x + 10.0, y: 320.0 })
-    let caret = rect(d, barkdown.view.caret_id(barkdown.view.block_id(0)))
+    let caret = rect(d, shrike.view.caret_id(shrike.view.block_id(0)))
     assert was > 600.0 && scrolled(d) == was && caret.y < 330.0 && caret.y + caret.h > 290.0
 }
 fn count_drawn(d: Desk) -> u64 {
@@ -341,15 +341,15 @@ test "replacing one match from the box keeps the next where it is" {
     wheel(mut d, 2700.0)
     // The next match, counted from the end, as there may be more blocks then.
     let k = d.app.file().doc.blocks.len() - 52
-    let was = rect(d, barkdown.view.block_id(k)).y
+    let was = rect(d, shrike.view.block_id(k)).y
     hit(mut d, .Enter, PLAIN)
     let now = d.app.file().doc.blocks.len() - 52
-    let is = rect(d, barkdown.view.block_id(now)).y
+    let is = rect(d, shrike.view.block_id(now)).y
     assert was > 0.0 && d.app.file().doc.text.starts_with("word word") && std.num.max(was, is) - std.num.min(was, is) < 1.0
 }
 test "blocks share a line only after a lone carriage return" {
     for (text, want) in [("# T\n[r]: /x\n\nb", false), ("a\r\n\r\n  b\n- c", false), ("\u{feff}# T\n\nb", false), ("a\nb\r\rc\n\nd", false), ("a\r\rb", true), ("a\r\r  b", true), ("# T\r[r]: /x\n\nb", true)] {
-        let d = barkdown.document.Document.new(text)
+        let d = shrike.document.Document.new(text)
         d.select_all()
         assert d.blocks.len() > 1 && d.has_shared_line() == want
     }
@@ -372,7 +372,7 @@ test "a drag far below a low window selects as far as it goes" {
     click_block(mut d, 1)
     select_everything(mut d)
     wheel(mut d, -100000.0)
-    let r = rect(d, barkdown.view.block_id(0))
+    let r = rect(d, shrike.view.block_id(0))
     send(mut d, ui.Input.Down { x: r.x + 1.0, y: r.y + 8.0 })
     send(mut d, ui.Input.Move { x: r.x + 1.0, y: r.y + 8.0 + 448.0 })
     let (_, near) = d.app.file().doc.selection() ?? (0, 0)
@@ -384,10 +384,10 @@ test "a drag far below a low window selects as far as it goes" {
 test "a drag out of code goes on right below its last row" {
     let d = open("```rust\na\n```\n\nnext")
     click_block(mut d, 0)
-    let caret = rect(d, barkdown.view.caret_id(barkdown.view.block_id(0)))
+    let caret = rect(d, shrike.view.caret_id(shrike.view.block_id(0)))
     send(mut d, ui.Input.Down { x: caret.x + 1.0, y: caret.y + 4.0 })
     send(mut d, ui.Input.Move { x: caret.x + 1.0, y: caret.y + caret.h + 8.0 })
-    assert barkdown.view.edited_blocks(d.app.file()) is .Some(e) && e.last == 1
+    assert shrike.view.edited_blocks(d.app.file()) is .Some(e) && e.last == 1
 }
 test "a click into a selection that starts with code puts the caret there" {
     for (word, want) in [("```rust", "Y```rust\na\n```\n\nnext"), ("next", "```rust\na\n```\n\nYnext")] {
@@ -395,8 +395,8 @@ test "a click into a selection that starts with code puts the caret there" {
         click_block(mut d, 1)
         select_everything(mut d)
         let at = d.app.file().doc.text.find(word) ?? 0
-        let r = rect(d, barkdown.view.block_id(0))
-        let caret = rect(d, barkdown.view.caret_id(barkdown.view.block_id(0)))
+        let r = rect(d, shrike.view.block_id(0))
+        let caret = rect(d, shrike.view.caret_id(shrike.view.block_id(0)))
         let y = if at == 0 { r.y + 4.0 } else { caret.y + 4.0 }
         send(mut d, ui.Input.Down { x: r.x + 0.5, y })
         send(mut d, ui.Input.Up { x: r.x + 0.5, y })
@@ -418,7 +418,7 @@ test "a click into code that was selected with its fence puts the caret there" {
         d.app.files[0].doc.select_all()
         if text.ends_with("next") { d.app.files[0].doc.select_to(text.find("next") ?? 0); hit(mut d, .Up, SHIFT) }
         settle(mut d)
-        let r = rect(d, barkdown.view.block_id(0))
+        let r = rect(d, shrike.view.block_id(0))
         send(mut d, ui.Input.Down { x: r.x + 1.0, y: r.y + 32.0 })
         send(mut d, ui.Input.Up { x: r.x + 1.0, y: r.y + 32.0 })
         say(mut d, "X")
@@ -437,7 +437,7 @@ test "a byte order mark is on the first line of a selection" {
     let d = open("\u{feff}hello\n\nx")
     click_block(mut d, 1)
     select_everything(mut d)
-    let r = rect(d, barkdown.view.block_id(0))
+    let r = rect(d, shrike.view.block_id(0))
     send(mut d, ui.Input.Down { x: r.x + 180.0, y: r.y + 8.0 })
     send(mut d, ui.Input.Up { x: r.x + 180.0, y: r.y + 8.0 })
     say(mut d, "!")
@@ -474,7 +474,7 @@ test "reading mode stays where it is when blocks shared the first visible line i
     }
 }
 test "a long selection is painted at once when the window gets narrower or wider" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("a\n\n${"word ".repeat(3100)}\n\n${lines(50)}")
         let r = windowed(mut app)
         defer r.close()
@@ -485,15 +485,15 @@ test "a long selection is painted at once when the window gets narrower or wider
         post(mut r, mut app, ui.engine.EV_MOVE, 200 * 16, 300 * 16)
         post(mut r, mut app, ui.engine.EV_SCROLL, 0, -3200 * 16)
         run_turns(mut r, mut app)
-        let t = barkdown.app.Turn {}
+        let t = shrike.app.Turn {}
         for w in [380i32, 820] {
             post(mut r, mut app, ui.engine.EV_RESIZE, w * 16, 640 * 16)
-            barkdown.app.finish_turn(mut r, mut app, mut t)
-            let _ = barkdown.app.pump(mut r, mut app, mut t)
-            let page = seen_at(mut r, barkdown.view.scroll_id()).0
-            let around = barkdown.view.block_id(0)
-            let above = seen_at(mut r, barkdown.view.row_gap_id(around, false)).0
-            let below = seen_at(mut r, barkdown.view.row_gap_id(around, true)).0
+            shrike.app.finish_turn(mut r, mut app, mut t)
+            let _ = shrike.app.pump(mut r, mut app, mut t)
+            let page = seen_at(mut r, shrike.view.scroll_id()).0
+            let around = shrike.view.block_id(0)
+            let above = seen_at(mut r, shrike.view.row_gap_id(around, false)).0
+            let below = seen_at(mut r, shrike.view.row_gap_id(around, true)).0
             assert above.h > 0.0 && above.y + above.h <= page.y && below.h > 0.0 && below.y >= page.y + page.h
             run_turns(mut r, mut app)
         }
@@ -506,13 +506,13 @@ test "selecting everything paints what is visible in the first draw, also below 
     click_block(mut d, 1)
     wheel(mut d, 2200.0)
     wheel(mut d, 1700.0)
-    d.w.input_with(mut d.app, ui.Input.Key { key: .Char { ch: 'a' }, mods: CMD }, barkdown.view.draw, barkdown.app.on_cmd)
+    d.w.input_with(mut d.app, ui.Input.Key { key: .Char { ch: 'a' }, mods: CMD }, shrike.view.draw, shrike.app.on_cmd)
     let before = scrolled(d)
     draw_once(mut d)
     // It was laid out before the page was scrolled to where that is now.
     let moved = before - scrolled(d)
     let page = page_rect(d)
-    let above = rect(d, barkdown.view.row_gap_id(editor_node(d), false))
-    let below = rect(d, barkdown.view.row_gap_id(editor_node(d), true))
+    let above = rect(d, shrike.view.row_gap_id(editor_node(d), false))
+    let below = rect(d, shrike.view.row_gap_id(editor_node(d), true))
     assert above.h > 0.0 && above.y + above.h + moved <= page.y && below.h > 0.0 && below.y + moved >= page.y + page.h
 }

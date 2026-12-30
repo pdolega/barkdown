@@ -1,6 +1,6 @@
 // Random edit sessions over varied documents. After every step the editor and
 // the document must agree, and undoing everything must restore the start.
-namespace barkdown.tests
+namespace shrike.tests
 
 fn roll(mut s: u64) -> u64 {
     s = (s * 1103515245 + 12345) % 2147483648
@@ -9,7 +9,7 @@ fn roll(mut s: u64) -> u64 {
 
 fn boundary(t: str, at: u64) -> bool { at >= t.len() || (t.byte(at) & 192u8) != 128u8 }
 
-fn fault(m: barkdown.document.Document) -> str {
+fn fault(m: shrike.document.Document) -> str {
     let last: u64 = 0
     for b in m.blocks {
         if b.start < last || b.end < b.start || b.end > m.text.len() { return "blocks" }
@@ -17,8 +17,8 @@ fn fault(m: barkdown.document.Document) -> str {
         if m.text[last..b.start].trim().len() > 0 { return "hidden source" }
         last = b.end
     }
-    if m.blocks != barkdown.blocks.parse_blocks(m.text) { return "blocks of another text" }
-    if m.words() != barkdown.document.Document.new(m.text).words() { return "words" }
+    if m.blocks != shrike.blocks.parse_blocks(m.text) { return "blocks of another text" }
+    if m.words() != shrike.document.Document.new(m.text).words() { return "words" }
     match m.editor {
         .Some(e) => {
             if e.sel.caret > e.text.len() || e.sel.anchor > e.text.len() { return "sel range" }
@@ -55,7 +55,7 @@ fn unmarked(t: str) -> str { t.replace("*", "").replace("_", "").replace("\n", "
 fn session(seed: u64, steps: u64) -> str {
     let r = seed * 7919 + 17
     let start = SEEDS[seed % 9]
-    let m = barkdown.document.Document.new(start)
+    let m = shrike.document.Document.new(start)
     let log: str = "seed ${seed}:"
     for step in 0..steps {
         let op = roll(mut r) % 27
@@ -87,7 +87,7 @@ fn session(seed: u64, steps: u64) -> str {
         else if op == 22 { let _ = m.key(.Char { ch: 'i' }, ui.Mods { cmd: true }) }
         else if op == 23 { let _ = m.key(if n % 2 == 0 { ui.KeyIn.Up } else { ui.KeyIn.Down }, ui.Mods { cmd: true, shift: n % 3 > 0 }) }
         else if op == 24 {
-            let f = barkdown.document.Find.open(mut m)
+            let f = shrike.document.Find.open(mut m)
             f.search(mut m, QUERIES[n % 5])
             f.step(mut m, n % 2 == 0)
         }
@@ -127,7 +127,7 @@ fn mark_run(from: u64, to: u64) -> str {
         let r = seed * 7919 + 31
         let t: str = ""
         for _ in 0..(3 + roll(mut r) % 14) { t.push(BITS[roll(mut r) % 22]) }
-        let e = barkdown.document.Editor.new(0, 0, t, 0)
+        let e = shrike.document.Editor.new(0, 0, t, 0)
         e.set_caret(roll(mut r) % (t.len() + 1), false)
         e.set_caret(roll(mut r) % (t.len() + 1), true)
         for k in 0..3 {
@@ -159,7 +159,7 @@ fn replaced(from: u64, to: u64) -> str {
             start.push(PIECES[roll(mut r) % 24])
             start.push(JOINTS[roll(mut r) % 6])
         }
-        let d = barkdown.document.Document.new(start)
+        let d = shrike.document.Document.new(start)
         for _ in 0..6 {
             let a = d.text.floor_char_boundary(roll(mut r) % (d.text.len() + 1))
             let b = d.text.floor_char_boundary(std.num.min(a + (if roll(mut r) % 3 == 0 { roll(mut r) % 30 } else { 0 }), d.text.len()))

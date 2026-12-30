@@ -1,11 +1,11 @@
 // Markdown source to blocks.
-namespace barkdown.tests
+namespace shrike.tests
 
 /// The blocks of `src` in short: kind, then its source.
 fn outline(src: str) -> str {
-    std.text.join([ "${kind(b.node(src))}<${src[b.start..b.end]}>" for b in barkdown.blocks.parse_blocks(src) ], " ")
+    std.text.join([ "${kind(b.node(src))}<${src[b.start..b.end]}>" for b in shrike.blocks.parse_blocks(src) ], " ")
 }
-fn kind(node: barkdown.blocks.Node) -> str {
+fn kind(node: shrike.blocks.Node) -> str {
     match node {
         .Heading { level, .. } => "h${level}"
         .Para { .. } => "p"
@@ -20,7 +20,7 @@ fn kind(node: barkdown.blocks.Node) -> str {
 }
 /// The text of a paragraph, cut where its style changes.
 fn runs_of(src: str) -> str {
-    let .Para { runs, .. } = barkdown.blocks.parse_blocks(src)[0].node(src) else { return "no paragraph" }
+    let .Para { runs, .. } = shrike.blocks.parse_blocks(src)[0].node(src) else { return "no paragraph" }
     let out: Vec<str> = []
     for i in 0..runs.len() {
         let goes_on = i > 0 && runs[i].style == runs[i - 1].style && !runs[i].hard && !runs[i - 1].hard && runs[i].image is .None && runs[i - 1].image is .None
@@ -29,7 +29,7 @@ fn runs_of(src: str) -> str {
     std.text.join(out, "|")
 }
 /// `text` followed by a letter per style.
-fn styled(text: str, s: barkdown.blocks.RunStyle) -> str {
+fn styled(text: str, s: shrike.blocks.RunStyle) -> str {
     "${text}${if s.bold { "/b" } else { "" }}${if s.italic { "/i" } else { "" }}${if s.code { "/c" } else { "" }}${if s.strike { "/s" } else { "" }}${if s.link { "/l" } else { "" }}"
 }
 
@@ -53,7 +53,7 @@ test "inline styles, breaks and pictures become runs" {
 }
 test "a table cell keeps its styles and its column" {
     let src = "| a | b | c |\n|:--|:-:|--:|\n| `x`, y |  | 3 |"
-    let .Table { rows, aligns } = barkdown.blocks.parse_blocks(src)[0].node(src) else { assert false; return }
+    let .Table { rows, aligns } = shrike.blocks.parse_blocks(src)[0].node(src) else { assert false; return }
     assert aligns == [md.Align.Left, md.Align.Center, md.Align.Right]
     assert rows[1].len() == 3 && rows[1][0].runs.len() == 2 && rows[1][0].runs[0].style.code && rows[1][1].runs.is_empty()
 }

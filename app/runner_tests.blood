@@ -1,38 +1,38 @@
 // The real window runner, without a visible window: events go in the way the
 // system sends them.
-namespace barkdown.tests
+namespace shrike.tests
 
 /// A window showing `app`, drawn once.
-fn windowed(mut app: barkdown.state.App) -> ui.app.Runner<ui.app.Main, barkdown.view.Msg> needs { barkdown.app.Mac, ui.WindowHost } {
-    let r = ui.app.Runner.open_headless<ui.app.Main, barkdown.view.Msg>()
+fn windowed(mut app: shrike.state.App) -> ui.app.Runner<ui.app.Main, shrike.view.Msg> needs { shrike.app.Mac, ui.WindowHost } {
+    let r = ui.app.Runner.open_headless<ui.app.Main, shrike.view.Msg>()
     r.set_idle_wait_ms(1)
-    barkdown.app.show_window(mut r, app)
+    shrike.app.show_window(mut r, app)
     pump(mut r, mut app)
     r
 }
-fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { barkdown.app.Mac, ui.WindowHost } {
-    let t = barkdown.app.Turn {}
-    let _ = barkdown.app.pump(mut r, mut app, mut t)
+fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) needs { shrike.app.Mac, ui.WindowHost } {
+    let t = shrike.app.Turn {}
+    let _ = shrike.app.pump(mut r, mut app, mut t)
 }
 /// Posts one event to the window and runs the turn that handles it.
-fn post(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, kind: u32, a: i32, b: i32, mods: u32 = 0) needs { barkdown.app.Mac, ui.WindowHost } {
+fn post(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, kind: u32, a: i32, b: i32, mods: u32 = 0) needs { shrike.app.Mac, ui.WindowHost } {
     let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(kind, mods, a, b) } }
     pump(mut r, mut app)
 }
 /// A few turns of the whole loop.
-fn run_turns(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
-    let t = barkdown.app.Turn {}
+fn run_turns(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let t = shrike.app.Turn {}
     turns(mut r, mut app, mut t)
 }
-fn turns(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn) needs { barkdown.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn turns(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: shrike.app.Turn) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     for _ in 0..8 {
-        barkdown.app.show_window(mut r, app)
-        let _ = barkdown.app.pump(mut r, mut app, mut t)
-        barkdown.app.finish_turn(mut r, mut app, mut t)
+        shrike.app.show_window(mut r, app)
+        let _ = shrike.app.pump(mut r, mut app, mut t)
+        shrike.app.finish_turn(mut r, mut app, mut t)
     }
 }
 /// What has the keyboard.
-fn focused_in(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> ui.Id {
+fn focused_in(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>) -> ui.Id {
     let out = ui.key("nothing")
     let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
     if move r.take_slot(slot) is .Some(lease) {
@@ -42,7 +42,7 @@ fn focused_in(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> ui.Id {
     out
 }
 /// The word count at the end of the footer.
-fn count_in(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> str {
+fn count_in(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>) -> str {
     let out = ""
     let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
     if move r.take_slot(slot) is .Some(lease) {
@@ -56,18 +56,18 @@ fn count_in(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> str {
     out
 }
 /// Where `id` is in the window, and how far the page is scrolled.
-fn seen_at(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, id: ui.Id) -> (ui.Rect, f32) {
+fn seen_at(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, id: ui.Id) -> (ui.Rect, f32) {
     let out = (ui.Rect.new(-1.0, -1.0, 0.0, 0.0), 0.0f32)
     let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
     if move r.take_slot(slot) is .Some(lease) {
         defer r.restore_slot(slot, move lease)
-        out = (lease.session.scene.rect_of(id) ?? out.0, lease.session.scene.scroll_of(barkdown.view.scroll_id()))
+        out = (lease.session.scene.rect_of(id) ?? out.0, lease.session.scene.scroll_of(shrike.view.scroll_id()))
     }
     out
 }
 
 test "a click and keys reach the document through the window runner" {
-    provide { barkdown.app.Mac, ui.WindowHost } {
+    provide { shrike.app.Mac, ui.WindowHost } {
         let app = showing("- first")
         let r = windowed(mut app)
         defer r.close()
@@ -80,32 +80,32 @@ test "a click and keys reach the document through the window runner" {
     }
 }
 test "the start page has the keyboard as soon as the window is there" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = barkdown.app.start_page()
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = shrike.app.start_page()
         let r = windowed(mut app)
         defer r.close()
         run_turns(mut r, mut app)
         assert app.file().doc.focus() is .Some(_)
-        assert focused_in(mut r) == barkdown.view.focus_target(app)
+        assert focused_in(mut r) == shrike.view.focus_target(app)
     }
 }
 test "the window's close button asks about unsaved text and the window stays" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("one")
         let r = windowed(mut app)
         defer r.close()
-        app.add(barkdown.document.Document.new("two"))
+        app.add(shrike.document.Document.new("two"))
         app.files[0].doc.file.dirty = true
         post(mut r, mut app, ui.engine.EV_QUIT, 0, 0)
-        for job in move std.mem.take(mut app.work) { barkdown.app.perform(mut app, job) }
+        for job in move std.mem.take(mut app.work) { shrike.app.perform(mut app, job) }
         assert r.is_open(ui.app.MAIN) && !r.should_exit() && !app.quit && app.leaving is .Some(_)
     }
 }
 test "Ctrl+Tab as the system sends it switches files" {
-    provide { barkdown.app.Mac, ui.WindowHost } {
+    provide { shrike.app.Mac, ui.WindowHost } {
         let app = showing("one")
         app.files[0].doc.file.dirty = true
-        app.add(barkdown.document.Document.new("two"))
+        app.add(shrike.document.Document.new("two"))
         let r = windowed(mut app)
         defer r.close()
         // Control is bit 3, Shift bit 1.
@@ -116,10 +116,10 @@ test "Ctrl+Tab as the system sends it switches files" {
     }
 }
 test "a search result in a file not shown yet is scrolled to by the window loop" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("short")
         app.files[0].doc.file.path = .Some("/a.md")
-        app.add(barkdown.document.Document.new("${lines(80)}needle"))
+        app.add(shrike.document.Document.new("${lines(80)}needle"))
         app.switch_to(0)
         let r = windowed(mut app)
         defer r.close()
@@ -130,11 +130,11 @@ test "a search result in a file not shown yet is scrolled to by the window loop"
         app.search_files("needle")
         post(mut r, mut app, ui.engine.EV_KEY, 13, 0)
         run_turns(mut r, mut app)
-        assert app.active == 1 && seen_at(mut r, barkdown.view.scroll_id()).1 > 1000.0
+        assert app.active == 1 && seen_at(mut r, shrike.view.scroll_id()).1 > 1000.0
     }
 }
 test "text selected at the top is moved out from under the box by the window loop" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("needle\n\n${lines(80)}")
         app.files[0].doc.select(0, 6)
         let r = windowed(mut app)
@@ -143,12 +143,12 @@ test "text selected at the top is moved out from under the box by the window loo
         // Cmd+R.
         post(mut r, mut app, ui.engine.EV_KEY, 114, 0, 1)
         run_turns(mut r, mut app)
-        let (box, _) = seen_at(mut r, barkdown.view.find_box())
-        assert box.h > 0.0 && seen_at(mut r, barkdown.view.block_id(0)).0.y >= box.y + box.h
+        let (box, _) = seen_at(mut r, shrike.view.find_box())
+        assert box.h > 0.0 && seen_at(mut r, shrike.view.block_id(0)).0.y >= box.y + box.h
     }
 }
 test "a count is written the way each locale writes numbers" {
-    provide { barkdown.app.Mac } {
+    provide { shrike.app.Mac } {
         for (locale, small, large) in [
             ("en_US", "1,607", "1,607,020"),
             ("de_DE", "1.607", "1.607.020"),
@@ -156,36 +156,36 @@ test "a count is written the way each locale writes numbers" {
             ("pl_PL", "1607", "1\u{a0}607\u{a0}020"),
             ("en_IN", "1,607", "16,07,020"),
         ] {
-            assert barkdown.app.format_count(999, locale) == "999"
-            assert barkdown.app.format_count(1607, locale) == small
-            assert barkdown.app.format_count(1607020, locale) == large
+            assert shrike.app.format_count(999, locale) == "999"
+            assert shrike.app.format_count(1607, locale) == small
+            assert shrike.app.format_count(1607020, locale) == large
         }
         // The longest there is, in digits of two bytes each.
-        assert barkdown.app.format_count(std.u64.MAX, "ar_EG").len() == 52
+        assert shrike.app.format_count(std.u64.MAX, "ar_EG").len() == 52
     }
 }
 test "the window shows the word count as the user has numbers set in macOS" {
-    provide { barkdown.app.Mac, ui.WindowHost } {
+    provide { shrike.app.Mac, ui.WindowHost } {
         let app = showing("word ".repeat(12345).trim_end())
         let r = windowed(mut app)
         defer r.close()
-        assert count_in(mut r) == "${barkdown.app.format_count(12345, "")} words"
+        assert count_in(mut r) == "${shrike.app.format_count(12345, "")} words"
     }
 }
 test "an idle window takes up another number format, also when the pointer moved in between" {
-    provide { barkdown.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for moves in [false, true] {
             let app = showing("word ".repeat(1607).trim_end())
             let r = windowed(mut app)
             defer r.close()
-            let t = barkdown.app.Turn { locale: "en_US" }
+            let t = shrike.app.Turn { locale: "en_US" }
             turns(mut r, mut app, mut t)
             assert count_in(mut r) == "1,607 words"
             t.locale = "de_DE"
             if moves {
                 for x in 400i32..404 {
                     let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_MOVE, 0, x * 16, 95 * 16) } }
-                    let _ = barkdown.app.pump(mut r, mut app, mut t)
+                    let _ = shrike.app.pump(mut r, mut app, mut t)
                 }
             }
             // A second later.

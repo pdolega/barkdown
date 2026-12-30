@@ -1,6 +1,6 @@
 // A click lands on the character under the pointer in every kind of block, and
 // nothing on the page is cut off.
-namespace barkdown.tests
+namespace shrike.tests
 
 fn lands(text: str, word: str) -> bool {
     let d = open_in(showing(text), 800.0, 2400.0)

@@ -10,20 +10,20 @@ You need macOS 15 or newer on Apple Silicon, the Xcode Command Line Tools and [B
 
 ```sh
 blood check                     # types and ownership
-blood lint                      # should report nothing about Barkdown's own files
+blood lint                      # should report nothing about Shrike's own files
 blood test                      # everything, or one folder: blood test document
-./build.sh -o Barkdown          # with a capital B, the name the Dock shows
-./bundle.sh                     # Barkdown.app
+./build.sh -o Shrike            # with a capital S, the name the Dock shows
+./bundle.sh                     # Shrike.app
 ```
 
 `build.sh` is `blood build` that also puts the commit and the date into the program, for its About panel. After a plain `blood build` that says "not recorded".
 
 Do not build while tests run: the tests get refused.
 
-To try a change without touching the Barkdown you write with, give it a config of its own. That also makes it a separate instance; without it, your running window takes the files.
+To try a change without touching the Shrike you write with, give it a config of its own. That also makes it a separate instance; without it, your running window takes the files.
 
 ```sh
-XDG_CONFIG_HOME=/tmp/barkdown-dev ./Barkdown docs/qa/01-kitchen-sink.md
+XDG_CONFIG_HOME=/tmp/shrike-dev ./Shrike docs/qa/01-kitchen-sink.md
 ```
 
 `docs/qa` has files with every kind of block to look at.
@@ -34,7 +34,7 @@ A key or click becomes a message (`view/msg.blood`), the message changes the sta
 
 ## Modules
 
-Each folder is one namespace (`barkdown.<folder>`). A module only uses the ones above it.
+Each folder is one namespace (`shrike.<folder>`). A module only uses the ones above it.
 
 | Module | What it knows |
 |---|---|
@@ -91,8 +91,8 @@ Versions follow [SemVer](https://semver.org), as Blood's own packages do. [relea
 1. Merge that pull request. This makes the tag, like `v0.2.0`, and a draft release that only maintainers see.
 2. Get the tag: `git fetch --tags && git checkout v0.2.0`.
 3. `blood lint`, `blood test`, then `./bundle.sh zip`.
-   Barkdown calls itself a released build only when it is packed from the version's tag with nothing changed; otherwise the script says that it made a source build.
-4. Attach the zip to the draft: `gh release upload v0.2.0 Barkdown-0.2.0.zip`.
+   Shrike calls itself a released build only when it is packed from the version's tag with nothing changed; otherwise the script says that it made a source build.
+4. Attach the zip to the draft: `gh release upload v0.2.0 Shrike-0.2.0.zip`.
 5. Try the zip as a stranger would: download it in a browser, so that macOS checks it.
 6. Publish the draft. Until then "latest release" stays the previous one, so nobody finds a release without an app.
 

@@ -1,5 +1,5 @@
 // Cmd+B and Cmd+I.
-namespace barkdown.tests
+namespace shrike.tests
 
 fn bold(case: str) -> str { after_with(case, .Char { ch: 'b' }, CMD) }
 fn ital(case: str) -> str { after_with(case, .Char { ch: 'i' }, CMD) }
@@ -142,7 +142,7 @@ test "formatting is one undo step" {
 
 /// The whole of `text` selected, then Cmd+B.
 fn bolded(text: str) -> str {
-    let d = barkdown.document.Document.new(text)
+    let d = shrike.document.Document.new(text)
     d.select_all()
     let _ = d.key(.Char { ch: 'b' }, CMD)
     d.text
