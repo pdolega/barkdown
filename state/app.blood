@@ -143,6 +143,7 @@ priv fn OpenFile.set_reading(mut f: OpenFile, reading: bool) {
     f.reading = reading
     f.close_language()
     f.dragging = false
+    f.pressed = .None
     f.doc.compose("", 0)
     if !reading { f.doc.make_typable() }
     // There is nothing to replace while reading.
@@ -182,6 +183,8 @@ priv const FOCUS_TURNS: u64 = 8
 pub struct Scroll {
     /// Bring the caret into view.
     pub to_caret: bool = false
+    /// Only when its line is out of sight.
+    pub if_hidden: bool = false
     /// Turns that has waited for the caret's block to be on screen.
     pub waited: u64 = 0
     /// The text may have become shorter than the scroll position.
@@ -209,6 +212,12 @@ pub fn App.is_scroll_pending(app: App) -> bool { app.reveal || app.file().scroll
 
 pub fn Scroll.is_pending(s: Scroll) -> bool {
     s.to_caret || s.check_end || s.focus_turns > 0 || s.travel is .Some(_) || s.drag is .Some(_)
+}
+
+/// The page should move only if the caret is out of sight.
+pub fn Scroll.reveal_caret(mut s: Scroll) {
+    s.if_hidden = !s.to_caret
+    s.to_caret = true
 }
 
 /// The keyboard should go to the block with the caret once that is drawn.

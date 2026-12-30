@@ -51,17 +51,21 @@ Each folder is one namespace (`shrike.<folder>`). A module only uses the ones ab
 
 `blood map --deps` shows the dependencies and must list no cycle between them. Tests sit beside the module they cover and share the helpers in `document/notation_tests.blood` and `app/desk_tests.blood`.
 
+What Blood's `ui` package does not offer on macOS is in `app/mac.m`: the added menu items, one window for all files, dropped files, and what the user has set in System Settings. `app/main.blood` declares its functions, all named `shrike_*`.
+
 ## Where new things go
 
 - **A command**: a line in `Command`, one in the table under it for its shortcut (`config/shortcuts.blood`), and what it does in `app/commands.blood`.
 - **A setting**: a field in `Config`, a line in `SETTINGS`, and one each in `set` and `value` (`config/config.blood`). When the window changes the field, it is written to the file by itself.
 - **Something that needs the disk or a dialog**: a case of `Work` (`state/app.blood`), done in `app/work.blood`.
+- **Something only macOS can do**: a `shrike_*` function in `app/mac.m`, and its line in `app/main.blood`.
 - **A language for code**: Blood's `syntax` package does the reading, `layout/tones.blood` gives each piece of code its tone, and `tone_ink` (`view/theme.blood`) its colour. Colours come after the layout, so they never move anything.
   The list to pick from, with other names for each language, is in `state/languages.blood`; the strip over the code is drawn in `view/strip.blood`.
 - **A new kind of block**, as diagrams are: a case of `Node` and of `Kind` (`blocks/tree.blood`), made in `blocks/parse.blood`, put away and taken out again in `blocks/pack.blood`, and drawn by `Pen.render` (`view/rendered.blood`).
 
 - **Diagrams**: Blood's `mermaid` package reads them and places everything; `view/diagram.blood` gives it the page's inks and paints the result.
   It is pinned to a newer version than Blood 0.0.20, whose own knows only flowcharts. More kinds come with a newer pin.
+- **The icon**: `assets/icon.svg`, and `assets/icon-small.svg` for the 64 px picture in `assets/Shrike.icns`. That file has no 16 and 32 px pictures on purpose: macOS 27 puts those on a grey plate. Without them it scales a larger one down.
 
 ## Before you send a change
 

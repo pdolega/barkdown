@@ -5,8 +5,9 @@ namespace shrike.tests
 /// A window and the app that it shows.
 struct Held { app: shrike.state.App, r: ui.app.Runner<ui.app.Main, shrike.view.Msg> }
 
-fn held(text: str) -> Held needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn held(text: str, reading: bool = false) -> Held needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let app = showing(text)
+    app.files[0].reading = reading
     let h = Held { r: windowed(mut app), app }
     hold(mut h, 1)
     h

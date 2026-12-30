@@ -31,7 +31,12 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
             // The task has the keyboard now; copying needs it on the page.
             if app.is_reading() { app.files[app.active].scroll.wait_for_focus() }
         }
-        .DragEnd => let_go(mut app.files[app.active])
+        .DragEnd => {
+            // Blocks that turned into source under a Shift+click may have moved the
+            // caret out of sight. While it was held, the text had to stay.
+            if !app.is_reading() && app.file().pressed is .Some(_) { app.files[app.active].scroll.reveal_caret() }
+            let_go(mut app.files[app.active])
+        }
         .Hover { target } => app.hover = move target
         .SwitchTo { file } => if app.find_file(file) is .Some(ix) { app.switch_to(ix) }
         .CloseFile { file } => app.work.push(shrike.state.Job { file, work: .Close })
@@ -67,12 +72,16 @@ priv fn on_read(mut f: shrike.state.OpenFile, msg: shrike.view.ReadMsg) {
             f.pressed = .Some((x, y))
         }
         .To { at, x, y } => {
-            let anchor = (f.doc.selection() ?? (at, at)).0
-            if at == anchor { f.doc.point_at(at) } else { f.doc.select_to(at) }
+            if f.doc.editor is .Some(_) { f.doc.look_to(at) } else { f.doc.point_at(at) }
             f.dragging = true
             f.scroll.drag = .Some((x, y))
         }
         .All => f.doc.select_all()
+        .ToEnd => {
+            f.doc.extend_to_end(true)
+            f.dragging = false
+            f.scroll.wait_for_focus()
+        }
         .Nothing => f.doc.unselect()
     }
 }
@@ -84,6 +93,7 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
     if f.language_field() is .Some(_) && in_language(mut f, msg, mut work, mut cmds) { return work }
     f.close_language()
     let home = f.doc.home()
+    f.pressed = .None
     f.goal_x = .None
     match move msg {
         .Typed { text } => {
@@ -116,6 +126,13 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
             f.dragging = true
             return work
         }
+        .Extend { block, at, x, y } => {
+            f.doc.extend_into(block, at)
+            focus_doc(mut f, mut cmds)
+            f.dragging = true
+            f.pressed = .Some((x, y))
+            return work
+        }
         .Open { block, at } => {
             let start = f.doc.source_start(block)
             let _ = f.doc.enter(block, std.num.max(at, start) - start)
@@ -124,6 +141,12 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
             focus_doc(mut f, mut cmds)
         }
         .Stay => f.scroll.wait_for_focus()
+        .ExtendEnd => {
+            f.doc.extend_to_end(false)
+            f.dragging = false
+            f.scroll.to_caret = true
+            focus_doc(mut f, mut cmds)
+        }
         .FocusEnd => {
             f.doc.enter_end()
             f.dragging = false

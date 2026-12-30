@@ -161,13 +161,14 @@ pub fn after_input(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) 
     // text got shorter (or changed) the offset itself goes back to the top.
     if column.y + column.h < view.y { scroll_to(mut w, page, 0.0) }
     retry_focus(mut w, mut app, view)
-    if asked.to_caret {
-        // The box lies over the top of the page.
-        let clear = if w.rect_of(shrike.view.find_box()) is .Some(box) { box.y + box.h - view.y } else { 0.0 }
+    // The box lies over the top of the page.
+    let clear = if w.rect_of(shrike.view.find_box()) is .Some(box) { box.y + box.h - view.y } else { 0.0 }
+    let free = ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear)
+    if asked.to_caret && !(asked.if_hidden && is_caret_in(w, app, free)) {
         // Its block may be drawn only since the last input, and not be on screen yet. And
         // a box that is just closing may still take the scrolling: try again then.
-        let is_shown = show_caret(mut w, mut app, ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear))
-        if !is_shown && asked.waited < MAX_WAIT {
+        if !show_caret(mut w, mut app, free) && asked.waited < MAX_WAIT {
+            app.files[app.active].scroll.if_hidden = asked.if_hidden && w.rect_of(caret_block(app)) is .None
             app.files[app.active].scroll.to_caret = true
             app.files[app.active].scroll.waited = asked.waited + 1
         }
@@ -255,6 +256,11 @@ priv fn is_in_sight(w: ui.Scene<shrike.view.Msg>, view: ui.Rect, ix: u64) -> boo
 priv fn caret_block(app: shrike.state.App) -> ui.Id {
     let .Some(e) = app.file().doc.editor else { return ui.Id.none() }
     if app.is_reading() { shrike.view.block_id(e.block) } else { shrike.view.editor_id(e) }
+}
+
+/// Whether the caret's line is all in `view`.
+priv fn is_caret_in(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, view: ui.Rect) -> bool {
+    if w.rect_of(shrike.view.caret_id(caret_block(app))) is .Some(line) { distance_into(view, line, 0.0) == 0.0 } else { false }
 }
 
 /// Scrolls just enough to show the caret's line, and its whole block if that

@@ -16,8 +16,9 @@ priv struct PageBlock {
 /// Box `k` of what is marked in block `ix`.
 pub fn mark_id(ix: u64, k: u64) -> ui.Id { block_id(ix).child("marked").child("marks").index(k).child("m") }
 
-/// Events on the column, whose text starts `margin` from its left.
-priv fn reading_reply(app: shrike.state.App, pages: Vec<PageBlock>, margin: f32, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+/// Events on the column, whose text starts `margin` from its left and ends `end`
+/// below its upper end.
+priv fn reading_reply(app: shrike.state.App, pages: Vec<PageBlock>, margin: f32, end: f32, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     let doc = app.file().doc
     let left = ev.x - margin
     if pages.is_empty() { return .Pass }
@@ -29,7 +30,8 @@ priv fn reading_reply(app: shrike.state.App, pages: Vec<PageBlock>, margin: f32,
             // Else the page behind would take it for a press beside the text.
             if !(button is .Left) { return .Take }
             let at = offset_in(doc, page, left, ev.y)
-            if ev.mods.shift { return .Send(Msg.Read(.To { at, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y })) }
+            // Without a caret to select from, Shift changes nothing.
+            if ev.mods.shift && doc.editor is .Some(_) { return .Send(if ev.y >= end { Msg.Read(.ToEnd) } else { Msg.Read(.To { at, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }) }) }
             // The first click left the caret here, unless its link led elsewhere.
             let is_double = clicks > 1 && !has_selection(doc) && doc.focus() == .Some(page.ix)
             if !is_double { return .Send(Msg.Read(.From { at, x: ev.x, y: ev.y })) }
