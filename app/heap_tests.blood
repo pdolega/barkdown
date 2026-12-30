@@ -28,7 +28,7 @@ test "a file takes at most fifteen times its size, also after all of it was sele
         let fresh = Memory.live() - live
 
         // Less than two more copies of the text. Not closer, as macOS 15 gives numbers up to
-        // 20 MB apart for the same run. What is really held is there every time.
+        // 25 MB apart for the same run. What is really held is there every time.
         let most = fresh + 2 * TEN_MB
         let after = most
         for _ in 0..3 {
