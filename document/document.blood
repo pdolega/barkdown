@@ -98,7 +98,7 @@ pub fn Document.enter_end(mut d: Document) {
     let start = content_end(d, last)
     let tail = d.text[start..].clone()
     // One blank line apart, whatever the file ends with.
-    while shrike.source.line_count(tail) < 3 { tail.push("\n") }
+    while std.text.count(tail, "\n") < 2 { tail.push("\n") }
     let caret = tail.len()
     d.editor = .Some(Editor { end: d.text.len(), ..Editor.new(last, start, move tail, caret, .Gap) })
 }
