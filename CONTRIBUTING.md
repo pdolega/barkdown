@@ -79,7 +79,7 @@ What Blood's `ui` package does not offer on macOS is in `app/mac.m`: the added m
 
 Every push to any branch runs `blood check`, `blood lint`, `blood test` and `./bundle.sh` on GitHub's `macos-15` runner (`.github/workflows/ci.yml`). A pull request shows the run of its last push; one from a fork or from release-please gets its own (`ci-no-push.yml`). The title is checked too. There is no runner to set up: the job installs the Blood that `.github/actions/verify/action.yml` names. With another Blood version, change it there and under [Build and test](#build-and-test).
 
-In a private repository these runs use up the macOS minutes of the plan. A new push to a branch stops its older run, but on `main` each commit gets a full one.
+In a private repository these runs use up the macOS minutes of the plan. A new push to a branch stops its older run, but on `main` each push gets a full one.
 
 ## Commit messages
 
