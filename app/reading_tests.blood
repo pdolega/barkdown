@@ -339,9 +339,12 @@ test "an address with thousands of entities does not repeat its target for each"
         let address = "https://e.com/?x=0${"&amp;k=1".repeat(n)}"
         let text = "<${address}> tail"
         let .Para { runs, .. } = shrike.blocks.parse_blocks(text)[0].node(text) else { assert false; return }
-        assert runs.len() == 2 && runs[0].text == address.replace("&amp;", "&") && runs[0].src.start == 1 && runs[0].src.end == 1 + address.len()
+        let whole = std.text.join([r.text.clone() for r in runs], "")
+        assert runs.len() < 100 && whole == "${address.replace("&amp;", "&")} tail" && runs[runs.len() - 2].src.end == 1 + address.len()
     }
     let d = reading("<https://e.com/?x=0${"&amp;k=1".repeat(40)}> tail")
     drag(mut d, "tail", "tail")
     assert copied(mut d) == "tail"
+    drag(mut d, "https://e.com/?x=0", "https://e.com/?x=0")
+    assert copied(mut d).starts_with("https://e.com")
 }

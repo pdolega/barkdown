@@ -322,6 +322,19 @@ test "the list is in sight for a block at the lower edge" {
     let last = row_of_language(d, "yaml")
     assert last.h > 0.0 && last.y + last.h <= page.y + page.h
 }
+test "in a window too low for the list the choice is in sight" {
+    let d = open_in(showing("```js\nx\n```"), 800.0, 480.0)
+    let page = rect(d, shrike.view.scroll_id())
+    click_strip(mut d, 0)
+    for down in [ui.KeyIn.Down, .Up] {
+        for _ in 0..16 {
+            hit(mut d, down, PLAIN)
+            let .Some(l) = d.app.file().language_field() else { assert false; return }
+            let row = rect(d, language_row(d, l.at))
+            assert row.h > 0.0 && row.y >= page.y && row.y + row.h <= page.y + page.h
+        }
+    }
+}
 test "while reading, the strip only names a language there is" {
     let d = reading("```js\nx\n```\n\n```\nplain\n```")
     assert strip(d, 0) == "js" && !is_drawn(d, strip_id(d, 1))

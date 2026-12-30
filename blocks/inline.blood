@@ -159,7 +159,7 @@ priv const FAR: u64 = 100
 @derive(Copy)
 priv enum Spelling { Exact, Address, Prose }
 
-/// An address of more steps is one run: each has all of the target with it.
+/// The rest of an address of more steps is one run: each has all of the target with it.
 priv const MOST_STEPS: u64 = 64
 
 /// Adds `body`, the next text the parser found. In `.Prose` characters may be
@@ -184,7 +184,13 @@ priv fn Follower.push(mut f: Follower, source: Source, body: [u8], style: RunSty
         // Never so, as far as is known. Somewhere in the rest is good enough.
         return f.runs.push(Run { text, src: f.place(source, std.num.min(f.at, f.text.len()), f.text.len()), style, dest: dest.clone() })
     }
-    if spelling is .Address && steps.len() > MOST_STEPS { steps = [Step { len: text.len(), from: steps[0].from, to: steps[steps.len() - 1].to }] }
+    if spelling is .Address && steps.len() > MOST_STEPS {
+        let rest: u64 = 0
+        for s in steps[MOST_STEPS..] { rest += s.len }
+        let (from, to) = (steps[MOST_STEPS].from, steps[steps.len() - 1].to)
+        steps.truncate(MOST_STEPS)
+        steps.push(Step { len: rest, from, to })
+    }
     let at: u64 = 0
     for s in steps {
         f.add(Run { text: text[at..at + s.len].clone(), src: f.place(source, s.from, s.to), style, dest: dest.clone() })
