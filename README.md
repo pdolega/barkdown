@@ -12,6 +12,8 @@ https://github.com/user-attachments/assets/ebabb517-d736-4bb4-ab6d-e38f8f473711
 
 There is no preview beside the text: the text is the preview. The block you are in shows its Markdown, everything else looks finished.
 
+Shrike is based on [Barkdown](https://github.com/mostr/barkdown), the original editor by Michal Ostruszka ([mostr](https://github.com/mostr)).
+
 This is an early version. It is tested, but young, so keep a backup of texts you care about.
 
 ## What it does
