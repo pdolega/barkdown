@@ -2,6 +2,9 @@
 namespace barkdown.app
 
 pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+    // Writing and finding go on where they are seen.
+    if msg is .Edit(_) | .Find(_) && app.about { app.show_about(false) }
+    if msg is .Find(_) && app.switcher is .Some(_) { app.close_switcher() }
     match move msg {
         .Do(command) => run_command(mut app, command, mut cmds)
         .Queue(work) => {
@@ -9,6 +12,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
             app.files[app.active].dragging = false
             app.files[app.active].pressed = .None
             if work is .Quit && app.switcher is .Some(_) { app.close_switcher() }
+            if work is .Quit && app.about { app.show_about(false) }
             app.queue(move work)
         }
         .Language(language) => if !app.is_reading() { on_language(mut app.files[app.active], language, mut cmds) }

@@ -22,6 +22,8 @@ pub enum Command {
     ZoomReset
     /// Has only a button.
     CycleWidth
+    /// Is in the application menu, see `mac.m`.
+    About
 }
 
 pub struct Shortcut {

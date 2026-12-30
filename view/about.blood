@@ -1,0 +1,44 @@
+/// The panel over the page that tells which Barkdown is running.
+namespace barkdown.view
+
+priv const ABOUT_W: f32 = 320.0
+/// Half of the picture's pixels, which is sharp on a Retina screen.
+priv const ICON_SIDE: f32 = 64.0
+priv const NAME_PT: f32 = 18.0
+/// How tall the panel is. In a lower page it goes without the picture.
+priv const ABOUT_H: f32 = 250.0
+
+/// The panel; it has the keyboard while it is open.
+pub fn about_id() -> ui.Id { ui.key("root").child("body").child("page").child("about").child("panel") }
+
+priv fn draw_about(app: barkdown.state.App, page_w: f32, mut v: ui.View<Msg>) {
+    let look = app.look()
+    let width = std.num.min(ABOUT_W, page_w - 24.0)
+    let font = bar_font(look, STATUS_PT)
+    let page_h = v.vp().h - app.bars
+    let is_low = page_h < ABOUT_H + BOX_TOP
+    v.stack("about", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }), pad: top_left((page_w - width) / 2.0, if is_low { 4.0 } else { BOX_TOP }) }) { mut v =>
+        // A press beside the panel closes it.
+        v.on_click(Msg.Do(.About))
+        v.col("panel", ui.Box { gap: 6.0, align: .Center, pad: ui.Insets.xy(16.0, if is_low { 8.0 } else { 20.0 }), ..box_panel(width, look, mut v) }) { mut v =>
+            let side = ui.Size { w: ICON_SIDE, h: ICON_SIDE }
+            if is_low { () } else if app.icon is .Some(id) && !id.is_none() { v.image("icon", side, id) } else { v.spacer("icon", .Fixed(ICON_SIDE), .Fixed(ICON_SIDE)) }
+            v.text("name", "Barkdown", v.style(ui.Style { color: .Some(strong(look.light)), font: mono_font(barkdown.blocks.RunStyle { bold: true }, look, NAME_PT), pad: ui.Insets.xy(0.0, 4.0) }))
+            let cells = cells_in(width - 32.0, font, mut v)
+            let lines = app.build.lines()
+            for i in 0..lines.len() {
+                // The value says enough where there is no room for both.
+                let whole = "${lines[i].0}${lines[i].1}"
+                let line = if whole.len() > cells && !lines[i].1.is_empty() { lines[i].1.clone() } else { whole }
+                // Of a commit with changes, that there are some shows in any case.
+                if whole.len() > cells && line.ends_with(" + changes") { line = "${ui.tokens.fit(line.replace(" + changes", ""), std.num.max(cells, 2) - 1, .Right)}+" }
+                v.text("line${i}", ui.tokens.fit(line, cells, .Right), v.style(ui.Style { color: .Some(paper(look.light)), font }))
+            }
+            v.spacer("gap", .Fixed(1.0), .Fixed(4.0))
+            button("close", "Close", Msg.Do(.About), action_style(look, mut v), mut v)
+        }
+        // This also lets it have the keyboard, so typing does not reach the page
+        // behind. Shortcuts and Escape go on.
+        v.on_input(|move ev| if ev.kind is .Down { .. } { .Take } else { .Pass })
+    }
+}

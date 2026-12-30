@@ -12,6 +12,19 @@
 #include <string.h>
 #include <unistd.h>
 
+// `build.sh` writes this for as long as it builds. Without it nothing is known.
+#if __has_include("build_info.h")
+#include "build_info.h"
+#else
+#define BARKDOWN_BUILD ""
+#endif
+
+size_t barkdown_build_info(uint8_t *out, size_t len) {
+    size_t n = MIN(strlen(BARKDOWN_BUILD), len);
+    memcpy(out, BARKDOWN_BUILD, n);
+    return n;
+}
+
 // Started from a terminal, the app goes on in a process of its own, so the
 // prompt comes back and closing the terminal does not close the window. AppKit
 // cannot live in a fork: the program is started anew, with the same arguments
@@ -223,12 +236,16 @@ void barkdown_take_handed(uint8_t *out, size_t len) {
     [handed replaceBytesInRange:NSMakeRange(0, MIN(len, handed.length)) withBytes:NULL length:0];
 }
 
-void barkdown_come_forward(void) {
+static void show_window(void) {
     for (NSWindow *w in NSApp.windows) {
         if (!w.titlebarAppearsTransparent) continue;
         if (w.miniaturized) [w deminiaturize:nil];
         [w makeKeyAndOrderFront:nil];
     }
+}
+
+void barkdown_come_forward(void) {
+    show_window();
     [NSApp unhide:nil];
     [NSApp activateIgnoringOtherApps:YES];
 }
@@ -317,6 +334,71 @@ uint32_t barkdown_scrollbar_wish(void) {
         [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil queue:nil usingBlock:look];
     });
     return wish;
+}
+
+// --- The application menu -----------------------------------------------------
+
+static bool about_chosen;
+
+@interface BarkdownAbout : NSObject
+@end
+@implementation BarkdownAbout
+- (void)chooseAbout:(id)sender {
+    (void)sender;
+    about_chosen = true;
+    // The panel is in the window, which may be in the Dock.
+    show_window();
+    wake_loop();
+}
+@end
+
+// Adds to the menu that `ui` made, next to the name of the app in the menu bar.
+// Looks for the other items by what they do: there may be more of them.
+static void add_about(NSMenu *menu) {
+    static BarkdownAbout *about;
+    if (!about) about = [BarkdownAbout new];
+    // `ui` names these after the window, and that is the file that was open first.
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.action == @selector(hide:)) item.title = @"Hide Barkdown";
+        if ([item.keyEquivalent isEqualToString:@"q"]) item.title = @"Quit Barkdown";
+    }
+    [menu insertItemWithTitle:@"About Barkdown" action:@selector(chooseAbout:) keyEquivalent:@"" atIndex:0].target = about;
+    [menu insertItem:NSMenuItem.separatorItem atIndex:1];
+}
+
+void barkdown_add_about(void) {
+    NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
+    if (menu) add_about(menu);
+}
+
+bool barkdown_about_chosen(void) {
+    bool chosen = about_chosen;
+    about_chosen = false;
+    return chosen;
+}
+
+size_t barkdown_try_menu(uint64_t at, uint8_t *out, size_t cap) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        NSMenu *menu = [NSMenu new];
+        [menu addItemWithTitle:@"Hide a.md" action:@selector(hide:) keyEquivalent:@"h"];
+        [menu addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"].keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
+        [menu addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""];
+        [menu addItem:NSMenuItem.separatorItem];
+        [menu addItemWithTitle:@"Quit a.md" action:@selector(terminate:) keyEquivalent:@"q"];
+        add_about(menu);
+        NSMutableArray<NSString *> *titles = [NSMutableArray array];
+        for (NSMenuItem *item in menu.itemArray) {
+            bool opt = item.keyEquivalentModifierMask & NSEventModifierFlagOption;
+            [titles addObject:item.separatorItem ? @"-" : [NSString stringWithFormat:@"%@ %@ %@%@", item.title, NSStringFromSelector(item.action), opt ? @"opt+" : @"", item.keyEquivalent]];
+        }
+        NSMenuItem *chosen = menu.itemArray[at];
+        [NSApp sendAction:chosen.action to:chosen.target from:chosen];
+        NSData *text = [[titles componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
+        size_t n = MIN(text.length, cap);
+        [text getBytes:out length:n];
+        return n;
+    }
 }
 
 // --- Where the window is ------------------------------------------------------

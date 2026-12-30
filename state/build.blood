@@ -1,0 +1,40 @@
+/// Which Barkdown is running, as `build.sh` put it into the program.
+namespace barkdown.state
+
+@derive(Eq, Show)
+pub struct Build {
+    /// Made for others from a version's tag; any other build is a source build.
+    pub released: bool = false
+    pub version: str = ""
+    /// How many commits led to it, so a later build has a higher one.
+    pub number: str = ""
+    /// The commit it was made from. Empty, like the date, when only
+    /// `blood build` ran: that cannot tell.
+    pub commit: str = ""
+    pub date: str = ""
+}
+
+/// Reads "released|version|number|commit|date"; the first is "yes" or "no".
+pub fn Build.from_text(text: str) -> Build {
+    let parts = text.trim().split("|")
+    if parts.len() != 5 { return Build {} }
+    Build { released: parts[0] == "yes", version: parts[1].clone(), number: parts[2].clone(), commit: parts[3].clone(), date: parts[4].clone() }
+}
+
+/// What there is to tell about it, line by line: what it is, and the value.
+pub fn Build.lines(b: Build) -> Vec<(str, str)> {
+    if b.released { return [("Version ", known(b.version)), ("Build ", known(b.number)), ("Date ", known(b.date))] }
+    [("Source build", ""), ("Commit ", known(b.commit)), ("Date ", known(b.date))]
+}
+
+priv fn known(text: str) -> str { if text.is_empty() { "not recorded" } else { text.clone() } }
+
+/// Opens or closes the panel that tells it. One box at a time lies over the page.
+pub fn App.show_about(mut app: App, on: bool) {
+    if on {
+        app.files[app.active].close_language()
+        app.switcher = .None
+    }
+    app.about = on
+    app.files[app.active].scroll.wait_for_focus()
+}
