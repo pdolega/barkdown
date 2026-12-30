@@ -1,89 +1,114 @@
-/// Where a block went when the text changed in several places at once.
+/// Where a heading went when the text changed, maybe in several places at once.
+/// Headings of the same name are told apart by what is under and above them.
 namespace shrike.state
 
-/// More changed blocks than this are taken as another text.
-priv const MOST_CHANGED: i64 = 800
-
-/// What became of a block: it is `now` this one, or else it was somewhere in `old`
-/// and what took the place of all that is `new`.
-@derive(Copy, Eq, Show)
-pub struct Moved {
-    pub now: Option<u64> = .None
-    pub old: BlockRange = BlockRange {}
-    pub new: BlockRange = BlockRange {}
+/// The headings of two texts, and how much of the old one is in the new.
+struct Rewrite {
+    old: Vec<shrike.blocks.Heading>
+    new: Vec<shrike.blocks.Heading>
+    /// How many blocks there were and are, and how many of the first and last are
+    /// the same.
+    blocks: (u64, u64)
+    head: u64
+    tail: u64
+    /// The page still has the old text to compare blocks with.
+    has_text: bool
 }
 
-/// Blocks `from` up to `to`.
-@derive(Copy, Eq, Show)
-pub struct BlockRange { pub from: u64 = 0, pub to: u64 = 0 }
+/// No more blocks than this are compared below a heading, and above it.
+priv const NEAR_BLOCKS: u64 = 32
+/// How many headings are tried for one that is gone, and how many of the same name.
+priv const TRIES: u64 = 8
 
-/// What became of block `i`, of the text that the page has, in `doc`.
-fn Page.moved(p: Page, doc: shrike.document.Document, i: u64) -> Moved {
-    let (n, old) = (doc.blocks.len(), p.spans.len())
-    let (head, tail) = p.unchanged(doc)
-    if i < head { return Moved { now: .Some(i) } }
-    if i >= old - tail { return Moved { now: .Some(i + n - old) } }
-    let m = moved_in(old - tail - head, n - tail - head, i - head) { a, b => p.is_same(doc, head + a, head + b) }
-    Moved { now: if m.now is .Some(k) { .Some(head + k) } else { .None }, old: BlockRange { from: head + m.old.from, to: head + m.old.to }, new: BlockRange { from: head + m.new.from, to: head + m.new.to } }
-}
-
-/// What became of item `i` of `n` in a list of `m`, going by the longest run of
-/// items that are in both in the same order (E. Myers, "An O(ND) Difference
-/// Algorithm").
-fn moved_in(n: u64, m: u64, i: u64, same: |u64, u64| -> bool) -> Moved {
-    let all = Moved { old: BlockRange { to: n }, new: BlockRange { to: m } }
-    let (rows, cols) = (n.to_i64(), m.to_i64())
-    // For each number of changes, how far each diagonal got before it.
-    let trace: Vec<Vec<i64>> = []
-    let far: Vec<i64> = [0, 0, 0]
-    let changes: i64 = 0
-    let done = false
-    while !done {
-        if changes > MOST_CHANGED { return all }
-        // Diagonal `k` is at `k + changes + 1`.
-        trace.push(far.clone())
-        let k = -changes
-        while k <= changes && !done {
-            let at = (k + changes + 1).to_u64()
-            let x = if k == -changes || k != changes && far[at - 1] < far[at + 1] { far[at + 1] } else { far[at - 1] + 1 }
-            while x < rows && x - k < cols && same(x.to_u64(), (x - k).to_u64()) { x += 1 }
-            far[at] = x
-            done = x >= rows && x - k >= cols
-            k += 2
-        }
-        if done { break }
-        // Room for one more diagonal at either end.
-        let wider: Vec<i64> = [0]
-        for x in far { wider.push(x) }
-        wider.push(0)
-        far = move wider
-        changes += 1
+/// The headings that were there at `version`, in `blocks` blocks, and those now.
+fn OpenFile.rewrite(f: OpenFile, version: u64, blocks: u64, move old: Vec<shrike.blocks.Heading>) -> Rewrite {
+    let n = f.doc.blocks.len()
+    let has_text = f.page.version == version && f.page.spans.len() == blocks
+    let (head, tail) = if has_text { f.page.unchanged(f.doc) } else {
+        let kept = f.doc.kept_since(version)
+        let head = std.num.min(kept.head, std.num.min(blocks, n))
+        (head, std.num.min(kept.tail, std.num.min(blocks, n) - head))
     }
-    // Back from the end, along what is the same.
-    let out = all
-    let (x, y) = (rows, cols)
-    let goal = i.to_i64()
-    while changes >= 0 {
-        let k = x - y
-        let was = trace[changes.to_u64()]
-        let at = (k + changes + 1).to_u64()
-        let down = k == -changes || k != changes && was[at - 1] < was[at + 1]
-        let (from_x, from_y) = if changes == 0 { (0i64, 0i64) } else if down { (was[at + 1], was[at + 1] - k - 1) } else { (was[at - 1], was[at - 1] - k + 1) }
-        while x > from_x && y > from_y {
-            x -= 1
-            y -= 1
-            if x == goal { return Moved { now: .Some(y.to_u64()) } }
-            if x < goal {
-                out.old.from = (x + 1).to_u64()
-                out.new.from = (y + 1).to_u64()
-                return out
-            }
-            out.old.to = x.to_u64()
-            out.new.to = y.to_u64()
-        }
-        x = from_x
-        y = from_y
-        changes -= 1
-    }
-    out
+    Rewrite { old: move old, new: shrike.blocks.headings(f.doc.blocks, f.doc.text), blocks: (blocks, n), head, tail, has_text }
 }
+
+/// Which of the new headings old heading `i` is now; none when it is gone.
+fn Rewrite.follow(r: Rewrite, f: OpenFile, i: u64) -> Option<u64> {
+    let block = r.old[i].block
+    // With what is under it in its place as well, or all to the end.
+    if block + 1 < r.head || r.head == r.blocks.0 && block < r.head { return r.new.find_index({ h => h.block == block }) }
+    if block >= r.blocks.0 - r.tail { return r.new.find_index({ h => h.block + r.blocks.0 == block + r.blocks.1 }) }
+    let was = [k for k in 0..r.old.len() if r.old[k].title == r.old[i].title]
+    let now = [k for k in 0..r.new.len() if r.new[k].title == r.old[i].title]
+    let rank = was.find_index({ k => k == i }) ?? 0
+    let likes: Vec<u64> = [r.likeness(f, i, k) for k in now]
+    let tried = [false for _ in now]
+    for _ in 0..std.num.min(now.len(), TRIES) {
+        let best = now.len()
+        for k in 0..now.len() {
+            if tried[k] { continue }
+            if best == now.len() || likes[k] > likes[best] || likes[k] == likes[best] && distance(k, rank) < distance(best, rank) { best = k }
+        }
+        // Another one of the same name may be more like it: then this one is gone.
+        let is_others = was.any({ o => o != i && r.likeness(f, o, now[best]) > likes[best] })
+        // Nothing around them is the same any more, and there are fewer.
+        if likes[best] == 0 && was.len() > now.len() { break }
+        if !is_others { return .Some(now[best]) }
+        tried[best] = true
+    }
+    r.renamed(f, i)
+}
+
+/// How much is the same around old heading `i` and new heading `k`. What is under
+/// a heading belongs to it and counts first.
+priv fn Rewrite.likeness(r: Rewrite, f: OpenFile, i: u64, k: u64) -> u64 {
+    if !r.has_text { return 0 }
+    let (a, b) = (r.old[i].block, r.new[k].block)
+    let below: u64 = 0
+    while below < NEAR_BLOCKS && a + below + 1 < r.blocks.0 && b + below + 1 < r.blocks.1 && f.page.is_same(f.doc, a + below + 1, b + below + 1) { below += 1 }
+    let above: u64 = 0
+    while above < NEAR_BLOCKS && above < a && above < b && f.page.is_same(f.doc, a - above - 1, b - above - 1) { above += 1 }
+    below * (NEAR_BLOCKS + 1) + above
+}
+
+/// Which heading with a name that is new took the place of old heading `i`: the one
+/// with the same around it, or else as many headings into the change.
+priv fn Rewrite.renamed(r: Rewrite, f: OpenFile, i: u64) -> Option<u64> {
+    let names = Set.new<str>()
+    for h in r.old { let _ = names.insert(h.title.clone()) }
+    let best: Option<u64> = .None
+    let most: u64 = 0
+    for k in 0..r.new.len() {
+        if names.contains(r.new[k].title) { continue }
+        let like = r.likeness(f, i, k)
+        if like > most {
+            most = like
+            best = .Some(k)
+        }
+    }
+    if best is .Some(_) { return best }
+    let was = [k for k in 0..r.old.len() if r.old[k].block >= r.head && r.old[k].block < r.blocks.0 - r.tail]
+    let now = [k for k in 0..r.new.len() if r.new[k].block >= r.head && r.new[k].block < r.blocks.1 - r.tail]
+    if was.len() != now.len() { return .None }
+    let k = now[was.find_index({ k => k == i })?]
+    if names.contains(r.new[k].title) { .None } else { .Some(k) }
+}
+
+/// Which new heading to choose after old heading `hits[at]`: that one, or the
+/// nearest of `hits` that is still there and has not lost the search, which `is_hit`
+/// tells.
+fn Rewrite.nearest(r: Rewrite, f: OpenFile, hits: Vec<u64>, at: u64, is_hit: |u64| -> bool) -> Option<u64> {
+    let block = r.old[hits[at]].block
+    let (up, down) = (at, at + 1)
+    if r.follow(f, hits[at]) is .Some(k) && is_hit(k) { return .Some(k) }
+    for _ in 0..TRIES {
+        if up == 0 && down >= hits.len() { break }
+        let is_down = up == 0 || down < hits.len() && r.old[hits[down]].block - block <= block - r.old[hits[up - 1]].block
+        let next = if is_down { down } else { up - 1 }
+        if is_down { down += 1 } else { up -= 1 }
+        if r.follow(f, hits[next]) is .Some(k) && is_hit(k) { return .Some(k) }
+    }
+    .None
+}
+
+priv fn distance(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }

@@ -637,50 +637,197 @@ test "the headings are not gathered again while the text is the same" {
     // Gathering them takes one for each heading at least.
     assert std.perf.heap_allocs() - before < 100
 }
+test "much new text above does not turn the choice to another heading of the same name" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# A\n\n## Dup\n\nfirst\n\n# B\n\n## Dup\n\nsecond\n\n# End\n")])?
+        call_headings(mut d)
+        say(mut d, "dup")
+        hit(mut d, .Down, PLAIN)
+        assert listed(d) == "H2 Dup | [H2 Dup]"
+        rewritten(mut d, "# New\n\n## Dup\n\n${lines(801)}# A\n\n## Dup\n\nfirst\n\n# B\n\n## Dup\n\nsecond\n\n# End changed\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 807u64
+    }
+}
+test "the choice goes along with a section that is moved" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# One\n\n# Target\n\nbody\n\n# Three\n\nfirst\n\nsecond\n\n# Four\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H1 Target]")
+        rewritten(mut d, "# One\n\n# Three\n\nfirst\n\nsecond\n\n# Target\n\nbody\n\n# Four\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 99) == 4u64
+    }
+}
+test "a press that ends beside its heading leaves Enter to the choice" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("# First\n\n# Last\n")
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        batch(mut r, mut app, [(ui.engine.EV_KEY, 3, 111, 0)])
+        assert app.headings_told().starts_with("First,")
+        let a = seen_at(mut r, headings_panel().index(1)).0
+        let b = seen_at(mut r, headings_panel().child("hint")).0
+        assert a.h > 0.0 && b.h > 0.0
+        let x = ((a.x + 5.0) * 16.0).to_i32()
+        let y = ((a.y + 5.0) * 16.0).to_i32()
+        let z = ((b.y + 5.0) * 16.0).to_i32()
+        batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, x, y), (ui.engine.EV_DOWN, 0, x, y)])
+        batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, x, z), (ui.engine.EV_UP, 0, x, z)])
+        assert app.headings_told().starts_with("First,")
+        batch(mut r, mut app, [(ui.engine.EV_KEY, 0, 13, 0)])
+        assert app.headings is .None
+        assert (app.file().doc.caret_block() ?? 99) == 0u64
+    }
+}
+test "Tab leaves Enter to the choice" {
+    let d = open("# First\n\nbody\n\n# Last\n")
+    call_headings(mut d)
+    hit(mut d, .Down, PLAIN)
+    hit(mut d, .Tab, PLAIN)
+    assert listed(d).contains("[H1 Last]")
+    assert d.app.headings_told().starts_with("Last,")
+    hit(mut d, .Enter, PLAIN)
+    assert (d.app.file().doc.caret_block() ?? 99) == 2u64
+}
+test "a press on the box keeps the caret in what was typed" {
+    let d = open("# First\n\nbody\n\n# Last\n")
+    call_headings(mut d)
+    say(mut d, "lat")
+    hit(mut d, .Left, PLAIN)
+    click(mut d, headings_panel().child("hint"))
+    say(mut d, "s")
+    assert listed(d) == "[H1 Last]"
+}
+test "a choice in sight stays there in a scrolled list after a reload" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", chapters(30))])?
+        call_headings(mut d)
+        for _ in 0..5 { hit(mut d, .Down, PLAIN) }
+        let row = rect(d, headings_panel().index(3))
+        send(mut d, ui.Input.Wheel { x: row.x + 80.0, y: row.y + 10.0, dy: 90.0 })
+        assert listed(d).contains("[H1 Chapter 5]")
+        rewritten(mut d, "${"# Added\n\n".repeat(12)}${chapters(30)}")?
+        assert d.app.headings_told() == "Chapter 5, level 1, 18 of 42"
+        assert listed(d).contains("[H1 Chapter 5]")
+    }
+}
+test "Escape gives the find box its selection back" {
+    let d = open("# First\n\nbody\n\n# Last\n")
+    find_it(mut d, "lax")
+    hit(mut d, .Left, ui.Mods { shift: true })
+    call_headings(mut d)
+    say(mut d, "first")
+    hit(mut d, .Escape, PLAIN)
+    say(mut d, "st")
+    assert d.app.file().find is .Some(f) && f.query == "last"
+}
+test "Escape gives the field for the replacement its caret back" {
+    let d = open("# First\n\nbody\n\n# Last\n")
+    replace_it(mut d, "First", "lat")
+    hit(mut d, .Left, PLAIN)
+    call_headings(mut d)
+    say(mut d, "first")
+    hit(mut d, .Escape, PLAIN)
+    say(mut d, "s")
+    assert d.app.file().find is .Some(f) && f.with == "last"
+}
+test "a heading is known by its text under a new name, with other text above it" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# First\n\n# Target\n\nbody\n\n# Last\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        rewritten(mut d, "# First\n\na\n\nb\n\nc\n\n# Renamed\n\nbody\n\n# Last\n")?
+        assert listed(d).contains("[H1 Renamed]")
+    }
+}
+test "a title too long to be shown whole ends in an ellipsis" {
+    let d = open("# ${"word ".repeat(500)}END\n\n${chapters(12)}")
+    d.app.bars = d.w.vp().h - rect(d, shrike.view.scroll_id()).h
+    call_headings(mut d)
+    let tip = heading_tip()
+    let shown = std.text.join([text_of(d, tip.child("line${k}")) for k in 0..50u64], "")
+    assert shown.ends_with("…")
+}
+test "new and renamed sections beside it do not take the choice" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# A\n\n## Dup\n\nfirst\n\n# B\n\n## Dup\n\nsecond\n\n# End\n")])?
+        call_headings(mut d)
+        say(mut d, "dup")
+        hit(mut d, .Down, PLAIN)
+        assert listed(d) == "H2 Dup | [H2 Dup]"
+        rewritten(mut d, "# A\n\n## Dup\n\nfirst\n\n# New\n\n## Dup\n\nnew\n\n# B renamed\n\n## Dup\n\nsecond\n\n# End changed\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 7u64
+    }
+}
+test "keys that come right after the menu item go into the field" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let target: Vec<str> = []
+        for mode in [false, true] {
+            for wait in [true, false] {
+                let app = showing("# Entry\n\n# Xeno\n")
+                app.set_reading(mode)
+                let r = windowed(mut app)
+                defer r.close()
+                let t = shrike.app.Turn {}
+                go_on(mut r, mut app, mut t, 12)
+                click_in(mut r, mut app, 400, 95)
+                let raw = std.bytes.Bytes.zeroed(1)
+                let out: [u8] = raw.slice_mut(0, 1)
+                let _ = shrike.app.Mac.try_view_menu(std.bytes.of_str("cmd+shift+o"), mut out)
+                shrike.app.take_headings(mut r, mut app)
+                if wait { go_on(mut r, mut app, mut t, 1) }
+                for c in [120i32, 101] {
+                    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_TEXT, 0, 0, c) } }
+                    go_on(mut r, mut app, mut t)
+                }
+                if app.headings is .Some(h) { target.push(h.query.clone()) }
+                batch(mut r, mut app, [(ui.engine.EV_KEY, 0, 13, 0)])
+                assert app.file().doc.text == "# Entry\n\n# Xeno\n"
+            }
+        }
+        assert std.text.join(target, " | ") == "xe | xe | xe | xe"
+    }
+}
+/// Sections as (name, text), of which the text is there once only.
+fn sections_text(all: Vec<(u64, u64)>) -> str { std.text.join(["## Name ${s.0}\n\ntext ${s.1}\n\n" for s in all], "") }
 
-/// The most items that `a` and `b` have in common, in the same order.
-fn most_common(a: Vec<u64>, b: Vec<u64>) -> u64 {
-    let row: Vec<u64> = [0 for _ in 0..b.len() + 1]
-    for x in a {
-        let corner: u64 = 0
-        for j in 0..b.len() {
-            let above = row[j + 1]
-            row[j + 1] = if x == b[j] { corner + 1 } else { std.num.max(above, row[j]) }
-            corner = above
-        }
-    }
-    row[b.len()]
-}
-test "a block is found again in a changed text by what is before and after it" (seed: u64) {
-    let state = seed + 1
-    for _ in 0..60 {
-        let lists: Vec<Vec<u64>> = []
-        for _ in 0..2 {
-            let list: Vec<u64> = []
-            state = (state * 48271) % 2147483647
-            for _ in 0..state % 9 {
+test "after any mix of new, moved, renamed and removed sections the choice is still on its own" (seed: u64) {
+    provide { std.sys.MemFs } {
+        let state = seed * 7919 + 1
+        for round in 0..12u64 {
+            let old: Vec<(u64, u64)> = []
+            for k in 0..8u64 {
                 state = (state * 48271) % 2147483647
-                list.push(state % 4)
+                old.push((state % 3, k))
             }
-            lists.push(move list)
-        }
-        let (n, m) = (lists[0].len(), lists[1].len())
-        let found: u64 = 0
-        let after: u64 = 0
-        for i in 0..n {
-            let r = shrike.state.moved_in(n, m, i) { a, b => lists[0][a] == lists[1][b] }
-            if r.now is .Some(k) {
-                assert lists[0][i] == lists[1][k] && k >= after
-                after = k + 1
-                found += 1
-            } else {
-                assert r.old.from <= i && i < r.old.to && r.old.to <= n && r.new.from <= r.new.to && r.new.to <= m && r.new.from >= after
+            let at = state / 3 % 8
+            let new = old.clone()
+            for step in 0..5u64 {
+                state = (state * 48271) % 2147483647
+                let where = state / 8 % new.len()
+                match state % 4 {
+                    0 => new.insert(where, (state / 64 % 3, 100 + step))?
+                    1 => if new[where].1 != at { let _ = new.remove(where)? }
+                    2 => {
+                        let one = new[where]
+                        let _ = new.remove(where)?
+                        new.insert(state / 64 % (new.len() + 1), one)?
+                    }
+                    _ => if new[where].1 != at { new[where] = (state / 64 % 3, new[where].1) }
+                }
             }
+            if sections_text(new) == sections_text(old) { continue }
+            let d = with_texts([("a.md", sections_text(old))])?
+            call_headings(mut d)
+            while d.app.headings is .Some(h) && h.at != at { d.app.step_headings(true) }
+            rewritten(mut d, sections_text(new))?
+            hit(mut d, .Enter, PLAIN)
+            let goal = new.find_index({ s => s.1 == at }) ?? 99
+            std.test.assert_eq("round ${round} from ${sections_text(old)} to ${sections_text(new)}", d.app.file().doc.caret_block() ?? 999, goal * 2)
         }
-        assert found == most_common(lists[0], lists[1])
     }
-}
-test "blocks of a wholly different text are nowhere" {
-    let r = shrike.state.moved_in(5000, 4000, 2500) { _, _ => false }
-    assert r.now is .None && r.old == (shrike.state.BlockRange { from: 0, to: 5000 }) && r.new == (shrike.state.BlockRange { from: 0, to: 4000 })
 }

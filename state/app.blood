@@ -38,10 +38,10 @@ pub struct App {
     pub switcher: Option<Switcher> = .None
     /// The one over the headings of the file being shown.
     pub headings: Option<Headings> = .None
-    /// The caret and selection in the field of the find box, and whether to put them
-    /// back: `ui` only knows those of the field with the keyboard.
-    pub find_caret: Option<ui.engine.Caret> = .None
-    pub find_selection: Option<ui.engine.Selection> = .None
+    /// Where the caret was in the field over the headings, and in that of the find
+    /// box, which gets it back when the headings are closed.
+    pub headings_caret: FieldCaret = FieldCaret {}
+    pub find_caret: FieldCaret = FieldCaret {}
     pub back_to_find: bool = false
     /// The panel that tells which build this is, and what it tells.
     pub about: bool = false
@@ -220,3 +220,11 @@ pub fn Scroll.is_pending(s: Scroll) -> bool {
 
 /// The keyboard should go to the block with the caret once that is drawn.
 pub fn Scroll.wait_for_focus(mut s: Scroll) { s.focus_turns = FOCUS_TURNS }
+
+/// The caret and selection in a field: `ui` only knows those of the one with the
+/// keyboard.
+@derive(Copy)
+pub struct FieldCaret {
+    pub caret: Option<ui.engine.Caret> = .None
+    pub selection: Option<ui.engine.Selection> = .None
+}

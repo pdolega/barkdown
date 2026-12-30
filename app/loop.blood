@@ -135,6 +135,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 }
                 r.reconcile_wakes()
                 r.begin_post_route()
+                focus_headings(mut r, mut app)
                 step = r.poll_and_begin_route()
             }
             .Draw { slot } => {
@@ -280,6 +281,16 @@ fn take_headings(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: sh
     if !Mac.headings_chosen() { return }
     on(mut app, .Do(.JumpToHeading), mut ui.Cmds.new<shrike.view.Msg>())
     redraw(mut r)
+}
+
+/// The list of headings was drawn just now, and the keys that wait are for its field
+/// already, also when it was opened in the menu bar.
+priv fn focus_headings(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) {
+    if app.headings is .None || app.file().scroll.focus_turns == 0 { return }
+    if r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
+        defer r.restore_slot(slot, move lease)
+        focus_box(mut lease.session.scene, mut app)
+    }
 }
 
 /// Has a screen reader say which heading is chosen, when that is another one: it

@@ -9,7 +9,10 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
     if app.headings is .Some(h) && msg is .Edit(edit) {
         // The box is up and its field may only just get the keyboard: nothing goes
         // into the text behind it.
-        if edit is .Typed { text } { app.search_headings("${h.query}${text}") }
+        if edit is .Typed { text } {
+            app.search_headings("${h.query}${text}")
+            app.headings_caret = shrike.state.FieldCaret {}
+        }
         return
     }
     match move msg {

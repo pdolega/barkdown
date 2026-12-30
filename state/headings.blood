@@ -81,6 +81,7 @@ pub fn App.open_headings(mut app: App) {
     app.switcher = .None
     app.about = false
     let ix = app.active
+    app.headings_caret = FieldCaret {}
     app.files[ix].dragging = false
     app.files[ix].pressed = .None
     app.files[ix].doc.compose("", 0)
@@ -185,8 +186,7 @@ pub fn App.refresh_headings(mut app: App) {
     let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
     let ix = app.active
     if h.version != app.files[ix].doc.version {
-        let moved: Option<Moved> = if h.at < h.hits.len() { .Some(app.files[ix].moved(h.all[h.hits[h.at]].block, h.version, h.blocks)) } else { .None }
-        h.take(shrike.blocks.headings(app.files[ix].doc.blocks, app.files[ix].doc.text), moved)
+        h.take(app.files[ix])
         h.version = app.files[ix].doc.version
         h.blocks = app.files[ix].doc.blocks.len()
     }
@@ -194,50 +194,17 @@ pub fn App.refresh_headings(mut app: App) {
     app.headings = .Some(move h)
 }
 
-/// What became of block `i`, of the `blocks` there were at `version`.
-priv fn OpenFile.moved(f: OpenFile, i: u64, version: u64, blocks: u64) -> Moved {
-    if f.page.version == version && f.page.spans.len() == blocks { return f.page.moved(f.doc, i) }
-    // The page has not drawn that text.
-    let n = f.doc.blocks.len()
-    let kept = f.doc.kept_since(version)
-    let head = std.num.min(kept.head, std.num.min(blocks, n))
-    let tail = std.num.min(kept.tail, std.num.min(blocks, n) - head)
-    let now: Option<u64> = if i < head { .Some(i) } else if i >= blocks - tail { .Some(i + n - blocks) } else { .None }
-    Moved { now, old: BlockRange { from: head, to: blocks - tail }, new: BlockRange { from: head, to: n - tail } }
-}
-
-/// Goes on with the headings `all`; the block of the choice has `moved`.
-priv fn Headings.take(mut h: Headings, move all: Vec<shrike.blocks.Heading>, moved: Option<Moved>) {
-    let near: u64 = 0
-    if moved is .Some(m) {
-        let k = h.hits[h.at]
-        let last = std.num.max(m.new.to, m.new.from + 1) - 1
-        near = m.now ?? (if h.now_at(k, all, m) is .Some(i) { all[i].block } else { std.num.min(m.new.from + (h.all[k].block - m.old.from), last) })
-    }
-    h.all = move all
+/// Goes on with the headings that `f` has now.
+priv fn Headings.take(mut h: Headings, f: OpenFile) {
+    let (hits, at) = (std.mem.take(mut h.hits), h.at)
+    let r = f.rewrite(h.version, h.blocks, std.mem.take(mut h.all))
+    h.all = r.new.clone()
     h.filter()
     h.at = 0
-    if moved is .None { return }
-    // The nearest one left in the list, when it is gone from there.
-    let least = std.u64.MAX
-    for i in 0..h.hits.len() {
-        let block = h.all[h.hits[i]].block
-        let far = if block > near { block - near } else { near - block }
-        if far < least {
-            least = far
-            h.at = i
-        }
-    }
-}
-
-/// Which of `all` is what was heading `k`, whose block is not there any more as it
-/// was: the one with the same text among those that took its place, else the one in
-/// its place when it was only renamed.
-priv fn Headings.now_at(h: Headings, k: u64, all: Vec<shrike.blocks.Heading>, m: Moved) -> Option<u64> {
-    let old = [i for i in 0..h.all.len() if h.all[i].block >= m.old.from && h.all[i].block < m.old.to]
-    let new = [i for i in 0..all.len() if all[i].block >= m.new.from && all[i].block < m.new.to]
-    let old_same = [i for i in old if h.all[i].title == h.all[k].title && h.all[i].level == h.all[k].level]
-    let same = [i for i in new if all[i].title == h.all[k].title && all[i].level == h.all[k].level]
-    if !same.is_empty() && same.len() == old_same.len() { return .Some(same[old_same.find_index({ i => i == k }) ?? 0]) }
-    if new.len() == old.len() && same.is_empty() { .Some(new[old.find_index({ i => i == k }) ?? 0]) } else { .None }
+    if at >= hits.len() || h.hits.is_empty() { return }
+    let goal = r.nearest(f, hits, at) { k => h.hits.contains(k) }
+    let place = if goal is .Some(k) { h.hits.find_index({ i => i == k }) ?? 0 } else { std.num.min(at, h.hits.len() - 1) }
+    h.at = place
+    // A scrolled list goes along, so a choice in sight stays there.
+    if h.top is .Some(top) { h.top = .Some(std.num.max(top + place.to_f32() - at.to_f32(), 0.0)) }
 }

@@ -128,7 +128,7 @@ pub fn turn_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
         app.on_page = shown
         scroll_to(mut w, page, app.file().offset)
     }
-    note_find_caret(w, mut app)
+    note_caret(w, mut app)
     note_place(w, mut app, w.draft.vp())
     app.refresh_headings()
     make_room(mut w, mut app)
@@ -246,23 +246,40 @@ priv fn retry_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App,
         if settled && !id.is_none() && shrike.view.focus_target(app).is_none() { app.files[app.active].scroll.focus_turns = 0 }
     }
     if !settled { w.input_with(mut app, ui.Input.Focus { id }, shrike.view.draw, on_cmd) }
-    if app.file().scroll.focus_turns == 0 && std.mem.replace(mut app.back_to_find, false) && is_in_find(w, app) {
-        w.eph.caret = app.find_caret
-        w.eph.selection = app.find_selection
-    }
+    put_caret(mut w, mut app)
+}
+
+/// Gives the keyboard to the field over the headings once that is drawn.
+fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    let id = shrike.view.headings_field()
+    if w.focused() == id || w.control(id) is .None { return }
+    app.files[app.active].scroll.focus_turns = 0
+    w.input_with(mut app, ui.Input.Focus { id }, shrike.view.draw, on_cmd)
+    put_caret(mut w, mut app)
+}
+
+/// Puts the caret back in the field that just got the keyboard again.
+priv fn put_caret(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    if app.file().scroll.focus_turns > 0 { return }
+    let is_back = std.mem.replace(mut app.back_to_find, false)
+    let was = if app.headings is .Some(_) && w.focused() == shrike.view.headings_field() { app.headings_caret } else if is_back && is_in_find(w, app) { app.find_caret } else { return }
+    if was.caret is .None { return }
+    w.eph.caret = was.caret
+    w.eph.selection = was.selection
 }
 
 priv fn is_in_find(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool {
     app.file().find is .Some(find) && w.focused() == shrike.view.find_field(find)
 }
 
-/// Remembers where the caret is in the find box, for when the list of headings has
-/// been in its place.
-priv fn note_find_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
-    if !app.back_to_find && app.headings is .None && is_in_find(w, app) {
-        app.find_caret = w.eph.caret
-        app.find_selection = w.eph.selection
-    }
+/// Remembers where the caret is in the field over the headings, or else in the find
+/// box, for when something else has had the keyboard. The first keeps it while its
+/// box is open.
+priv fn note_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    let now = shrike.state.FieldCaret { caret: w.eph.caret, selection: w.eph.selection }
+    if app.headings is .Some(_) {
+        if w.focused() == shrike.view.headings_field() { app.headings_caret = now } else if app.file().scroll.focus_turns == 0 && app.leaving is .None { app.files[app.active].scroll.wait_for_focus() }
+    } else if !app.back_to_find && is_in_find(w, app) { app.find_caret = now }
 }
 
 priv fn block_in_sight(w: ui.Scene<shrike.view.Msg>, view: ui.Rect, f: shrike.state.OpenFile) -> Option<ui.Id> {

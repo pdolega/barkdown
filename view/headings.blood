@@ -52,6 +52,9 @@ priv fn draw_headings(app: shrike.state.App, h: shrike.state.Headings, page_w: f
                     v.on_key(.Down, ui.Mods {}, Msg.HeadingsStep { down: true })
                     v.on_key(.Enter, ui.Mods {}, Msg.HeadingsGo { at: .None })
                     v.on_key(.Escape, ui.Mods {}, Msg.Do(.JumpToHeading))
+                    // Enter is for the choice, so no heading gets the keyboard.
+                    v.on_key(.Tab, ui.Mods {}, Msg.HeadingsStay)
+                    v.on_key(.Tab, ui.Mods { shift: true }, Msg.HeadingsStay)
                     if !h.query.is_empty() { v.text("count", "${n} / ${h.all.len()}", v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, STATUS_PT), pad: ui.Insets.xy(6.0, 0.0) })) }
                 }
                 let pointed = h.at
