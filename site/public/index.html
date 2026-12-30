@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Shrike: a Markdown editor for macOS</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Blazingly fast minimalistic Markdown editor for macOS, written in Blood.">
+  <meta name="theme-color" content="#F7F4EC" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#192227" media="(prefers-color-scheme: dark)">
+  <meta property="og:title" content="Shrike">
+  <meta property="og:description" content="Blazingly fast minimalistic Markdown editor for macOS, written in Blood.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://shrike.md/">
+  <link rel="canonical" href="https://shrike.md/">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/Literata-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/Literata-Italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/main.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" class="symbols" aria-hidden="true">
+    <symbol id="seal" viewBox="0 0 19 20">
+      <path fill="#B43C2B" d="M0 1L18 0L19 20L0 19Z"/>
+      <path fill="#F7F4EC" d="M5 17L8 11L3 6L4 4L9 8L10 3L13 3L12 8L17 6L10 12L8 17Z"/>
+    </symbol>
+    <symbol id="external" viewBox="0 0 14 14">
+      <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M1 13L12 2M2 2H12V12"/>
+    </symbol>
+  </svg>
+
+  <div class="page">
+    <header class="top">
+      <a class="word" href="/">Shrike <svg class="seal" aria-hidden="true"><use href="#seal"/></svg></a>
+      <nav aria-label="Project">
+        <a href="https://github.com/pdolega/shrike/releases">Releases</a>
+        <a href="https://github.com/pdolega/shrike">GitHub <svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <h1>One pane. <em>Room to write.</em></h1>
+        <p class="lead">Blazingly fast minimalistic Markdown editor for macOS, written in Blood.</p>
+
+        <!-- What it shows without JavaScript works too: /download finds the release by itself. -->
+        <div class="get" id="get">
+          <p class="meta" id="status" role="status"></p>
+          <div class="actions">
+            <a class="button" id="button" href="/download">
+              <svg class="arrow" viewBox="0 0 20 21" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M10 1V14M4 8L10 14L16 8M1 15V20H19V15"/></svg>
+              <span id="label">Download for macOS</span>
+              <svg class="external" aria-hidden="true"><use href="#external"/></svg>
+            </a>
+            <a class="source" href="https://github.com/pdolega/shrike">View on GitHub <svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
+          </div>
+          <p class="meta details">
+            <span><span id="version"></span>macOS&nbsp;15+ · Apple&nbsp;Silicon<span id="date"></span></span>
+            <span><a id="notes" href="https://github.com/pdolega/shrike/releases/latest">Release notes</a><span id="checksum" hidden> · <a id="sha">SHA-256</a></span></span>
+          </p>
+        </div>
+
+        <svg class="bird" viewBox="20 28 176 196" aria-hidden="true">
+          <defs>
+            <linearGradient id="ivory" x1="0" y1="0" x2=".42" y2="1">
+              <stop offset="0" stop-color="#FFFDF7"/><stop offset=".55" stop-color="#F7F4EC"/><stop offset="1" stop-color="#E5DFD1"/>
+            </linearGradient>
+            <linearGradient id="wash" x1=".2" y1="0" x2=".7" y2=".95">
+              <stop offset="0" stop-color="#59696F"/><stop offset=".48" stop-color="#ABB1AD"/><stop offset="1" stop-color="#E2DED2"/>
+            </linearGradient>
+            <linearGradient id="feather" x1=".2" y1="0" x2=".55" y2=".87">
+              <stop class="feather-1" offset="0"/><stop class="feather-2" offset=".64"/><stop class="feather-3" offset="1"/>
+            </linearGradient>
+          </defs>
+          <path class="branch" d="M77 224Q91 197 99 170L100 161L103 159L109 142L104 134L116 139Q129 135 151 121L142 130Q164 119 189 99Q175 116 156 128L164 128L143 135L117 149Q108 153 106 164L95 195L97 191L86 224Z"/>
+          <path class="edge" d="M72 224L97 170L87 198L92 191L79 224ZM103 164L115 144L141 133L114 150ZM92 220L105 177L102 193Z"/>
+          <path class="branch" d="M139 134L165 96L155 116L158 114L150 129ZM98 178L98 161L92 151L101 159L102 170Z"/>
+          <path class="branch" d="M97 116L104 115L119 135L128 137L130 142L125 139L115 139L111 145L111 138L115 135ZM83 123L89 121L106 137L110 142L101 141L97 146L98 139L101 137Z"/>
+          <path fill="url(#feather)" d="M72 103L97 111Q68 167 29 192L54 151L38 171Z"/>
+          <path class="edge" d="M40 190L86 125Q68 168 40 190ZM27 184L51 146L43 164Z"/>
+          <path fill="url(#wash)" d="M49 148Q57 110 75 84L101 58Q114 25 147 40Q159 45 163 61L154 70Q151 110 124 121Q101 136 72 132Z"/>
+          <path fill="url(#ivory)" d="M84 126Q110 99 111 77L127 61L154 66Q154 98 128 115Q111 129 84 126Z"/>
+          <path fill="#192227" d="M154 66Q160 92 135 111L141 103L122 119Q151 92 150 69Z"/>
+          <path fill="#F7F4EC" d="M106 59Q122 44 154 54L161 60L130 66Z"/>
+          <path fill="#192227" d="M103 60Q120 51 142 55L160 59Q182 61 176 74L171 68L155 68Q145 68 136 74L119 74L126 70L109 68L116 64Z"/>
+          <path class="edge" d="M156 60Q171 59 176 66L157 63Z"/>
+          <circle fill="#101619" cx="142" cy="61" r="5.6"/>
+          <circle fill="#FFFDF7" cx="143" cy="59.5" r="2"/>
+          <path fill="url(#feather)" d="M47 148Q60 113 76 90Q98 62 120 77Q118 95 92 115L99 112Q76 137 47 148Z"/>
+          <path class="branch" d="M43 149L75 103Q102 97 111 88Q102 113 69 132L78 129Z"/>
+          <path fill="#F7F4EC" d="M65 124Q85 95 109 93L92 101L100 100Z"/>
+          <path fill="#ABB1AD" d="M61 111Q77 75 101 73L84 83L89 82ZM53 142L88 116L73 130Z"/>
+          <use class="perch-seal" href="#seal" x="157.3" y="160.9" width="11.6" height="12.2"/>
+        </svg>
+      </section>
+
+      <figure class="preview">
+        <div class="window">
+          <p class="title meta">field-notes.md</p>
+          <svg class="lights" viewBox="0 0 52 12" aria-hidden="true"><circle cx="6" cy="6" r="6" fill="#EC7065"/><circle cx="26" cy="6" r="6" fill="#EBBD56"/><circle cx="46" cy="6" r="6" fill="#67B965"/></svg>
+          <div class="text">
+            <p class="h1">Field notes</p>
+            <p class="first">The first frost came overnight. A shrike landed on the bare tip of the pear tree, its tail drawing a thin line across the sky.</p>
+            <p class="h2 more">At the river</p>
+            <p class="more last">By noon the ice had gone. The bird was still there.</p>
+          </div>
+        </div>
+        <figcaption class="meta" id="caption">Editor preview</figcaption>
+        <div class="modes meta" role="radiogroup" aria-labelledby="caption">
+          <label><input type="radio" name="preview" id="light" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle r="4"/><path d="M0-7V-9M0 7V9M7 0H9M-7 0H-9M5 5L6.5 6.5M-5 5L-6.5 6.5M5-5L6.5-6.5M-5-5L-6.5-6.5"/></g></svg>Light</label>
+          <label><input type="radio" name="preview" id="dark" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M2-8A8 8 0 1 0 8 3A8 8 0 0 1 2-8Z"/></svg>Dark</label>
+        </div>
+      </figure>
+
+      <section class="notes" aria-label="Highlights">
+        <div><p class="meta" aria-hidden="true">01</p><h2>A fast start</h2><p>A native binary written in Blood opens even large files in an instant.</p></div>
+        <div><p class="meta" aria-hidden="true">02</p><h2>One pane</h2><p>Read and edit in the same pane, without a separate preview.</p></div>
+        <div><p class="meta" aria-hidden="true">03</p><h2>Local files</h2><p>Your notes stay in plain Markdown. Your settings live in a config file.</p></div>
+        <div><p class="meta" aria-hidden="true">04</p><h2>At the keyboard</h2><p>Navigate by keyboard. See Mermaid diagrams and syntax-highlighted code.</p></div>
+      </section>
+
+      <section class="credit">
+        <img src="/painting.jpg" width="576" height="400" loading="lazy" alt="Ink painting of a shrike on a bare, forked branch">
+        <div>
+          <h2><em>Shrike in a Barren Tree</em></h2>
+          <p class="meta">Miyamoto Musashi · Public domain</p>
+          <p>Based on &amp; inspired by <a href="https://github.com/mostr/barkdown">mostr/barkdown</a></p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <a href="/">shrike.md</a>
+      <nav aria-label="Footer">
+        <a href="https://github.com/pdolega/shrike">GitHub</a>
+        <a href="https://github.com/pdolega/shrike/releases">Releases</a>
+        <a href="https://github.com/pdolega/shrike/blob/main/LICENSE">License (MIT)</a>
+      </nav>
+    </footer>
+  </div>
+</body>
+</html>
