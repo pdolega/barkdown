@@ -485,6 +485,9 @@ priv fn Page.reach(p: Page, block: u64, room: f64, down: bool, editor: Option<Ed
     i
 }
 
+/// For how tall a visible part the page was picked and scrolled.
+pub fn Page.planned_h(p: Page) -> f32 { p.seen.height }
+
 /// Whether block `i` is drawn. All are as long as nothing was planned.
 pub fn Page.is_drawn(p: Page, i: u64) -> bool { p.version == 0 || p.drawn.any({ r => i >= r.0 && i < r.1 }) }
 
