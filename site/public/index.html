@@ -66,7 +66,7 @@
 
         </section>
 
-        <figure class="preview">
+        <figure class="preview" aria-labelledby="caption">
           <div class="modes meta" role="radiogroup" aria-labelledby="caption">
             <label id="filming" hidden><input type="radio" name="preview" id="showing" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" d="M-5-7L7 0L-5 7Z"/></svg>Film</label>
             <label><input type="radio" name="preview" id="light" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle r="4"/><path d="M0-7V-9M0 7V9M7 0H9M-7 0H-9M5 5L6.5 6.5M-5 5L-6.5 6.5M5-5L6.5-6.5M-5-5L-6.5-6.5"/></g></svg>Light</label>
@@ -84,7 +84,7 @@
               </div>
             </div>
             <!-- Not offered until `data-film` has the address of the film. It loads and plays on a click, never by itself. -->
-            <div class="film" id="film">
+            <div class="film" id="film" hidden>
               <button type="button" id="play" data-film="" aria-label="Play the film, 30 seconds">
                 <span class="brush" aria-hidden="true"></span>
                 <svg class="play" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="41" fill="#192227" fill-opacity=".72" stroke="#F7F4EC" stroke-width="1.5"/><path fill="#F7F4EC" d="M34 27L60 42L34 57Z"/></svg>

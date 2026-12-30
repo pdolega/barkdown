@@ -73,12 +73,13 @@ test("the preview follows the system, but not away from the film", async (t) => 
 test("without a film the page does not offer one", async (t) => {
   const page = await open(t, new Response("{}", { status: 404 }));
   assert.notEqual(page.filming?.hidden, false);
+  assert.notEqual(page.film?.hidden, false);
   assert.equal(page.light.checked, true);
 });
 
 test("the film loads on a click, and stops when the text is shown again", async (t) => {
   const page = await open(t, new Response("{}", { status: 404 }), { film: "/shrike.mp4" });
-  assert.equal(page.filming.hidden, false);
+  assert.deepEqual([page.filming.hidden, page.film.hidden], [false, false]);
   assert.equal(page.light.checked, true);
   assert.equal(page.film?.children, undefined);
   page.play.on.click();
@@ -105,6 +106,8 @@ test("the page has every element that its script and its style look up", () => {
 test("Film is offered only when its file is there", () => {
   const [, film] = html.match(/ data-film="([^"]*)"/);
   assert.match(html, /<label id="filming" hidden>/);
+  assert.match(html, /<div class="film" id="film" hidden>/);
+  if (film) assert.match(film, /^\/[\w.-]+\.mp4$/);
   if (film) assert.ok(existsSync(new URL(`.${film}`, site)), film);
 });
 

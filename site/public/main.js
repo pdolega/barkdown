@@ -11,7 +11,7 @@ follow();
 // The film is a third thing to show there, once `data-film` has its address.
 const address = at("play").dataset.film;
 if (address) {
-  at("filming").hidden = false;
+  at("filming").hidden = at("film").hidden = false;
   at("play").addEventListener("click", () => {
     const film = document.createElement("video");
     Object.assign(film, { src: address, controls: true, autoplay: true, playsInline: true, ariaLabel: "Shrike in 30 seconds" });
