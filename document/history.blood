@@ -237,16 +237,20 @@ priv fn Lines.staying(mut l: Lines, first: Spot, end: Spot) -> Vec<Spot> {
         from = Spot { i: from.i + 1, k: from.k + 1 }
     }
     while from.i < to.i && from.k < to.k && l.x[to.i - 1] == l.y[to.k - 1] { to = Spot { i: to.i - 1, k: to.k - 1 } }
-    out.append_move(l.shortest(from, to) ?? l.most_kept(from, to))
+    // What has the most lines may leave out long ones for blank ones.
+    let (olds, news) = l.in_both(from, to)
+    let short = l.shortest(olds, news) ?? []
+    out.append_move(if short.len() == std.num.min(olds.len(), news.len()) { short } else { l.longer(short, l.most_kept(from, to)) })
     for n in 0..end.i - to.i { out.push(Spot { i: to.i + n, k: to.k + n }) }
     out
 }
 
-/// The same when the shortest way takes too long. Between lines that are there once it
-/// may be short enough. But one of those may have moved far, and then all that it moved
-/// past would go and come: so this also tries without them.
+/// The same by lines that are there once, and between those as before. But one of them
+/// may have moved far, and then all that it moved past would go and come: so this also
+/// tries without them.
 priv fn Lines.most_kept(mut l: Lines, first: Spot, to: Spot) -> Vec<Spot> {
     let quick = l.in_step(first, to)
+    l.looks += to.i - first.i + to.k - first.k
     if l.looks >= MOST_LOOKS { return quick }
     let from = first
     let out: Vec<Spot> = []
@@ -257,14 +261,15 @@ priv fn Lines.most_kept(mut l: Lines, first: Spot, to: Spot) -> Vec<Spot> {
     }
     if out.is_empty() { return quick }
     out.append_move(l.staying(from, to))
-    if l.length(out) < l.length(quick) { quick } else { out }
+    l.longer(move out, move quick)
 }
 
-/// How much text the lines of `stay` are.
-priv fn Lines.length(l: Lines, stay: Vec<Spot>) -> u64 {
-    let n: u64 = 0
-    for s in stay { n += l.a[s.i + 1] - l.a[s.i] }
-    n
+/// The one whose lines are more text.
+priv fn Lines.longer(l: Lines, move one: Vec<Spot>, move other: Vec<Spot>) -> Vec<Spot> {
+    let more: i64 = 0
+    for s in one { more += (l.a[s.i + 1] - l.a[s.i]).to_i64() }
+    for s in other { more -= (l.a[s.i + 1] - l.a[s.i]).to_i64() }
+    if more < 0 { other } else { one }
 }
 
 /// Adds what makes the lines from `from` on, up to `to`, those of the new text. None
@@ -329,16 +334,18 @@ priv fn size(change: Vec<Patch>) -> u64 {
     n
 }
 
-/// The lines between `from` and `to` that stay when as few as can be go and come. None
-/// when it takes too long to find them. (Myers, "An O(ND) Difference Algorithm")
-priv fn Lines.shortest(mut l: Lines, from: Spot, to: Spot) -> Option<Vec<Spot>> {
-    // A line that the other text does not have cannot stay. Without those there is
-    // much less to try.
+/// The lines between `from` and `to` of the old text and of the new one that the other
+/// has there, too. No other can stay, and without those there is much less to try.
+priv fn Lines.in_both(mut l: Lines, from: Spot, to: Spot) -> (Vec<u64>, Vec<u64>) {
     l.turn += 1
     for i in from.i..to.i { l.in_old[l.x[i]] = l.turn }
     for k in from.k..to.k { l.in_new[l.y[k]] = l.turn }
-    let olds = [i for i in from.i..to.i if l.in_new[l.x[i]] == l.turn]
-    let news = [k for k in from.k..to.k if l.in_old[l.y[k]] == l.turn]
+    ([i for i in from.i..to.i if l.in_new[l.x[i]] == l.turn], [k for k in from.k..to.k if l.in_old[l.y[k]] == l.turn])
+}
+
+/// The lines of `olds` and `news` that stay when as few as can be go and come. None
+/// when it takes too long to find them. (Myers, "An O(ND) Difference Algorithm")
+priv fn Lines.shortest(mut l: Lines, olds: Vec<u64>, news: Vec<u64>) -> Option<Vec<Spot>> {
     let (n, m) = (olds.len(), news.len())
     let out: Vec<Spot> = []
     if n == 0 || m == 0 { return .Some(out) }
