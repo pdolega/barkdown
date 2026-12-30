@@ -219,3 +219,86 @@ test "an idle window takes up another number format, also when the pointer moved
         }
     }
 }
+/// The upper half of the mods is the button: the right one, and the middle one.
+const OTHER_BUTTONS: [u32; 2] = [65536, 131072]
+test "another button than the left one does not answer the question about unsaved text" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("x")
+        app.files[0].doc.file.dirty = true
+        let h = running(move app)
+        defer h.r.close()
+        act(mut h, ui.engine.EV_QUIT, 0, 0)
+        let (x, y) = spot(mut h, "Don't save")
+        assert x > 0.0 && h.app.leaving is .Some(_)
+        for button in OTHER_BUTTONS {
+            for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { act(mut h, kind, (x * 16.0).to_i32(), (y * 16.0).to_i32(), button) }
+            assert h.app.leaving is .Some(_) && !h.app.quit && h.app.file().doc.text == "x"
+        }
+        tap(mut h, x, y)
+        assert h.app.quit
+    }
+}
+test "another button than the left one neither opens a block nor moves the caret" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for reading in [false, true] {
+            let h = held("ant bee cat dog\n\nelk fox", reading)
+            defer h.r.close()
+            let (x, y) = spot(mut h, "cat")
+            assert x > 0.0
+            // On the text, beside it and below the last block.
+            for (px, py) in [(x, y), (20.0, y), (x, 500.0)] {
+                for button in OTHER_BUTTONS {
+                    for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { act(mut h, kind, (px * 16.0).to_i32(), (py * 16.0).to_i32(), button) }
+                    assert h.app.file().doc.focus() is .None && h.app.file().reading == reading
+                }
+            }
+        }
+        // In the block that is open, too.
+        let h = held("ant bee cat dog")
+        defer h.r.close()
+        click_on(mut h, "cat")
+        let before = h.app.file().doc.selection()
+        let (x, y) = spot(mut h, "ant")
+        for (kind, mods) in [(ui.engine.EV_DOWN, 65536u32), (ui.engine.EV_UP, 65536)] { act(mut h, kind, (x * 16.0).to_i32(), (y * 16.0).to_i32(), mods) }
+        assert before is .Some(_) && h.app.file().doc.selection() == before
+    }
+}
+test "the page stays at the text in view when a bigger size wraps the block anew" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("${"iiiiiiii ".repeat(480)}\n\n${lines(20)}")
+        app.config.font = .Serif
+        app.has_literata = true
+        let h = windowed(move app)
+        defer h.r.close()
+        let _ = h.r.with_window(ui.app.MAIN) { mut sh => { let _ = shrike.view.register_literata(mut sh) } }
+        run_turns(mut h)
+        post(mut h, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+        act(mut h, ui.engine.EV_SCROLL, 0, -600 * 16)
+        let (before, from) = seen_at(mut h, shrike.view.block_id(0))
+        // Cmd+=.
+        key_in(mut h, 61, WITH_CMD)
+        let (after, to) = seen_at(mut h, shrike.view.block_id(0))
+        // The block begins below the page's upper margin.
+        let want = 54.0 + (from - 54.0) * after.h / before.h
+        assert from > 500.0 && after.h > before.h && (want - to).abs() < 1.0
+    }
+}
+test "a click right behind a change of the page finds the text where it is seen" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("${lines(8)}[label](${"w".repeat(510)})\n\nneedle here\n\n${lines(30)}")
+        app.files[0].doc.enter(8, 0)
+        let h = running(move app)
+        defer h.r.close()
+        post(mut h, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+        act(mut h, ui.engine.EV_SCROLL, 0, -540 * 16)
+        let (x, y) = spot(mut h, "needle")
+        let (px, py) = ((x * 16.0).to_i32(), (y * 16.0).to_i32())
+        let (before, from) = seen_at(mut h, shrike.view.block_id(9))
+        let old = h.app.config.light
+        // Cmd+Shift+L and the click in one turn.
+        batch(mut h, [(ui.engine.EV_KEY, WITH_CMD | WITH_SHIFT, 108, 0), (ui.engine.EV_DOWN, 0, px, py), (ui.engine.EV_UP, 0, px, py)])
+        let (after, _) = seen_at(mut h, shrike.view.block_id(9))
+        assert h.app.config.light != old && h.app.file().doc.focus() == .Some(9)
+        assert from > 500.0 && (after.y - before.y).abs() < 1.0
+    }
+}

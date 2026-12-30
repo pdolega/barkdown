@@ -318,3 +318,15 @@ test "a replacement cannot be undone while reading" {
     hit(mut d, .Char { ch: 'z' }, CMD)
     assert d.app.file().doc.text == "dog cat" && mode(d) == "read"
 }
+test "an address in angle brackets with an entity in it ends where it is written" {
+    let text = "<https://example.com/a?x=1&amp;y=2> tail"
+    let d = reading(text)
+    drag(mut d, "tail", "tail")
+    assert copied(mut d) == "tail"
+    d = open(text)
+    // What is behind the entity is drawn on its own.
+    let r = word_rect(d, "y=2")
+    assert r.w > 0.0
+    click_xy(mut d, r.x + r.w - 0.5, r.y + r.h / 2.0)
+    assert drawn(d.app.file().doc) == "<https://example.com/a?x=1&amp;y=2‸> tail"
+}

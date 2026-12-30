@@ -26,9 +26,7 @@ priv fn reading_reply(app: shrike.state.App, pages: Vec<PageBlock>, margin: f32,
     let page = pages[std.num.max(k, 1) - 1]
     let link = shrike.layout.link_at_point(page.rows, left, ev.y - page.top)
     match ev.kind {
-        .Down { button, clicks } => {
-            // Else the page behind would take it for a press beside the text.
-            if !(button is .Left) { return .Take }
+        .Down { button: .Left, clicks } => {
             let at = offset_in(doc, page, left, ev.y)
             // Without a caret to select from, Shift changes nothing.
             if ev.mods.shift && doc.editor is .Some(_) { return .Send(if ev.y >= end { Msg.Read(.ToEnd) } else { Msg.Read(.To { at, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }) }) }

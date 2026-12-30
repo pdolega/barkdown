@@ -51,11 +51,11 @@ priv fn inline_runs(mut inlines: md.Inlines, mut told: std.bytes.Bytes, source: 
     inlines.parse(span.slice(source.batch.text)) { ev =>
         let style = RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }
         if !(ev is .Text { .. }) && told.len() > 0 {
-            f.push(source, told.view_of(), style, link, true)
+            f.push(source, told.view_of(), style, link, .Prose)
             told.clear()
         }
         match ev {
-            .Text { text } => { if is_sure { f.push(source, text, style, link, true) } else { told.push_bytes(text) } }
+            .Text { text } => { if is_sure { f.push(source, text, style, link, .Prose) } else { told.push_bytes(text) } }
             .Code { text } => {
                 let ticks = shrike.source.run_len(f.text, f.at, f.text.len(), '`')
                 f.at += ticks
@@ -66,7 +66,9 @@ priv fn inline_runs(mut inlines: md.Inlines, mut told: std.bytes.Bytes, source: 
             .Autolink { kind, text, safe } => {
                 let label = std.text.from_utf8_slice(text) ?? ""
                 let dest = match kind { .Email => "mailto:${label}", .Www => "http://${label}", _ => label }
-                if safe { f.push(source, text, RunStyle { link: true }, .Some(dest)) } else { f.push(source, text, RunStyle {}, .None) }
+                // Of these only an address in `<>` is told with its entities replaced.
+                let spelling: Spelling = if kind is .Uri { .Entities } else { .Exact }
+                if safe { f.push(source, text, RunStyle { link: true }, .Some(dest), spelling) } else { f.push(source, text, RunStyle {}, .None, spelling) }
                 f.skip(">", 1)
             }
             .Open { tag } => {
@@ -101,7 +103,7 @@ priv fn inline_runs(mut inlines: md.Inlines, mut told: std.bytes.Bytes, source: 
         }
     }
     if told.len() > 0 {
-        f.push(source, told.view_of(), RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }, link, true)
+        f.push(source, told.view_of(), RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }, link, .Prose)
         told.clear()
     }
     f.runs
@@ -153,21 +155,25 @@ priv fn label_end(text: str, at: u64) -> u64 {
 /// behind a mark or two.
 priv const FAR: u64 = 100
 
-/// Adds `body`, the next text the parser found. With `is_prose` characters may
-/// be escaped in the source; those become runs of their own.
-priv fn Follower.push(mut f: Follower, source: Source, body: [u8], style: RunStyle, dest: Option<str>, is_prose: bool = false) {
+/// What may be written in another way in the source than the parser tells it.
+@derive(Copy)
+priv enum Spelling { Exact, Entities, Prose }
+
+/// Adds `body`, the next text the parser found. In `.Prose` characters may be
+/// escaped in the source; those and entities become runs of their own.
+priv fn Follower.push(mut f: Follower, source: Source, body: [u8], style: RunStyle, dest: Option<str>, spelling: Spelling = .Exact) {
     let text = std.text.from_utf8_slice(body) ?? ""
     let steps: Vec<Step> = []
     let start = f.at
     let end = std.num.min(f.at + FAR, f.text.len())
-    while start < end && !follow(f.text, start, text, is_prose, mut steps) { start += 1 }
+    while start < end && !follow(f.text, start, text, spelling, mut steps) { start += 1 }
     if start >= end {
         // Then word by word, so that not all of it is lost for one mark.
-        if is_prose && std.bytes.find_byte(body, 0, body.len(), ' ') + 1 < body.len() {
+        if spelling is .Prose && std.bytes.find_byte(body, 0, body.len(), ' ') + 1 < body.len() {
             let from: u64 = 0
             while from < body.len() {
                 let to = std.num.min(std.bytes.find_byte(body, from, body.len(), ' ') + 1, body.len())
-                f.push(source, body[from..to], style, dest, true)
+                f.push(source, body[from..to], style, dest, .Prose)
                 from = to
             }
             return
@@ -216,8 +222,8 @@ priv fn Follower.close_picture(mut f: Follower, source: Source, target: str, fir
 priv struct Step { len: u64, from: u64, to: u64 }
 
 /// Whether `body` is written at `at` of `text`, and in which steps: as it is, a
-/// line at a time, or with `is_prose` one escaped character or entity.
-priv fn follow(text: str, at: u64, body: str, is_prose: bool, mut steps: Vec<Step>) -> bool {
+/// line at a time, or one escaped character or entity where `spelling` has them.
+priv fn follow(text: str, at: u64, body: str, spelling: Spelling, mut steps: Vec<Step>) -> bool {
     steps.clear()
     let i = at
     let k: u64 = 0
@@ -226,9 +232,9 @@ priv fn follow(text: str, at: u64, body: str, is_prose: bool, mut steps: Vec<Ste
     while k < body.len() {
         if i >= text.len() { return false }
         let b = text.byte(i)
-        let entity = if is_prose { shrike.source.entity_end(text, i, text.len()) } else { i }
+        let entity = if !(spelling is .Exact) { shrike.source.entity_end(text, i, text.len()) } else { i }
         let spelled = if entity > i { meaning(text[i..entity].clone()) } else { "" }
-        let (len, size) = if is_prose && b == '\\' && i + 1 < text.len() && text.byte(i + 1) == body.byte(k) {
+        let (len, size) = if spelling is .Prose && b == '\\' && i + 1 < text.len() && text.byte(i + 1) == body.byte(k) {
             (1u64, 2u64)
         } else if entity > i && body[k..].starts_with(spelled) {
             (spelled.len(), entity - i)

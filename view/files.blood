@@ -167,7 +167,7 @@ priv fn draw_leaving(app: shrike.state.App, leaving: shrike.state.Leaving, mut v
         // The next file's question comes up in the same place: the second half
         // of a double click must not answer it.
         v.text("drop", "Don't save", action)
-        v.on_input(|move ev| if ev.kind is .Down { clicks, .. } && clicks == 1 { .Send(Msg.Queue(.DropText)) } else { .Pass })
+        v.on_input(|move ev| if ev.kind is .Down { button: .Left, clicks } && clicks == 1 { .Send(Msg.Queue(.DropText)) } else { .Pass })
         button("cancel", "Cancel", Msg.StayOpen, action, mut v)
     }
 }

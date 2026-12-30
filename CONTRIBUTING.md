@@ -6,7 +6,7 @@ For a bug, the text you had, what you pressed and what happened instead are the 
 
 ## Build and test
 
-You need macOS 15 or newer on Apple Silicon, the Xcode Command Line Tools and [Blood](https://github.com/anomalyco/blood#get-started) 0.0.25. Blood changes a lot between versions, so `toolchain` in `package.blood` names the one to use: whichever `blood` you have switches to it by itself in this folder, once it is installed.
+You need macOS 15 or newer on Apple Silicon, the Xcode Command Line Tools 16.3 or newer and [Blood](https://github.com/anomalyco/blood#get-started) 0.0.25. Blood changes a lot between versions, so `toolchain` in `package.blood` names the one to use: whichever `blood` you have switches to it by itself in this folder, once it is installed.
 
 ```sh
 blood toolchain install 0.0.25  # once

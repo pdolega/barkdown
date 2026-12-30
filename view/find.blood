@@ -69,6 +69,7 @@ priv fn draw_find(app: shrike.state.App, f: shrike.document.Find, page_w: f32, m
             let action = action_style(look, mut v)
             v.row("top", ui.Box { w: .Fill, h: .Fixed(BOX_LINE), gap: 4.0, align: .Center }) { mut v =>
                 v.field("q", "Find in this file", f.query, box_field(f.query, look, mut v), |move text| Msg.Find(.Query { text }))
+                keep_shortcuts(app, mut v)
                 v.on_key(.Enter, ui.Mods {}, Msg.Find(.Step { forward: true }))
                 v.on_key(.Enter, ui.Mods { shift: true }, Msg.Find(.Step { forward: false }))
                 box_keys(f, mut v)
@@ -80,6 +81,7 @@ priv fn draw_find(app: shrike.state.App, f: shrike.document.Find, page_w: f32, m
             if f.replacing {
                 v.row("swap", ui.Box { w: .Fill, h: .Fixed(BOX_LINE), gap: 4.0, align: .Center }) { mut v =>
                     v.field("r", "Replace with", f.with, box_field(f.with, look, mut v), |move text| Msg.Find(.With { text }))
+                    keep_shortcuts(app, mut v)
                     v.on_key(.Enter, ui.Mods {}, Msg.Find(.ReplaceOne))
                     v.on_key(.Enter, ui.Mods { cmd: true }, Msg.Find(.ReplaceAll))
                     box_keys(f, mut v)

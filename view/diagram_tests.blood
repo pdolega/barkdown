@@ -198,3 +198,9 @@ test "while reading a diagram is not edited; it is copied and found as its sourc
     let (mark, label) = (rect(d, shrike.view.mark_id(1, 0)), live_rect(d, "Finish"))
     assert mark.w > 0.0 && mark.x <= label.x && mark.x + mark.w >= label.x + label.w && mark.y <= label.y
 }
+test "every line of a diagram is painted, few or many" {
+    for (n, source) in [(1u64, "flowchart LR\n A --> B"), (150, "flowchart TD\n${std.text.join([" R --> L${i}\n" for i in 0..150], "")}")] {
+        let d = open("```mermaid\n${source}\n```")
+        assert d.w.slab.v.decl.strokes.len() >= n
+    }
+}
