@@ -6,6 +6,7 @@ The website of Shrike: plain files in `public/`, and one [Pages Function](https:
 |---|---|
 | `public/` | What is served. `_headers` has the security policy |
 | `public/release.js` | What the page offers, from GitHub's answer about the latest release |
+| `public/film.js` | Runs the film: which one, and when |
 | `public/ink.webp` | Musashi's painting without its paper: only how dark the ink is, as transparency. The page fills it with its own ink colour, light or dark |
 | `functions/download.js` | `/download`: sends the click to `Shrike-<version>.zip`, of the version that the page shows or else of the latest release |
 | `test/` | `node --test` in this folder runs them (Node 22.7 or newer) |
@@ -31,9 +32,13 @@ A private repository answers 404 to everyone, so its releases do not show, and i
 
 ## The film
 
-**Film**, next to **Light** and **Dark**, shows `public/shrike.mp4`: 26 seconds, 16:9, no sound. It loads and plays only after a click. It keeps its shape inside the window, which is about 16:10 on a wide screen and almost square on a phone.
+Shrike at work, 21 seconds in a loop, without sound. Its paper is the page's, so it has no frame. There are two, `film-light.mp4` and `film-dark.mp4`, equally long and in step, and a still picture of each (`.png`).
 
-To change it, replace the file (H.264, at most 25 MiB for Cloudflare). Browsers keep the old one for up to a day; a new file name, set in `data-film` in `index.html` and in `_headers`, shows at once. The length stands twice in `index.html` and once in `main.js`. With `data-film` empty the page does not offer a film.
+- A visitor gets only the one in the colours in use, once it is in view. Out of view it stops.
+- A click on it, or Space or Enter, stops it and starts it again.
+- The still picture shows instead to those who ask their system for less motion, who have no JavaScript, or whose phone refuses to start a film by itself.
+
+To change it, replace all four files (H.264, 1920 × 1080, at most 25 MiB for Cloudflare). The window in it has to stay where it is, as the page lines up with it. Browsers keep the old ones for up to a day.
 
 ## Set up Cloudflare, once
 

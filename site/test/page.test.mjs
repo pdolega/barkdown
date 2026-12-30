@@ -4,29 +4,46 @@ import { test } from "node:test";
 
 let pages = 0;
 
-// Runs the page's script on stand-ins for the elements it looks up.
-async function open(t, answer, { dark = false, film = "" } = {}) {
-  const elements = {};
+// Runs the page's script on stand-ins for the elements it looks up. `refuse` is why a film does not start.
+async function open(t, answer, { dark = false, calm = false, refuse } = {}) {
+  const page = { films: [], refuse, ground: "rgb(1, 2, 3)", metas: [{}, {}] };
+  const listener = () => ({ on: {}, addEventListener(name, run) { this.on[name] = run; } });
   const element = () => ({
-    hidden: true, checked: false, dataset: { film }, on: {}, attributes: { href: "/download" },
+    ...listener(), hidden: true, checked: false, classes: new Set(), attributes: { href: "/download" },
     setAttribute(name, value) { this.attributes[name] = value; },
     removeAttribute(name) { delete this.attributes[name]; },
-    addEventListener(name, run) { this.on[name] = run; },
-    replaceChildren(...children) { this.children = children; },
+    append(film) { page.films.push(film); },
   });
   t.mock.method(globalThis, "fetch", async () => answer);
-  const night = { matches: dark, addEventListener(name, run) { this[name] = run; } };
-  globalThis.matchMedia = () => night;
-  elements.night = night;
+  page.night = { ...listener(), matches: dark };
+  page.calm = { ...listener(), matches: calm };
+  globalThis.matchMedia = (query) => query.includes("dark") ? page.night : page.calm;
+  globalThis.getComputedStyle = () => ({ backgroundColor: page.ground });
+  globalThis.IntersectionObserver = class {
+    constructor(run) { page.view = (isIntersecting) => run([{ isIntersecting }]); }
+    observe(place) { page.observed = place; }
+  };
   globalThis.document = {
-    createElement: (name) => ({ name, focus() { this.focused = true; }, pause() { this.pauses = (this.pauses ?? 0) + 1; } }),
+    body: {},
+    querySelectorAll: () => page.metas,
+    createElement: () => ({
+      ...listener(), currentTime: 0, running: false,
+      setAttribute() {},
+      async play() { if (page.refuse) throw Object.assign(new Error(), { name: page.refuse }); this.running = true; },
+      pause() { this.running = false; },
+      remove() { page.films.splice(page.films.indexOf(this), 1); },
+    }),
     getElementById(id) {
-      return elements[id] ??= element();
+      if (!page[id]) { const it = page[id] = element(); it.classList = { toggle: (name, on) => on ? it.classes.add(name) : it.classes.delete(name) }; }
+      return page[id];
     },
   };
+  page.choose = (name) => { for (const it of ["light", "dark"]) page[it].checked = it === name; page[name].on.change(); };
+  page.running = () => page.films.filter((film) => film.running).map((film) => film.src);
   await import(`../public/main.js?${++pages}`);
-  return elements;
+  return page;
 }
+const nothing = () => new Response("{}", { status: 404 });
 
 test("a release is shown, and the button gives that same version", async (t) => {
   const at = "https://github.com/pdolega/shrike/releases";
@@ -60,41 +77,91 @@ test("when GitHub does not tell, the button still downloads", async (t) => {
   assert.equal(page.links, undefined);
 });
 
-test("the preview follows the system, but not away from the film", async (t) => {
-  const page = await open(t, new Response("{}", { status: 404 }));
-  page.night.matches = true;
-  page.night.change();
-  assert.equal(page.dark.checked, true);
-  page.night.matches = false;
-  page.light.checked = false;
-  page.night.change();
+test("the page follows the system's colours until the visitor chooses", async (t) => {
+  const page = await open(t, nothing());
   assert.equal(page.light.checked, true);
   page.night.matches = true;
-  Object.assign(page.showing, { checked: true });
+  page.night.on.change();
+  assert.equal(page.dark.checked, true);
+  assert.deepEqual(page.metas.map((meta) => meta.content), [page.ground, page.ground]);
+  page.choose("light");
   page.dark.checked = false;
-  page.night.change();
+  page.night.on.change();
   assert.equal(page.dark.checked, false);
 });
 
-test("without a film the page does not offer one", async (t) => {
-  const page = await open(t, new Response("{}", { status: 404 }));
-  assert.notEqual(page.filming?.hidden, false);
-  assert.notEqual(page.film?.hidden, false);
-  assert.equal(page.light.checked, true);
+test("the film runs only while it is in view, and none is fetched before", async (t) => {
+  const page = await open(t, nothing());
+  assert.equal(page.observed, page.film);
+  assert.equal(page.films.length, 0);
+  page.view(true);
+  const [film] = page.films;
+  assert.deepEqual([film.muted, film.loop, film.playsInline, film.controls], [true, true, true, undefined]);
+  assert.deepEqual(page.running(), ["/film-light.mp4"]);
+  page.view(false);
+  assert.deepEqual(page.running(), []);
+  page.view(true);
+  assert.deepEqual(page.running(), ["/film-light.mp4"]);
+  assert.equal(page.films.length, 1);
 });
 
-test("the film loads on a click, and stops when the text is shown again", async (t) => {
-  const page = await open(t, new Response("{}", { status: 404 }), { film: "/shrike.mp4" });
-  assert.deepEqual([page.filming.hidden, page.film.hidden], [false, false]);
-  assert.equal(page.light.checked, true);
-  assert.equal(page.film?.children, undefined);
-  page.play.on.click();
-  const [film] = page.film.children;
-  assert.deepEqual([film.name, film.src, film.controls, film.autoplay, film.focused], ["video", "/shrike.mp4", true, true, true]);
-  page.light.on.change();
-  assert.equal(film.pauses, 1);
-  page.dark.on.change();
-  assert.equal(film.pauses, 2);
+test("the other colours bring their own film, at the same moment", async (t) => {
+  const page = await open(t, nothing(), { dark: true });
+  page.view(true);
+  assert.deepEqual(page.running(), ["/film-dark.mp4"]);
+  page.films[0].currentTime = 7;
+  page.choose("light");
+  assert.deepEqual(page.running(), ["/film-light.mp4"]);
+  assert.equal(page.films[1].currentTime, 7);
+});
+
+test("a click stops the film, and it stays so in and out of view and in other colours", async (t) => {
+  const page = await open(t, nothing());
+  page.view(true);
+  assert.equal(page.pause.hidden, false);
+  assert.equal(page.pause.attributes["aria-label"], "Pause the film");
+  page.pause.on.click();
+  assert.equal(page.pause.attributes["aria-label"], "Play the film");
+  assert.ok(page.film.classes.has("paused"));
+  page.view(false);
+  page.view(true);
+  page.choose("dark");
+  assert.deepEqual(page.running(), []);
+  page.pause.on.click();
+  assert.deepEqual(page.running(), ["/film-dark.mp4"]);
+  assert.ok(!page.film.classes.has("paused"));
+});
+
+test("with less motion asked for, there is a still picture until a click", async (t) => {
+  const page = await open(t, nothing(), { calm: true });
+  page.view(true);
+  assert.equal(page.films.length, 0);
+  assert.equal(page.pause.attributes["aria-label"], "Play the film");
+  page.pause.on.click();
+  assert.deepEqual(page.running(), ["/film-light.mp4"]);
+  page.calm.on.change();
+  assert.deepEqual(page.running(), []);
+});
+
+test("a film that does not start leaves the still picture and an offer to play", async (t) => {
+  const page = await open(t, nothing(), { refuse: "NotAllowedError" });
+  page.view(true);
+  await new Promise(setImmediate);
+  assert.equal(page.films.length, 0);
+  assert.equal(page.pause.attributes["aria-label"], "Play the film");
+  page.refuse = undefined;
+  page.pause.on.click();
+  assert.deepEqual(page.running(), ["/film-light.mp4"]);
+  page.films[0].on.error();
+  assert.equal(page.films.length, 0);
+});
+
+test("a film stopped while it starts is not taken for one that cannot", async (t) => {
+  const page = await open(t, nothing(), { refuse: "AbortError" });
+  page.view(true);
+  await new Promise(setImmediate);
+  assert.equal(page.films.length, 1);
+  assert.equal(page.pause.attributes["aria-label"], "Pause the film");
 });
 
 const site = new URL("../public/", import.meta.url);
@@ -105,22 +172,16 @@ test("the page has every element that its script and its style look up", () => {
   const ids = [...script.matchAll(/\bat\("(\w+)"\)/g), ...script.matchAll(/\? "(\w+)" : "(\w+)"\)/g)].flatMap(([, ...names]) => names);
   const css = readFileSync(new URL("style.css", site), "utf8");
   ids.push(...[...css.matchAll(/#([a-z]+)\b/g)].map(([, name]) => name));
-  assert.ok(ids.includes("button") && ids.includes("dark") && ids.includes("showing"));
+  assert.ok(ids.includes("button") && ids.includes("dark") && ids.includes("pause"));
   for (const id of ids) assert.equal(html.split(`id="${id}"`).length, 2, id);
-});
-
-test("Film is offered only when its file is there", () => {
-  const [, film] = html.match(/ data-film="([^"]*)"/);
-  assert.match(html, /<label id="filming" hidden>/);
-  assert.match(html, /<div class="film" id="film" hidden>/);
-  if (film) assert.match(film, /^\/[\w.-]+\.mp4$/);
-  if (film) assert.ok(existsSync(new URL(`.${film}`, site)), film);
 });
 
 test("every file that the page names is there", () => {
   const css = readFileSync(new URL("style.css", site), "utf8");
   const files = [...html.matchAll(/(?:href|src)="\/([\w./-]+)"/g), ...css.matchAll(/url\(\/([\w./-]+)\)/g)].map(([, name]) => name).filter((name) => name !== "download");
-  assert.ok(files.includes("ink.webp"));
+  // The film's address is put together in its script.
+  files.push("film-light.mp4", "film-dark.mp4");
+  assert.ok(files.includes("ink.webp") && files.includes("film-light.png") && files.includes("film-dark.png"));
   for (const name of files) assert.ok(existsSync(new URL(name, site)), name);
 });
 

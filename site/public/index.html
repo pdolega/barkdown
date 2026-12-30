@@ -35,10 +35,16 @@
     <div class="page">
       <header class="top">
         <a class="word" href="/">Shrike <svg class="seal" aria-hidden="true"><use href="#seal"/></svg></a>
-        <nav aria-label="Project">
-          <a href="https://github.com/pdolega/shrike/releases">Releases</a>
-          <a href="https://github.com/pdolega/shrike">GitHub <svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
-        </nav>
+        <div class="side">
+          <nav aria-label="Project">
+            <a href="https://github.com/pdolega/shrike/releases">Releases</a>
+            <a href="https://github.com/pdolega/shrike">GitHub <svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
+          </nav>
+          <div class="modes" role="radiogroup" aria-label="Colours">
+            <label><input type="radio" name="theme" id="light" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle r="4"/><path d="M0-7V-9M0 7V9M7 0H9M-7 0H-9M5 5L6.5 6.5M-5 5L-6.5 6.5M5-5L6.5-6.5M-5-5L-6.5-6.5"/></g></svg><span>Light</span></label>
+            <label><input type="radio" name="theme" id="dark" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M2-8A8 8 0 1 0 8 3A8 8 0 0 1 2-8Z"/></svg><span>Dark</span></label>
+          </div>
+        </div>
       </header>
 
       <main>
@@ -64,34 +70,15 @@
 
         </section>
 
-        <figure class="preview" aria-labelledby="caption">
-          <div class="modes meta" role="radiogroup" aria-labelledby="caption">
-            <label id="filming" hidden><input type="radio" name="preview" id="showing" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" d="M-5-7L7 0L-5 7Z"/></svg>Film</label>
-            <label><input type="radio" name="preview" id="light" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle r="4"/><path d="M0-7V-9M0 7V9M7 0H9M-7 0H-9M5 5L6.5 6.5M-5 5L-6.5 6.5M5-5L6.5-6.5M-5-5L-6.5-6.5"/></g></svg>Light</label>
-            <label><input type="radio" name="preview" id="dark" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M2-8A8 8 0 1 0 8 3A8 8 0 0 1 2-8Z"/></svg>Dark</label>
+        <div class="film">
+          <div class="reel" id="film">
+            <img class="light" src="/film-light.png" width="1920" height="1080" loading="lazy" alt="A note in Shrike, in light colours: a heading and a sentence are being typed right into the text.">
+            <img class="dark" src="/film-dark.png" width="1920" height="1080" loading="lazy" alt="A note in Shrike, in dark colours: a heading and a sentence are being typed right into the text.">
           </div>
-          <div class="window">
-            <div class="note">
-              <p class="title meta">field-notes.md</p>
-              <svg class="lights" viewBox="0 0 52 12" aria-hidden="true"><circle cx="6" cy="6" r="6" fill="#EC7065"/><circle cx="26" cy="6" r="6" fill="#EBBD56"/><circle cx="46" cy="6" r="6" fill="#67B965"/></svg>
-              <div class="text">
-                <p class="h1">Field notes</p>
-                <p>The first frost came overnight. A shrike landed on the bare tip of the pear tree, its tail drawing a thin line across the sky.</p>
-                <p class="h2">At the river</p>
-                <p class="last">By noon the ice had gone. The bird was still there.</p>
-              </div>
-            </div>
-            <!-- Offered only while `data-film` has the address of the film. It loads and plays on a click, never by itself. -->
-            <div class="film" id="film" hidden>
-              <button type="button" id="play" data-film="/shrike.mp4" aria-label="Play the film, 26 seconds">
-                <span class="brush" aria-hidden="true"></span>
-                <svg class="play" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="41" fill="#192227" fill-opacity=".72" stroke="#F7F4EC" stroke-width="1.5"/><path fill="#F7F4EC" d="M34 27L60 42L34 57Z"/></svg>
-              </button>
-              <p class="says" aria-hidden="true">Shrike in 26 seconds</p>
-            </div>
-          </div>
-          <figcaption class="meta" id="caption">Editor preview</figcaption>
-        </figure>
+          <button type="button" id="pause" hidden>
+            <svg viewBox="-22 -22 44 44" aria-hidden="true"><path class="halt" d="M-4-7V7M4-7V7"/><path class="go" d="M-4-7L8 0L-4 7Z"/></svg>
+          </button>
+        </div>
 
         <section class="notes" aria-label="Highlights">
           <div><p class="meta" aria-hidden="true">01</p><h2>Blazingly fast</h2><p>A native binary written in Blood opens even large files in an instant.</p></div>

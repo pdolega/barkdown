@@ -1,25 +1,22 @@
+import { film } from "./film.js";
 import { latest } from "./release.js";
 
 const at = (id) => document.getElementById(id);
 
-// The preview starts as the page does, and follows the system when that changes.
+// The page has the system's colours, and follows them, until the visitor chooses.
 const night = matchMedia("(prefers-color-scheme: dark)");
-const follow = () => { if (!at("showing").checked) at(night.matches ? "dark" : "light").checked = true; };
-night.addEventListener("change", follow);
+let chosen = false;
+const follow = () => { if (!chosen) at(night.matches ? "dark" : "light").checked = true; };
 follow();
 
-// The film is a third thing to show there, while `data-film` has its address.
-const address = at("play").dataset.film;
-if (address) {
-  at("filming").hidden = at("film").hidden = false;
-  at("play").addEventListener("click", () => {
-    const film = document.createElement("video");
-    Object.assign(film, { src: address, controls: true, autoplay: true, playsInline: true, ariaLabel: "Shrike in 26 seconds" });
-    for (const other of [at("light"), at("dark")]) other.addEventListener("change", () => film.pause());
-    at("film").replaceChildren(film);
-    film.focus();
-  });
-}
+const update = film(at("film"), at("pause"), () => at("dark").checked ? "dark" : "light");
+const repaint = () => {
+  update();
+  // The browser's own bar around the page.
+  for (const meta of document.querySelectorAll("meta[name=theme-color]")) meta.content = getComputedStyle(document.body).backgroundColor;
+};
+for (const name of ["light", "dark"]) at(name).addEventListener("change", () => { chosen = true; repaint(); });
+night.addEventListener("change", () => { follow(); repaint(); });
 
 const release = await latest();
 if (release.version) {
