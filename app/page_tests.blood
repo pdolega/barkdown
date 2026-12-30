@@ -1073,6 +1073,14 @@ test "while reading a jump ends at its target, whatever is on the way" {
         }
     }
 }
+test "a far heading is drawn and shown while reading" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = reading("[go](#far)\n\n${lines(80)}# Far")
+        follow(mut d.app, "#far")
+        settle(mut d)
+        assert is_visible(d, 81)
+    }
+}
 test "an open find box without a match holds nothing" {
     for query in ["", "zzz"] {
         let d = open_in(in_folder("${lines(20)}![pic](p.png)\n\n${lines(40)}"), 800.0, 600.0)
