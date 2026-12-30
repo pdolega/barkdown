@@ -203,7 +203,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
         use_clipboard(r.window_handle(ui.app.MAIN), mut app, job)
         perform(mut app, job)
     }
-    if load_icon(mut r, mut app) { changed = true }
+    if load_painting(mut r, mut app) { changed = true }
     if load_pictures(mut r, mut app, mut t, look) || changed {
         t.laid_out = false
         redraw(mut r)
@@ -311,14 +311,14 @@ priv fn show_keys(app: shrike.state.App, mut t: Turn) needs { Mac } {
 }
 
 /// The picture for the About panel, once that is open. True when it is new.
-priv fn load_icon(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) -> bool needs { ui.WindowHost, std.sys.Fs } {
-    if !app.about || app.icon is .Some(_) { return false }
+priv fn load_painting(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) -> bool needs { ui.WindowHost, std.sys.Fs } {
+    if !app.about || app.painting is .Some(_) { return false }
     let id = ui.ImageId.none()
-    if shrike.pictures.read("assets/icon.png") is .Some(decoded) {
+    if shrike.pictures.read("assets/about.jpg") is .Some(decoded) {
         let px = decoded.pixels
         let _ = r.with_window(ui.app.MAIN) { mut sh => id = sh.upload_image(px.pixels.view_of(), px.w.to_u64(), px.h.to_u64()) }
     }
-    app.icon = .Some(id)
+    app.painting = .Some(id)
     true
 }
 

@@ -23,8 +23,19 @@ pub fn Document.select(mut d: Document, anchor: u64, caret: u64) {
 /// Moves the caret to document offset `to` and selects from where the selection
 /// began, in an editor over just the blocks between the two.
 pub fn Document.select_to(mut d: Document, to: u64) {
-    let .Some((anchor, _)) = d.selection() else { return }
-    if d.blocks.is_empty() { return }
+    if reach(mut d, to) is .Some(at) {
+        d.history.streak = .None
+        place(mut d, at)
+    }
+}
+
+/// `select_to` for looking only: like `point_at` it never touches the text.
+pub fn Document.look_to(mut d: Document, to: u64) { if reach(mut d, to) is .Some(at) { d.point_at(at) } }
+
+/// Does that when there is something between the two, else answers where both are.
+priv fn reach(mut d: Document, to: u64) -> Option<u64> {
+    let .Some((anchor, _)) = d.selection() else { return .None }
+    if d.blocks.is_empty() { return .None }
     // The fresh line at the end is not in the text yet.
     let from = std.num.min(anchor, d.text.len())
     let caret = std.num.min(to, d.text.len())
@@ -34,16 +45,54 @@ pub fn Document.select_to(mut d: Document, to: u64) {
     // From code to code of the same block: without its fences, or the next edit
     // would break it.
     if is_inside && home == block_at(d, caret) && is_closed_fence(d, home) { caret = std.num.clamp(caret, a, b) }
-    if from == caret {
-        d.history.streak = .None
-        return place(mut d, caret)
-    }
+    if from == caret { return .Some(caret) }
     let hi = std.num.max(from, caret)
     let first = block_at(d, std.num.min(from, caret))
     let last = block_at(d, hi)
     let is_one = first == last && is_inside && caret >= a && caret <= b
-    // Up to a blank line after the last block, when it ends on one.
-    select_in(mut d, if is_one { editor_on(d, first, 0) } else { editor_over(d, first, last, d.blocks[first].start, std.num.max(content_end(d, last), hi)) }, from, caret)
+    // From a blank line before the first block, when it began on one, and up to one
+    // after the last block, when it ends there.
+    select_in(mut d, if is_one { editor_on(d, first, 0) } else { editor_over(d, first, last, std.num.min(d.blocks[first].start, from), std.num.max(content_end(d, last), hi)) }, from, caret)
+    .None
+}
+
+/// `select_to` for a press on block `block`, which `to` is in. The page knows the
+/// editor by that block then, so the pointer can drag on from there. A press in the
+/// editor moves only the caret, as a drag does: what it covers stays.
+pub fn Document.extend_into(mut d: Document, block: u64, to: u64) {
+    if d.editor is .Some(e) && e.block == block && !e.is_gap() && !d.blocks.is_empty() {
+        d.set_caret(std.num.max(to, e.start) - e.start, true)
+        d.history.streak = .None
+        return
+    }
+    d.select_to(std.num.max(to, d.source_start(block)))
+    on_editor(mut d) { mut e => if !e.is_gap() && block >= e.block && block <= e.last_block() { e.home = block } }
+}
+
+/// Shift+click below the text: selects from where the selection began to its end,
+/// or in code there to the end of the code. With nothing between the two, both the
+/// text and that place stay as they are, but on the fresh line after the text it
+/// ends on that line again, unless `looking`.
+pub fn Document.extend_to_end(mut d: Document, looking: bool) {
+    let .Some(e) = d.editor else { return }
+    if d.blocks.is_empty() { return }
+    let last = d.blocks.len() - 1
+    if e.is_gap() && e.block == last { return }
+    let anchor = e.start + e.sel.anchor
+    let content = content_end(d, last)
+    let (a, b) = edit_range(d, last)
+    let is_inside = anchor >= a && anchor <= b
+    let (from, end) = if is_inside { (a, b) } else { (d.blocks[last].start, content) }
+    // Half a line end is none.
+    if end > from && d.text.byte(end - 1) == '\r' { end -= 1 }
+    if anchor < end {
+        if looking { d.look_to(end) } else { d.select_to(end) }
+        return
+    }
+    if is_inside { return d.point_at(anchor) }
+    d.history.streak = .None
+    // The fresh line counts as the end of the text.
+    if anchor >= d.text.len() && !looking { d.enter_end() } else { d.set_caret(e.sel.anchor, false) }
 }
 
 /// Goes on in `e` with `anchor` to `caret`, both in the document, selected.

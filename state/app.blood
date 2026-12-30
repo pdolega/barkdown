@@ -22,6 +22,8 @@ pub struct App {
     pub work: Vec<Job> = []
     /// How much of the window's height is not the page: the title, bars and tabs.
     pub bars: f32 = 0.0
+    /// How tall the page itself was laid out last.
+    pub page_h: Option<f32> = .None
     /// A word count and how macOS writes it; the loop keeps it up to date.
     pub counted: Option<(u64, str)> = .None
     pub scrollbar: Scrollbar = Scrollbar {}
@@ -48,7 +50,7 @@ pub struct App {
     pub build: Build = Build {}
     /// The picture in it, an empty one when it cannot be read; `.None` until
     /// the panel first opens.
-    pub icon: Option<ui.ImageId> = .None
+    pub painting: Option<ui.ImageId> = .None
     /// The list has to scroll to the file being shown.
     pub reveal: bool = false
     /// Pictures of closed files that the window still holds.
@@ -148,6 +150,7 @@ priv fn OpenFile.set_reading(mut f: OpenFile, reading: bool) {
     f.reading = reading
     f.close_language()
     f.dragging = false
+    f.pressed = .None
     f.doc.compose("", 0)
     if !reading { f.doc.make_typable() }
     // There is nothing to replace while reading.
@@ -189,6 +192,8 @@ pub struct Scroll {
     pub to_caret: bool = false
     /// Not just into view: its block to the top of the page.
     pub to_top: bool = false
+    /// Only when its line is out of sight.
+    pub if_hidden: bool = false
     /// Turns that has waited for the caret's block to be on screen.
     pub waited: u64 = 0
     /// The text may have become shorter than the scroll position.
@@ -216,6 +221,12 @@ pub fn App.is_scroll_pending(app: App) -> bool { app.reveal || app.file().scroll
 
 pub fn Scroll.is_pending(s: Scroll) -> bool {
     s.to_caret || s.check_end || s.focus_turns > 0 || s.travel is .Some(_) || s.drag is .Some(_)
+}
+
+/// The page should move only if the caret is out of sight.
+pub fn Scroll.reveal_caret(mut s: Scroll) {
+    s.if_hidden = !s.to_caret
+    s.to_caret = true
 }
 
 /// The keyboard should go to the block with the caret once that is drawn.

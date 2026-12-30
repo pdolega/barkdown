@@ -27,8 +27,9 @@ pub struct OpenFile {
     pub reading: bool = false
     /// A press is held: moves extend the selection, plain hover does not.
     pub dragging: bool = false
-    /// Where in the column a press while reading was, until the pointer moves away
-    /// from there: so far it is a click, not a drag.
+    /// Where a press was, until the pointer moves away from there: so far it is a
+    /// click, not a drag. While reading any press, in the column; while writing one
+    /// with Shift, in the window.
     pub pressed: Option<(f32, f32)> = .None
     /// The x that a selection made with Shift+Up and Shift+Down keeps.
     pub goal_x: Option<f32> = .None
@@ -81,6 +82,7 @@ pub fn App.turn_to(mut app: App, ix: u64) {
     if ix != app.active {
         // What was half done with the pointer or an input method stays behind.
         app.files[app.active].dragging = false
+        app.files[app.active].pressed = .None
         app.files[app.active].doc.compose("", 0)
         app.files[app.active].close_language()
         app.active = ix

@@ -7,7 +7,9 @@ priv const TOP_PAD: f32 = 54.0
 priv const EMPTY: f32 = 0.6
 priv const SIDE_PAD: f32 = 26.0
 
-pub fn scroll_id() -> ui.Id { ui.key("root").child("body").child("page").child("scroll") }
+/// All of the window.
+pub fn root_id() -> ui.Id { ui.key("root") }
+pub fn scroll_id() -> ui.Id { root_id().child("body").child("page").child("scroll") }
 
 /// The column of blocks inside the scroll area.
 pub fn column_id() -> ui.Id { scroll_id().child("blocks") }
@@ -84,24 +86,33 @@ pub fn draw_noting(app: shrike.state.App, mut v: ui.View<Msg>) -> Vec<shrike.sta
         v.row("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             if side > 0.0 { draw_sidebar(app, side, mut v) }
             v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                let pages: Vec<PageBlock> = []
+                let page = PageDrawing {}
                 let margin = (page_w - width) / 2.0
                 let top = page_top(app.file())
+                let reading = app.is_reading()
+                let has_caret = app.file().doc.editor is .Some(_)
                 // While reading, the margins belong to the column: a drag often
                 // starts a little beside the text.
-                let (outside, inside) = if app.is_reading() { (0.0f32, margin) } else { (margin, 0.0f32) }
+                let (outside, inside) = if reading { (0.0f32, margin) } else { (margin, 0.0f32) }
                 v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(outside, 0.0) }) { mut v =>
-                    v.col("blocks", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug, pad: ui.Insets { left: inside, top, right: inside, bottom: TOP_PAD, specified: true } }) { mut v =>
-                        pages = draw_blocks(app, width, top, mut drawn, mut v)
+                    v.col("blocks", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug, pad: ui.Insets { left: inside, top, right: inside, bottom: if reading { TOP_PAD } else { 0.0 }, specified: true } }) { mut v =>
+                        page = draw_blocks(app, width, top, mut drawn, mut v)
+                        // While writing it is a node of its own, for Shift+click.
+                        if !reading {
+                            v.spacer("under", .Fill, .Fixed(TOP_PAD))
+                            v.on_input(|move ev| if ev.kind is .Down { .. } && ev.mods.shift && has_caret { .Send(Msg.Edit(.ExtendEnd)) } else { .Pass })
+                        }
                     }
                     // A drag may go on into any block.
-                    if app.is_reading() { v.on_input(|move ev| reading_reply(app, pages, margin, move ev)) }
-                    // The empty space under the text: clicking it starts a new line.
+                    if reading { v.on_input(|move ev| reading_reply(app, page.blocks, margin, page.end, move ev)) }
+                    // The empty space under the text: clicking it starts a new line,
+                    // with Shift it selects down to the end. No drag begins there.
                     v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * EMPTY) }) { mut v =>
                         v.col_ix(page_number(app.file()), ui.Box { w: .Fill, h: .Fill }) { mut v => v.spacer("pad", .Fill, .Fill) }
                     }
-                    let below = if app.is_reading() { Msg.Read(.Nothing) } else { Msg.Edit(.FocusEnd) }
-                    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(below) } else { .Pass })
+                    let below = if reading { Msg.Read(.Nothing) } else { Msg.Edit(.FocusEnd) }
+                    let to_end = if reading { Msg.Read(.ToEnd) } else { Msg.Edit(.ExtendEnd) }
+                    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(if ev.mods.shift && has_caret { to_end } else { below }) } else { .Pass })
                 }
                 draw_scrollbar(app, mut v)
                 if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.headings is .Some(h) { draw_headings(app, h, page_w, mut v) } else if app.about { draw_about(app, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
@@ -149,11 +160,18 @@ priv fn bind_keys(app: shrike.state.App, mut v: ui.View<Msg>) {
     v.key(.Char { ch: '+' }, cmd_shift, Msg.Do(.ZoomIn))
 }
 
-/// Draws the blocks near the visible part and leaves room for the others. While
-/// reading, it answers where each is in the column, the first one `top` from its
-/// upper end.
-priv fn draw_blocks(app: shrike.state.App, width: f32, top: f32, mut drawn: Vec<shrike.state.Drawn>, mut v: ui.View<Msg>) -> Vec<PageBlock> {
-    let pages: Vec<PageBlock> = []
+/// What was drawn of the page, all measured from the upper end of the column.
+priv struct PageDrawing {
+    /// While reading.
+    blocks: Vec<PageBlock> = []
+    /// Where the last block ends.
+    end: f32 = 0.0
+}
+
+/// Draws the blocks near the visible part and leaves room for the others, the
+/// first one `top` from the upper end of the column.
+priv fn draw_blocks(app: shrike.state.App, width: f32, top: f32, mut drawn: Vec<shrike.state.Drawn>, mut v: ui.View<Msg>) -> PageDrawing {
+    let out = PageDrawing {}
     let y = top
     let i: u64 = 0
     let n = app.file().doc.blocks.len()
@@ -179,15 +197,16 @@ priv fn draw_blocks(app: shrike.state.App, width: f32, top: f32, mut drawn: Vec<
         } else {
             let (rows, h) = draw_rendered(app, i, width, mut v)
             drawn.push(shrike.state.Drawn { ix: i, height: h })
-            if app.is_reading() { pages.push(PageBlock { ix: i, top: y, rows: move rows }) }
+            if app.is_reading() { out.blocks.push(PageBlock { ix: i, top: y, rows: move rows }) }
             y += h
             i += 1
         }
     }
-    if !app.file().doc.blocks.is_empty() { return pages }
+    out.end = y
+    if !app.file().doc.blocks.is_empty() { return out }
     if !app.is_reading() && app.file().doc.editor is .Some(e) {
         let _ = draw_edited(app, e, width, mut drawn, mut v)
-        return pages
+        return out
     }
     v.col_ix(0, ui.Box { w: .Fill, h: .Fixed(64.0) }) { mut v =>
         v.text("hint", if app.is_reading() { "Nothing to read yet" } else { "Start writing…" }, v.style(ui.Style { color: .Some(faint(app.look().light)) }))
@@ -198,7 +217,7 @@ priv fn draw_blocks(app: shrike.state.App, width: f32, top: f32, mut drawn: Vec<
         .Down { .. } => .Send(Msg.Edit(.Focus { block: 0, at: 0 }))
         _ => .Pass
     })
-    pages
+    out
 }
 
 /// The blocks that are one editor now.
@@ -237,7 +256,7 @@ priv fn draw_rendered(app: shrike.state.App, ix: u64, width: f32, mut v: ui.View
         }
     }
     if app.is_reading() { return (std.mem.take(mut ink.rows), h + space) }
-    v.on_input(|move ev| rendered_reply(ix, ink.rows, app.hover, move ev))
+    v.on_input(|move ev| rendered_reply(ix, ink.rows, app.hover, app.file().doc.editor is .Some(_), move ev))
     ([], h + space)
 }
 

@@ -132,14 +132,51 @@ test "in the window a long selection scrolled with the wheel is painted in time"
             assert above.y + above.h <= page.y
         }
         // `ui` lays out one frame for another window size before it is drawn anew.
+        let bars = app.bars
         for h in [250i32, 1000] {
             post(mut r, mut app, ui.engine.EV_RESIZE, 800 * 16, h * 16)
             shrike.app.finish_turn(mut r, mut app, mut t)
+            // The bars around the page are as tall as before, whatever the window is.
+            assert (app.bars - bars).abs() < 1.0
             let _ = shrike.app.pump(mut r, mut app, mut t)
             let page = seen_at(mut r, shrike.view.scroll_id()).0
             let below = seen_at(mut r, shrike.view.row_gap_id(around, true)).0
             assert below.h > 0.0 && below.y >= page.y + page.h
             run_turns(mut r, mut app)
+        }
+    }
+}
+test "at the end of the page the text stays in sight when the window grows" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for selected in [true, false] {
+            let app = showing(lines(1050))
+            if selected { app.files[0].doc.select_all() }
+            let r = windowed(mut app)
+            defer r.close()
+            let t = shrike.app.Turn {}
+            go_on(mut r, mut app, mut t)
+            post(mut r, mut app, ui.engine.EV_RESIZE, 800 * 16, 640 * 16)
+            go_on(mut r, mut app, mut t)
+            post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+            for _ in 0..3 {
+                post(mut r, mut app, ui.engine.EV_SCROLL, 0, -200000 * 16)
+                shrike.app.finish_turn(mut r, mut app, mut t)
+                go_on(mut r, mut app, mut t)
+            }
+            post(mut r, mut app, ui.engine.EV_RESIZE, 800 * 16, 250 * 16)
+            shrike.app.finish_turn(mut r, mut app, mut t)
+            go_on(mut r, mut app, mut t)
+            post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 120 * 16)
+            post(mut r, mut app, ui.engine.EV_SCROLL, 0, -20000 * 16)
+            shrike.app.finish_turn(mut r, mut app, mut t)
+            go_on(mut r, mut app, mut t)
+            post(mut r, mut app, ui.engine.EV_RESIZE, 800 * 16, 1300 * 16)
+            shrike.app.finish_turn(mut r, mut app, mut t)
+            go_on(mut r, mut app, mut t)
+            let page = seen_at(mut r, shrike.view.scroll_id()).0
+            let column = seen_at(mut r, shrike.view.column_id()).0
+            // Only the empty space is left below the text.
+            assert page.h > 1200.0 && (column.y + column.h - page.y - page.h + 1300.0 * 0.6).abs() < 2.0
         }
     }
 }

@@ -21,20 +21,33 @@ pub fn draw_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     learn_page(mut w, mut app, drawn, !w.draft.measure_miss)
 }
 
-/// How tall the visible part of the page is, in a window `window_h` tall. While
-/// it draws, the scene may not know: then the bars are as they were.
-priv fn view_height(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, window_h: f32) -> f32 {
-    if w.rect_of(shrike.view.scroll_id()) is .Some(area) { std.num.min(area.h, window_h) } else { window_h - app.bars }
+/// How tall the bars around the page are on screen. The window may have another size
+/// by now, so both heights are from what was laid out.
+priv fn bars_shown(w: ui.Scene<shrike.view.Msg>) -> Option<f32> {
+    if w.rect_of(shrike.view.root_id()) is .Some(all) && w.rect_of(shrike.view.scroll_id()) is .Some(area) { .Some(std.num.max(all.h - area.h, 0.0)) } else { .None }
 }
 
-/// Takes note of what is on screen now: how tall the bars around the page are,
-/// and that no other widths will come for its text. True when the page has to be
-/// drawn again for keys to go where they should.
+/// How tall the visible part of the page is, in a window `window_h` tall. While
+/// it draws, the scene may not know: then it is as it was.
+priv fn view_height(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, window_h: f32) -> f32 {
+    let shown = if w.rect_of(shrike.view.scroll_id()) is .Some(area) { Option.Some(area.h) } else { app.page_h }
+    if shown is .Some(h) { std.num.min(h, window_h) } else { window_h - app.bars }
+}
+
+/// Takes note of what is on screen now: how tall the page and the bars around it
+/// are, and that no other widths will come for its text. True when the page has to
+/// be drawn again for keys to go where they should, or because it came out taller
+/// or lower than it was scrolled for.
 pub fn note_shown(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
     app.files[app.active].page.unsettled = .None
-    if w.rect_of(shrike.view.scroll_id()) is .Some(area) { app.bars = std.num.max(w.vp().h - area.h, 0.0) }
+    if bars_shown(w) is .Some(bars) { app.bars = bars }
+    let is_off = false
+    if w.rect_of(shrike.view.scroll_id()) is .Some(area) {
+        app.page_h = .Some(area.h)
+        is_off = (area.h - app.file().page.planned_h()).abs() >= 1.0
+    }
     note_place(w, mut app, w.vp())
-    note_field(w, mut app)
+    note_field(w, mut app) || is_off
 }
 
 /// Takes note of which part of the page is visible, for the headings. `by_app` when
@@ -74,7 +87,7 @@ priv fn note_field(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> b
 /// The visible part of the page, in a window `size` big.
 priv fn visible(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, size: ui.Size) -> shrike.state.Visible {
     let height = view_height(w, app, size.h)
-    shrike.state.Visible { top: shrike.view.page_top(app.file()), offset: w.scroll_of(shrike.view.scroll_id()), height, beyond: shrike.view.page_tail(size.h) - height }
+    shrike.state.Visible { top: shrike.view.page_top(app.file()), offset: w.scroll_of(shrike.view.scroll_id()), height, beyond: shrike.view.page_tail(size.h) - height, coming: size.h - (bars_shown(w) ?? app.bars) }
 }
 
 /// Picks the blocks to draw.
@@ -164,18 +177,20 @@ pub fn after_input(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) 
     // text got shorter (or changed) the offset itself goes back to the top.
     if column.y + column.h < view.y { scroll_to(mut w, page, 0.0) }
     retry_focus(mut w, mut app, view)
+    // The box lies over the top of the page.
+    let clear = covered(w)
+    let free = ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear)
     // Its block may be drawn only since the last input, and not be on screen yet.
     if asked.to_caret && !is_caret_laid_out(w, app) && asked.waited < MAX_WAIT {
         app.files[app.active].scroll.to_caret = true
         app.files[app.active].scroll.to_top = asked.to_top
+        app.files[app.active].scroll.if_hidden = asked.if_hidden
         app.files[app.active].scroll.waited = asked.waited + 1
     } else if asked.to_caret && asked.to_top {
         show_at_top(mut w, mut app, view)
-    } else if asked.to_caret {
-        // The box lies over the top of the page.
-        let clear = covered(w)
+    } else if asked.to_caret && !(asked.if_hidden && is_caret_in(w, app, free)) {
         // A box that is just closing may still take the scrolling: try again then.
-        if !show_caret(mut w, mut app, ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear)) && asked.waited < MAX_WAIT {
+        if !show_caret(mut w, mut app, free) && asked.waited < MAX_WAIT {
             app.files[app.active].scroll.to_caret = true
             app.files[app.active].scroll.waited = asked.waited + 1
         }
@@ -301,6 +316,11 @@ priv fn caret_block(app: shrike.state.App) -> ui.Id {
 
 priv fn is_caret_laid_out(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool {
     app.file().doc.editor is .None || w.rect_of(caret_block(app)) is .Some(_)
+}
+
+/// Whether the caret's line is all in `view`.
+priv fn is_caret_in(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, view: ui.Rect) -> bool {
+    if w.rect_of(shrike.view.caret_id(caret_block(app))) is .Some(line) { distance_into(view, line, 0.0) == 0.0 } else { false }
 }
 
 /// Scrolls just enough to show the caret's line, and its whole block if that
