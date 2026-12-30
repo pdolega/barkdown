@@ -408,7 +408,7 @@ priv fn Page.with_height(p: Page, editor: Option<Edited>) -> Option<(Edited, f64
 priv fn Page.pinned(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: Vec<Drawn>) -> f64 {
     let .Some(pin) = p.pin else { return at.offset.to_f64() }
     let y: f64 = 0.0
-    if editor is .Some((e, _)) && !e.is_single() && e.has(pin.block) {
+    if editor is .Some((e, _)) && p.is_pinned_in(e) {
         y = p.start_of(at.top, e.from, editor)
         for d in parts { if d.ix < pin.block { y += d.height.to_f64() } else if d.ix == pin.block { y += pin.above_in(d.height.to_f64()) } }
     } else {
@@ -417,6 +417,9 @@ priv fn Page.pinned(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: 
     }
     std.num.max(y, 0.0)
 }
+
+/// Whether the pinned place is in one of several blocks of editor `e`.
+priv fn Page.is_pinned_in(p: Page, e: Edited) -> bool { p.pin is .Some(pin) && !e.is_single() && e.has(pin.block) }
 
 /// How far the edge is below the top of its block, which is `h` tall now.
 priv fn Pin.above_in(pin: Pin, h: f64) -> f64 {
@@ -499,7 +502,10 @@ priv fn Page.offset_with(p: Page, at: Visible, editor: Option<(Edited, f64)>, pa
 pub fn Page.part_in_reach(p: Page, e: Edited, height: f32, parts: Vec<Drawn>) -> (f32, f32) {
     if p.version == 0 { return (0.0, height) }
     let editor: Option<(Edited, f64)> = .Some((e, height.to_f64()))
-    let upper = p.offset_with(p.seen, editor, parts) - p.start_of(p.seen.top, e.from, editor)
+    let offset = p.offset_with(p.seen, editor, parts)
+    // Where the page is scrolled to is an `f32`, and which rows are drawn hangs on it.
+    if !p.is_pinned_in(e) { offset = offset.to_f32().to_f64() }
+    let upper = offset - p.start_of(p.seen.top, e.from, editor)
     let view_h = p.seen.height.to_f64()
     ((upper - view_h * BEYOND).to_f32(), (upper + view_h * (1.0 + BEYOND)).to_f32())
 }

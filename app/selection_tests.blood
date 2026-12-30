@@ -188,6 +188,19 @@ test "far down a page, a selection is painted and drawn again just as far as nee
     d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy: 340.0 }, shrike.view.draw, shrike.app.on_cmd)
     assert shrike.app.has_run_out(d.w, d.app)
 }
+test "a selection that ends where the page is held is painted just as far as needed" {
+    let d = open_in(in_folder("![pic](p.png)\n\n${lines(40)}"), 800.0, 572.0)
+    let p = picture(200)
+    p.w = 1001
+    d.app.files[0].pictures.push(move p)
+    settle(mut d)
+    wheel(mut d, y_of(d, 12) - page_rect(d).y + 26.0)
+    d.app.files[0].doc.select(0, d.app.file().doc.blocks[12].start)
+    draw_once(mut d)
+    assert painted_rows(d).len() == 24
+    d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy: -340.0 }, shrike.view.draw, shrike.app.on_cmd)
+    assert shrike.app.has_run_out(d.w, d.app)
+}
 test "a block taken in above a single one leaves that where it is" {
     let d = open_in(in_folder("${lines(10)}![pic](p.png)\n\n${lines(40)}"), 800.0, 600.0)
     d.app.files[0].pictures.push(picture(200))
