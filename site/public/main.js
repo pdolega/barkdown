@@ -33,8 +33,12 @@ if (release.version) {
     at("checksum").hidden = false;
   }
 } else {
-  at("get").classList.add("elsewhere");
   at("status").textContent = release.status;
-  at("label").textContent = release.label;
-  at("button").href = release.href;
+  if (!release.download) {
+    // A link that leads nowhere: still there and still read out, but not to be clicked.
+    at("button").removeAttribute("href");
+    at("button").setAttribute("role", "link");
+    at("button").setAttribute("aria-disabled", "true");
+    at("links").hidden = true;
+  }
 }

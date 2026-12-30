@@ -25,13 +25,13 @@ test("a release without a checksum is offered without one", () => {
   assert.equal(checksum, undefined);
 });
 
-test("no release yet leads to the repository", () => {
-  assert.deepEqual(offer(404, null), { status: "No stable release yet", label: "View on GitHub", href: "https://github.com/pdolega/shrike" });
+test("no release yet leaves nothing to download", () => {
+  assert.deepEqual(offer(404, null), { status: "No stable release yet", download: false });
 });
 
 test("a release without the zip that /download gives is not offered", () => {
   for (const names of [[], ["Shrike-0.3.0.zip.sha256"], ["Shrike-0.2.0.zip"], ["Barkdown-0.3.0.zip"]]) {
-    assert.equal(offer(200, release(...names)).status, "Release data unavailable", names.join());
+    assert.deepEqual(offer(200, release(...names)), { status: "Release data unavailable", download: false }, names.join());
   }
   assert.equal(offer(200, { ...release("Shrike-0.3.0.zip"), tag_name: "r0.3.0" }).status, "Release data unavailable");
 });
@@ -48,7 +48,7 @@ test("the page asks GitHub about the latest release, and tells it nothing else",
   assert.equal((await latest()).status, "No stable release yet");
 });
 
-test("a refusal, a broken answer and no network all lead to the releases on GitHub", async (t) => {
+test("a refusal, a broken answer and no network all leave the download to the server", async (t) => {
   const answers = [
     async () => new Response("{}", { status: 403 }),
     async () => new Response("{}", { status: 500 }),
@@ -58,6 +58,6 @@ test("a refusal, a broken answer and no network all lead to the releases on GitH
   ];
   for (const answer of answers) {
     t.mock.method(globalThis, "fetch", answer);
-    assert.deepEqual(await latest(), { status: "Release data unavailable", label: "Latest on GitHub", href: "https://github.com/pdolega/shrike/releases/latest" });
+    assert.deepEqual(await latest(), { status: "Release data unavailable", download: true });
   }
 });

@@ -23,8 +23,9 @@ It needs no edit for a release. It goes by the names that the release job gives:
 | GitHub says | The page shows |
 |---|---|
 | a release with its zip | **Download for macOS**, version, date, release notes, SHA-256 |
-| no release (404) | "No stable release yet", **View on GitHub** |
-| anything else, or nothing | "Release data unavailable", **Latest on GitHub** |
+| no release (404) | "No stable release yet"; the button is muted and leads nowhere |
+| a release without its zip | "Release data unavailable"; the button is muted too |
+| anything else, or nothing | "Release data unavailable"; the button works, as `/download` finds the release by itself |
 
 A private repository answers 404 to everyone, so its releases do not show, and its links lead visitors nowhere. **The repository has to be public before the site is.**
 

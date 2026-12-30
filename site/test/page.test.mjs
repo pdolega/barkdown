@@ -8,8 +8,9 @@ let pages = 0;
 async function open(t, answer, { dark = false, film = "" } = {}) {
   const elements = {};
   const element = () => ({
-    hidden: true, checked: false, classes: [], dataset: { film }, on: {},
-    classList: { add(name) { this.of.classes.push(name); } },
+    hidden: true, checked: false, dataset: { film }, on: {}, attributes: { href: "/download" },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    removeAttribute(name) { delete this.attributes[name]; },
     addEventListener(name, run) { this.on[name] = run; },
     replaceChildren(...children) { this.children = children; },
   });
@@ -20,8 +21,7 @@ async function open(t, answer, { dark = false, film = "" } = {}) {
   globalThis.document = {
     createElement: (name) => ({ name, focus() { this.focused = true; }, pause() { this.pauses = (this.pauses ?? 0) + 1; } }),
     getElementById(id) {
-      if (!elements[id]) { elements[id] = element(); elements[id].classList.of = elements[id]; }
-      return elements[id];
+      return elements[id] ??= element();
     },
   };
   await import(`../public/main.js?${++pages}`);
@@ -45,13 +45,19 @@ test("a release is shown, and the button gives that same version", async (t) => 
   assert.equal(page.light.checked, true);
 });
 
-test("without a release the button leads to GitHub and says why", async (t) => {
+test("without a release the button stays, but leads nowhere, and the page says why", async (t) => {
   const page = await open(t, new Response("{}", { status: 404 }), { dark: true });
-  assert.deepEqual(page.get.classes, ["elsewhere"]);
   assert.equal(page.status.textContent, "No stable release yet");
-  assert.equal(page.label.textContent, "View on GitHub");
-  assert.equal(page.button.href, "https://github.com/pdolega/shrike");
+  assert.deepEqual(page.button.attributes, { role: "link", "aria-disabled": "true" });
+  assert.equal(page.links.hidden, true);
   assert.equal(page.dark.checked, true);
+});
+
+test("when GitHub does not tell, the button still downloads", async (t) => {
+  const page = await open(t, new Response("{}", { status: 403 }));
+  assert.equal(page.status.textContent, "Release data unavailable");
+  assert.deepEqual(page.button?.attributes ?? { href: "/download" }, { href: "/download" });
+  assert.equal(page.links, undefined);
 });
 
 test("the preview follows the system, but not away from the film", async (t) => {
@@ -122,14 +128,9 @@ test("nothing in the page needs what the security policy forbids", () => {
   assert.doesNotMatch(html, /<style|\sstyle=|<script(?![^>]*\ssrc=)|\son\w+=/);
 });
 
-test("without a release there is one link to GitHub by the headline, not two", () => {
-  const css = readFileSync(new URL("style.css", site), "utf8");
-  assert.match(html, /<a class="source"/);
-  assert.match(css, /^\.elsewhere [^{\n]*\.elsewhere \.source[^{\n]*\{ display: none; \}$/m);
-});
-
 test("without JavaScript the button downloads too", () => {
   assert.match(html, /<a class="button" id="button" href="\/download">/);
+  assert.match(html, /<a class="source" href="https:\/\/github.com\/pdolega\/shrike">View on GitHub /);
 });
 
 test("the security policy lets in what the page needs, and nothing by default", () => {

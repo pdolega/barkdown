@@ -52,23 +52,19 @@ nav { display: flex; gap: clamp(28px, 3vw, 44px); font: 16px/24px var(--mono); }
 h1 { margin-left: -4px; font-size: clamp(51px, 6.111vw, 88px); font-weight: 400; line-height: 1.0455; letter-spacing: -.0364em; }
 h1 em { display: block; }
 .lead { max-width: 19em; margin: 28px 0 32px; font-size: 25px; line-height: 34px; }
-/* As high as with a release, so that nothing moves when there is none. */
-.get { min-height: 111px; }
 .actions { display: flex; align-items: center; gap: 36px; }
 .button { display: flex; align-items: center; justify-content: center; height: 64px; padding: 0 28px; border-radius: 8px; background: var(--ink); color: var(--ground); font: 700 17px/1 var(--mono); text-decoration: none; white-space: nowrap; }
 .button:hover { background: color-mix(in srgb, var(--ink) 88%, var(--ground)); }
 .button .arrow { width: 20px; height: 21px; margin-right: 20px; }
-.button .external { display: none; margin-left: 32px; }
 .source { font: 16px/24px var(--mono); text-decoration: none; white-space: nowrap; }
 .source .external { margin-left: 8px; }
 .details { display: flex; flex-wrap: wrap; column-gap: 38px; margin-top: 27px; }
 #date { white-space: nowrap; }
 
-/* No release to offer: the button leads to GitHub, and says why. The link beside it would only repeat it. */
-.elsewhere #status { margin-bottom: 14px; }
-.elsewhere .button { height: 56px; padding: 0 24px; font-weight: 400; font-size: 16px; }
-.elsewhere .button .arrow, .elsewhere .source, .elsewhere .details { display: none; }
-.elsewhere .button .external { display: block; }
+/* Stands where the version would. */
+#status:not(:empty)::after { content: " · "; }
+/* No release to download yet. */
+.button[aria-disabled] { border: 1px solid var(--rule); background: var(--ground); color: var(--quiet); cursor: not-allowed; }
 
 /* Clear of the branch. */
 .preview, .notes, .details { width: min(640px, 54.5%); }
@@ -152,7 +148,6 @@ footer > a { display: none; }
 
   h1 { margin-left: -2px; font-size: clamp(36px, 11.4vw, 60px); line-height: 1.098; }
   .lead { max-width: 13em; margin: 20px 0 26px; font-size: 21px; line-height: 30px; }
-  .get { min-height: 0; }
   .actions { flex-direction: column; align-items: stretch; gap: 18px; }
   .details { flex-direction: column; gap: 10px; margin-top: 22px; }
 
