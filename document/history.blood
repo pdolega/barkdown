@@ -206,14 +206,16 @@ priv const MOST_LOOKS: u64 = 6_000_000
 priv struct Spot { i: u64, k: u64 }
 
 /// Two texts by lines: where each starts, and the end, and a number for each line, the
-/// same for the same line. The old one is at `at`.
-priv struct Lines { at: u64, old: str, new: str, a: Vec<u64>, b: Vec<u64>, x: Vec<u64>, y: Vec<u64>, looks: u64 = 0 }
+/// same for the same line. The old one is at `at`. `in_old` and `in_new` tell for each
+/// number in which `turn` that text was last found to have it.
+priv struct Lines { at: u64, old: str, new: str, a: Vec<u64>, b: Vec<u64>, x: Vec<u64>, y: Vec<u64>, looks: u64 = 0, in_old: Vec<u64>, in_new: Vec<u64>, turn: u64 = 0 }
 
 /// The same change without the lines that stay.
 priv fn by_lines(move whole: Patch) -> Vec<Patch> {
     let ids = Map.new<str, u64>()
     let (a, b) = (line_starts(whole.old), line_starts(whole.new))
-    let l = Lines { at: whole.at, x: numbered(whole.old, a, mut ids), y: numbered(whole.new, b, mut ids), a, b, old: whole.old, new: whole.new }
+    let (x, y) = (numbered(whole.old, a, mut ids), numbered(whole.new, b, mut ids))
+    let l = Lines { at: whole.at, x, y, a, b, old: whole.old, new: whole.new, in_old: [0u64 for _ in 0..ids.len()], in_new: [0u64 for _ in 0..ids.len()] }
     let out: Vec<Patch> = []
     l.compare(mut out, Spot { i: 0, k: 0 }, Spot { i: l.x.len(), k: l.y.len() })
     out
@@ -304,7 +306,14 @@ priv fn size(change: Vec<Patch>) -> u64 {
 /// The lines between `from` and `to` that stay when as few as can be go and come. None
 /// when it takes too long to find them. (Myers, "An O(ND) Difference Algorithm")
 priv fn Lines.shortest(mut l: Lines, from: Spot, to: Spot) -> Option<Vec<Spot>> {
-    let (n, m) = (to.i - from.i, to.k - from.k)
+    // A line that the other text does not have cannot stay. Without those there is
+    // much less to try.
+    l.turn += 1
+    for i in from.i..to.i { l.in_old[l.x[i]] = l.turn }
+    for k in from.k..to.k { l.in_new[l.y[k]] = l.turn }
+    let olds = [i for i in from.i..to.i if l.in_new[l.x[i]] == l.turn]
+    let news = [k for k in from.k..to.k if l.in_old[l.y[k]] == l.turn]
+    let (n, m) = (olds.len(), news.len())
     let out: Vec<Spot> = []
     if n == 0 || m == 0 { return .Some(out) }
     // `far[mid + x - y]` is how far down the old text one gets on that diagonal.
@@ -320,12 +329,12 @@ priv fn Lines.shortest(mut l: Lines, from: Spot, to: Spot) -> Option<Vec<Spot>> 
         while g <= mid + round {
             let x = if g == mid - round || g != mid + round && far[g - 1] < far[g + 1] { far[g + 1].to_u64() } else { far[g - 1].to_u64() + 1 }
             let y = x + mid - g
-            while x < n && y < m && l.x[from.i + x] == l.y[from.k + y] {
+            while x < n && y < m && l.x[olds[x]] == l.y[news[y]] {
                 x += 1
                 y += 1
             }
             far[g] = x.to_u32()
-            if x >= n && y >= m { return .Some([Spot { i: from.i + s.i, k: from.k + s.k } for s in way_back(trace, n, m)]) }
+            if x >= n && y >= m { return .Some([Spot { i: olds[s.i], k: news[s.k] } for s in way_back(trace, n, m)]) }
             g += 2
         }
     }
@@ -404,8 +413,8 @@ priv fn Lines.anchors(l: Lines, from: Spot, to: Spot) -> Vec<Spot> {
     out
 }
 
-/// How many lines on to look for the same one in both texts.
-priv const AHEAD: u64 = 64
+/// How many lines on, in both texts together, to look for the same one.
+priv const AHEAD: u64 = 16
 
 /// The lines between `from` and `to` that stay when both texts go on a few lines, or
 /// one of them to the line that the other one is at, whichever is nearest. Not the most
@@ -423,12 +432,9 @@ priv fn Lines.in_step(l: Lines, from: Spot, to: Spot) -> Vec<Spot> {
         }
         let (down, on) = (next_from(olds, l.y[k], i), next_from(news, l.x[i], k))
         if down is .Some(a) && on is .Some(b) {
-            let most = std.num.min(std.num.min(a - i, b - k), std.num.min(AHEAD, std.num.min(to.i - i, to.k - k) - 1))
-            let n: u64 = 1
-            while n <= most && l.x[i + n] != l.y[k + n] { n += 1 }
-            if n <= most {
-                i += n
-                k += n
+            if l.next_same(i, k, to) is .Some((gone, come)) {
+                i += gone
+                k += come
             } else if a - i < b - k { i = a } else { k = b }
         } else {
             // A line that does not come again in the other text goes, or came.
@@ -437,6 +443,14 @@ priv fn Lines.in_step(l: Lines, from: Spot, to: Spot) -> Vec<Spot> {
         }
     }
     out
+}
+
+/// How many lines on, in the old text and the new one, two near ones are the same.
+priv fn Lines.next_same(l: Lines, i: u64, k: u64, to: Spot) -> Option<(u64, u64)> {
+    for both in 1..AHEAD + 1 { for gone in 0..both + 1 {
+        if i + gone < to.i && k + both - gone < to.k && l.x[i + gone] == l.y[k + both - gone] { return .Some((gone, both - gone)) }
+    } }
+    .None
 }
 
 /// Where in `from..to` each line is.

@@ -295,7 +295,10 @@ test "a reload holds little of long texts whose lines all repeat" {
     let steps = std.text.join(["- item ${i % 50}\n\n" for i in 0..5000], "")
     let section = std.text.join(["1. step ${i}\n" for i in 0..1500], "")
     let cut = steps.find_from("- item 0\n", steps.len() / 2) ?? 0
-    for (old, now, most) in [("${same}B", "${"z\n".repeat(2501)}${same}Y", 6000u64), ("A\n${same}B\nA\nB\n", "B\n${same}B\nA\nB\n${"z\n".repeat(2501)}", 6000), (steps.clone(), "${section}${steps[..cut]}${section}${steps[cut..]}", 2 * section.len() + 100)] {
+    let (x, y) = ("${"x".repeat(999)}\n", "${"y".repeat(999)}\n")
+    let (twos, turns) = ("${"${x}${x}${y}${y}".repeat(500)}B\nB\n", "${"${x}${y}".repeat(1000)}B\nA\nB\n")
+    let more = "z\n".repeat(2501)
+    for (old, now, most) in [("${same}B", "${"z\n".repeat(2501)}${same}Y", 6000u64), ("A\n${same}B\nA\nB\n", "B\n${same}B\nA\nB\n${"z\n".repeat(2501)}", 6000), ("A\n${twos}", "B\n${twos}${more}", 6000), ("A\n${turns}", "B\nC\n${turns}${more}", 6000), (steps.clone(), "${section}${steps[..cut]}${section}${steps[cut..]}", 2 * section.len() + 100)] {
         provide { std.sys.MemFs } {
             std.sys.write_text("/a.md", old)?
             let d = Document.load("/a.md")?
