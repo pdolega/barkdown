@@ -100,6 +100,12 @@ priv fn draw_heading(h: shrike.state.Headings, i: u64, width: f32, look: shrike.
     let (indent, cells) = title_room(heading, width, font, mut v)
     v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(RESULT_H), align: .Center, pad: ui.Insets.xy(HEADING_PAD, 0.0), style: choice_style(i == h.at, look, mut v) }) { mut v =>
         v.on_click(Msg.HeadingsGo { at: .Some(i) })
+        // A press that ends elsewhere leaves it the keyboard for a moment. Its keys are
+        // for the choice, too.
+        v.on_key(.Enter, ui.Mods {}, Msg.HeadingsGo { at: .None })
+        v.on_key(.Space, ui.Mods {}, Msg.HeadingsStay)
+        v.on_key(.Up, ui.Mods {}, Msg.HeadingsStep { down: false })
+        v.on_key(.Down, ui.Mods {}, Msg.HeadingsStep { down: true })
         // A screen reader gets all of it, and what is only to be seen.
         v.describe(if i == h.at { ui.SELECTED } else { 0u8 }, h.spoken(i))
         let ink = if is_current { strong(light) } else if i == h.at { paper(light) } else { quoted(light) }

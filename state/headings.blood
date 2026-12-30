@@ -197,12 +197,14 @@ pub fn App.refresh_headings(mut app: App) {
 /// Goes on with the headings that `f` has now.
 priv fn Headings.take(mut h: Headings, f: OpenFile) {
     let (hits, at) = (std.mem.take(mut h.hits), h.at)
-    let r = f.rewrite(h.version, h.blocks, std.mem.take(mut h.all))
-    h.all = r.new.clone()
+    let old = std.mem.replace(mut h.all, shrike.blocks.headings(f.doc.blocks, f.doc.text))
+    let to = f.follow(h.version, h.blocks, old, h.all)
     h.filter()
     h.at = 0
     if at >= hits.len() || h.hits.is_empty() { return }
-    let goal = r.nearest(f, hits, at) { k => h.hits.contains(k) }
+    let is_hit = [false for _ in h.all]
+    for k in h.hits { is_hit[k] = true }
+    let goal = nearest(old, to, hits, at, is_hit)
     let place = if goal is .Some(k) { h.hits.find_index({ i => i == k }) ?? 0 } else { std.num.min(at, h.hits.len() - 1) }
     h.at = place
     // A scrolled list goes along, so a choice in sight stays there.

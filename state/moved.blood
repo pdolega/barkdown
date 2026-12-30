@@ -1,27 +1,57 @@
-/// Where a heading went when the text changed, maybe in several places at once.
-/// Headings of the same name are told apart by what is under and above them.
+/// Where each heading went when the text changed, maybe in several places at once.
+/// No two become the same one. What says most is looked at first: the name with the
+/// text under it, then what is around it, then the text or the name alone, and
+/// last the place among the others.
 namespace shrike.state
 
-/// The headings of two texts, and how much of the old one is in the new.
-struct Rewrite {
-    old: Vec<shrike.blocks.Heading>
-    new: Vec<shrike.blocks.Heading>
-    /// How many blocks there were and are, and how many of the first and last are
-    /// the same.
-    blocks: (u64, u64)
-    head: u64
-    tail: u64
-    /// The page still has the old text to compare blocks with.
-    has_text: bool
+/// What is known of the headings of one text, by number. The numbers stand for
+/// texts: equal ones are the same.
+priv struct Traits {
+    /// Name and level, and the name alone.
+    names: Vec<u64> = []
+    titles: Vec<u64> = []
+    /// The headings it is under.
+    paths: Vec<u64> = []
+    /// The text up to the next heading, and the first and last block of that. 0 when
+    /// there is none, or it is not known.
+    under: Vec<u64> = []
+    first: Vec<u64> = []
+    last: Vec<u64> = []
 }
 
-/// No more blocks than this are compared below a heading, and above it.
-priv const NEAR_BLOCKS: u64 = 32
-/// How many headings are tried for one that is gone, and how many of the same name.
-priv const TRIES: u64 = 8
+/// The headings from `from` to before `old` were in what changed; those from `from`
+/// to before `new` are there now.
+priv struct Pairs {
+    from: u64
+    old: u64
+    new: u64
+    /// For each heading there was, which it is now.
+    to: Vec<Option<u64>>
+    taken: Vec<bool>
+    /// How many are still without.
+    left: u64
+}
 
-/// The headings that were there at `version`, in `blocks` blocks, and those now.
-fn OpenFile.rewrite(f: OpenFile, version: u64, blocks: u64, move old: Vec<shrike.blocks.Heading>) -> Rewrite {
+/// When headings that have the same trait become each other, in their order.
+@derive(Copy)
+priv enum When {
+    /// There are as many as before.
+    Same
+    /// There is one, as before.
+    One
+    /// There are as many or more.
+    Enough
+    Always
+}
+
+/// So many blocks under a heading are compared, and so many bytes at each end of a
+/// long one.
+priv const MOST_UNDER: u64 = 32
+priv const MOST_BYTES: u64 = 4096
+
+/// Which of the headings `new`, those of `f`, each of `old` is; none for one that is
+/// gone. Those were there at `version`, in `blocks` blocks.
+fn OpenFile.follow(f: OpenFile, version: u64, blocks: u64, old: Vec<shrike.blocks.Heading>, new: Vec<shrike.blocks.Heading>) -> Vec<Option<u64>> {
     let n = f.doc.blocks.len()
     let has_text = f.page.version == version && f.page.spans.len() == blocks
     let (head, tail) = if has_text { f.page.unchanged(f.doc) } else {
@@ -29,86 +59,192 @@ fn OpenFile.rewrite(f: OpenFile, version: u64, blocks: u64, move old: Vec<shrike
         let head = std.num.min(kept.head, std.num.min(blocks, n))
         (head, std.num.min(kept.tail, std.num.min(blocks, n) - head))
     }
-    Rewrite { old: move old, new: shrike.blocks.headings(f.doc.blocks, f.doc.text), blocks: (blocks, n), head, tail, has_text }
-}
-
-/// Which of the new headings old heading `i` is now; none when it is gone.
-fn Rewrite.follow(r: Rewrite, f: OpenFile, i: u64) -> Option<u64> {
-    let block = r.old[i].block
-    // With what is under it in its place as well, or all to the end.
-    if block + 1 < r.head || r.head == r.blocks.0 && block < r.head { return r.new.find_index({ h => h.block == block }) }
-    if block >= r.blocks.0 - r.tail { return r.new.find_index({ h => h.block + r.blocks.0 == block + r.blocks.1 }) }
-    let was = [k for k in 0..r.old.len() if r.old[k].title == r.old[i].title]
-    let now = [k for k in 0..r.new.len() if r.new[k].title == r.old[i].title]
-    let rank = was.find_index({ k => k == i }) ?? 0
-    let likes: Vec<u64> = [r.likeness(f, i, k) for k in now]
-    let tried = [false for _ in now]
-    for _ in 0..std.num.min(now.len(), TRIES) {
-        let best = now.len()
-        for k in 0..now.len() {
-            if tried[k] { continue }
-            if best == now.len() || likes[k] > likes[best] || likes[k] == likes[best] && distance(k, rank) < distance(best, rank) { best = k }
-        }
-        // Another one of the same name may be more like it: then this one is gone.
-        let is_others = was.any({ o => o != i && r.likeness(f, o, now[best]) > likes[best] })
-        // Nothing around them is the same any more, and there are fewer.
-        if likes[best] == 0 && was.len() > now.len() { break }
-        if !is_others { return .Some(now[best]) }
-        tried[best] = true
+    // The last one before the change may be another by now, unless the text under it
+    // begins the same.
+    let from = old.count({ h => h.block + 1 < head || head == blocks && h.block < head })
+    let after = old.count({ h => h.block >= blocks - tail })
+    let p = Pairs { from, old: old.len() - after, new: new.len() - after, to: [.None for _ in old], taken: [false for _ in new], left: old.len() - after - from }
+    for i in 0..from { p.to[i] = .Some(i) }
+    for i in 0..after { p.to[p.old + i] = .Some(p.new + i) }
+    if p.left == 0 || p.from == p.new { return p.to }
+    let (a, b) = (names_of(old), names_of(new))
+    if has_text {
+        let was: [u8] = f.page.text
+        let now: [u8] = f.doc.text
+        a.read(old, blocks, from, p.old) { k => print_of(was[f.page.spans[k].0..f.page.spans[k].1]) }
+        b.read(new, n, from, p.new) { k => print_of(now[f.doc.blocks[k].start..f.doc.blocks[k].end]) }
     }
-    r.renamed(f, i)
+    // The same name and text, with the same before and after it, or one of those.
+    p.pair(a, b, .Same) { t, i => join(join(t.whole(i), t.before(i)), t.whole(i + 1)) }
+    p.pair(a, b, .Same) { t, i => join(t.whole(i), t.before(i)) }
+    p.pair(a, b, .Same) { t, i => join(join(t.whole(i), 1), t.whole(i + 1)) }
+    p.pair(a, b, .Same) { t, i => join(t.whole(i), t.paths[i]) }
+    p.pair(a, b, .Same) { t, i => t.whole(i) }
+    // Another name over the same text.
+    p.pair(a, b, .One) { t, i => t.under[i] }
+    // Another text under the same name.
+    p.spread(a, b)
+    p.pair(a, b, .Same) { t, i => join(t.names[i], t.first[i]) }
+    p.pair(a, b, .Same) { t, i => join(t.names[i], t.last[i]) }
+    p.pair(a, b, .Same) { t, i => join(t.names[i], t.paths[i]) }
+    p.pair(a, b, .Same) { t, i => t.names[i] }
+    p.spread(a, b)
+    p.pair(a, b, .Same) { t, i => t.titles[i] }
+    p.pair(a, b, .One) { t, i => t.first[i] }
+    p.pair(a, b, .One) { t, i => t.last[i] }
+    p.pair(a, b, .Enough) { t, i => t.names[i] }
+    p.fill()
+    p.pair(a, b, .Always) { t, i => t.names[i] }
+    p.to
 }
 
-/// How much is the same around old heading `i` and new heading `k`. What is under
-/// a heading belongs to it and counts first.
-priv fn Rewrite.likeness(r: Rewrite, f: OpenFile, i: u64, k: u64) -> u64 {
-    if !r.has_text { return 0 }
-    let (a, b) = (r.old[i].block, r.new[k].block)
-    let below: u64 = 0
-    while below < NEAR_BLOCKS && a + below + 1 < r.blocks.0 && b + below + 1 < r.blocks.1 && f.page.is_same(f.doc, a + below + 1, b + below + 1) { below += 1 }
-    let above: u64 = 0
-    while above < NEAR_BLOCKS && above < a && above < b && f.page.is_same(f.doc, a - above - 1, b - above - 1) { above += 1 }
-    below * (NEAR_BLOCKS + 1) + above
-}
-
-/// Which heading with a name that is new took the place of old heading `i`: the one
-/// with the same around it, or else as many headings into the change.
-priv fn Rewrite.renamed(r: Rewrite, f: OpenFile, i: u64) -> Option<u64> {
-    let names = Set.new<str>()
-    for h in r.old { let _ = names.insert(h.title.clone()) }
-    let best: Option<u64> = .None
-    let most: u64 = 0
-    for k in 0..r.new.len() {
-        if names.contains(r.new[k].title) { continue }
-        let like = r.likeness(f, i, k)
-        if like > most {
-            most = like
-            best = .Some(k)
-        }
-    }
-    if best is .Some(_) { return best }
-    let was = [k for k in 0..r.old.len() if r.old[k].block >= r.head && r.old[k].block < r.blocks.0 - r.tail]
-    let now = [k for k in 0..r.new.len() if r.new[k].block >= r.head && r.new[k].block < r.blocks.1 - r.tail]
-    if was.len() != now.len() { return .None }
-    let k = now[was.find_index({ k => k == i })?]
-    if names.contains(r.new[k].title) { .None } else { .Some(k) }
-}
-
-/// Which new heading to choose after old heading `hits[at]`: that one, or the
-/// nearest of `hits` that is still there and has not lost the search, which `is_hit`
-/// tells.
-fn Rewrite.nearest(r: Rewrite, f: OpenFile, hits: Vec<u64>, at: u64, is_hit: |u64| -> bool) -> Option<u64> {
-    let block = r.old[hits[at]].block
-    let (up, down) = (at, at + 1)
-    if r.follow(f, hits[at]) is .Some(k) && is_hit(k) { return .Some(k) }
-    for _ in 0..TRIES {
-        if up == 0 && down >= hits.len() { break }
-        let is_down = up == 0 || down < hits.len() && r.old[hits[down]].block - block <= block - r.old[hits[up - 1]].block
+/// Which heading to choose after `hits[at]` of `old`, where `to` says what they are
+/// now: that one, or the nearest of `hits` that is still there and `is_hit`.
+fn nearest(old: Vec<shrike.blocks.Heading>, to: Vec<Option<u64>>, hits: Vec<u64>, at: u64, is_hit: Vec<bool>) -> Option<u64> {
+    let block = old[hits[at]].block
+    // Those from `up` to before `down` are gone.
+    let (up, down) = (at, at)
+    while up > 0 || down < hits.len() {
+        let is_down = up == 0 || down < hits.len() && old[hits[down]].block - block <= block - old[hits[up - 1]].block
         let next = if is_down { down } else { up - 1 }
         if is_down { down += 1 } else { up -= 1 }
-        if r.follow(f, hits[next]) is .Some(k) && is_hit(k) { return .Some(k) }
+        if to[hits[next]] is .Some(k) && is_hit[k] { return .Some(k) }
     }
     .None
 }
 
-priv fn distance(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+/// Pairs those that `trait_of` gives the same number, but none with 0.
+priv fn Pairs.pair(mut p: Pairs, a: Traits, b: Traits, when: When, trait_of: |Traits, u64| -> u64) {
+    if p.left == 0 { return }
+    let groups = Map.new<u64, u64>()
+    // The first and last of the old ones in a group, and how many there are of both.
+    let firsts: Vec<u64> = []
+    let lasts: Vec<u64> = []
+    let counts: Vec<(u64, u64)> = []
+    let after = [p.old for _ in p.from..p.old]
+    for i in p.from..p.old {
+        if p.to[i] is .Some(_) { continue }
+        let key = trait_of(a, i)
+        if key == 0 { continue }
+        if groups.lookup(key) is .Some(g) {
+            after[lasts[g] - p.from] = i
+            lasts[g] = i
+            counts[g].0 += 1
+        } else {
+            groups.insert(key, firsts.len())
+            firsts.push(i)
+            lasts.push(i)
+            counts.push((1, 0))
+        }
+    }
+    let found: Vec<(u64, u64)> = []
+    for k in p.from..p.new {
+        if p.taken[k] { continue }
+        let key = trait_of(b, k)
+        if key == 0 { continue }
+        if groups.lookup(key) is .Some(g) {
+            counts[g].1 += 1
+            found.push((k, g))
+        }
+    }
+    for (k, g) in found {
+        let (was, now) = counts[g]
+        let is_theirs = match when {
+            .Same => was == now
+            .One => was == 1 && now == 1
+            .Enough => was <= now
+            .Always => true
+        }
+        if !is_theirs || firsts[g] == p.old { continue }
+        let i = firsts[g]
+        firsts[g] = after[i - p.from]
+        p.join(i, k)
+    }
+}
+
+/// Those next to a pair are one, too, when they have the same name.
+priv fn Pairs.spread(mut p: Pairs, a: Traits, b: Traits) {
+    for i in p.from..p.old {
+        let k = if i == p.from { p.from } else if p.to[i - 1] is .Some(k) { k + 1 } else { continue }
+        if p.is_free(i, k) && a.names[i] == b.names[k] { p.join(i, k) }
+    }
+    let i = p.old
+    while i > p.from {
+        i -= 1
+        let end = if i + 1 == p.old { p.new } else if p.to[i + 1] is .Some(k) { k } else { continue }
+        if end > p.from && p.is_free(i, end - 1) && a.names[i] == b.names[end - 1] { p.join(i, end - 1) }
+    }
+}
+
+/// As many between two pairs that are still next to each other as before: they got
+/// another name.
+priv fn Pairs.fill(mut p: Pairs) {
+    let i = p.from
+    while i < p.old && p.left > 0 {
+        if p.to[i] is .Some(_) {
+            i += 1
+            continue
+        }
+        let start = i
+        while i < p.old && p.to[i] is .None { i += 1 }
+        let from = if start == p.from { p.from } else { (p.to[start - 1] ?? 0) + 1 }
+        let end = if i == p.old { p.new } else { p.to[i] ?? 0 }
+        if end < from || end - from != i - start { continue }
+        // Not when one of them came from elsewhere.
+        if [k for k in from..end if p.taken[k]].is_empty() { for j in 0..i - start { p.join(start + j, from + j) } }
+    }
+}
+
+priv fn Pairs.is_free(p: Pairs, i: u64, k: u64) -> bool { k < p.new && p.to[i] is .None && !p.taken[k] }
+
+priv fn Pairs.join(mut p: Pairs, i: u64, k: u64) {
+    p.to[i] = .Some(k)
+    p.taken[k] = true
+    p.left -= 1
+}
+
+/// What the headings alone tell.
+priv fn names_of(all: Vec<shrike.blocks.Heading>) -> Traits {
+    let t = Traits { under: [0u64 for _ in all], first: [0u64 for _ in all], last: [0u64 for _ in all] }
+    // The headings that the next one may be under, with the path to what is in them.
+    let open: Vec<(u64, u64)> = []
+    for h in all {
+        while !open.is_empty() && open[open.len() - 1].0 >= h.level { open.truncate(open.len() - 1) }
+        let path = if open.is_empty() { 1u64 } else { open[open.len() - 1].1 }
+        let title = print_of(h.title)
+        let name = join(title, h.level)
+        t.titles.push(title)
+        t.names.push(name)
+        t.paths.push(path)
+        open.push((h.level, join(path, name)))
+    }
+    t
+}
+
+/// Adds the text under those from `from` to before `end` and under one more at both
+/// ends. `print` gives the number of a block, of `blocks`.
+priv fn Traits.read(mut t: Traits, all: Vec<shrike.blocks.Heading>, blocks: u64, from: u64, end: u64, print: |u64| -> u64) {
+    for i in std.num.max(from, 1) - 1..std.num.min(end + 1, all.len()) {
+        let (start, stop) = (all[i].block + 1, if i + 1 < all.len() { all[i + 1].block } else { blocks })
+        if start >= stop { continue }
+        t.first[i] = print(start)
+        t.last[i] = print(stop - 1)
+        let sum: u64 = 1
+        for k in start..std.num.min(stop, start + MOST_UNDER) { sum = join(sum, print(k)) }
+        t.under[i] = sum
+    }
+}
+
+/// The name of heading `i` with the text under it; the same for all when there is none.
+priv fn Traits.whole(t: Traits, i: u64) -> u64 { if i < t.names.len() { join(t.names[i], t.under[i]) } else { 1 } }
+priv fn Traits.before(t: Traits, i: u64) -> u64 { if i > 0 { t.whole(i - 1) } else { 1 } }
+
+/// A number for two, in this order.
+priv fn join(a: u64, b: u64) -> u64 { std.hash.mix64(std.hash.mix64(a ^ std.hash.FNV_BASIS) ^ b) | 1 }
+
+/// A number for a text.
+priv fn print_of(text: [u8]) -> u64 {
+    if text.len() <= 2 * MOST_BYTES { return std.hash.fnv1a_from(std.hash.FNV_BASIS, text) | 1 }
+    let ends = std.hash.fnv1a_from(std.hash.fnv1a_from(std.hash.FNV_BASIS, text[0..MOST_BYTES]), text[text.len() - MOST_BYTES..])
+    join(ends, text.len())
+}

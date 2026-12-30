@@ -792,6 +792,76 @@ test "keys that come right after the menu item go into the field" {
         assert std.text.join(target, " | ") == "xe | xe | xe | xe"
     }
 }
+test "a heading renamed to the name of another keeps the choice" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# Overview\n\n# Summary\n\noriginal body\n\n# End\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H1 Summary]")
+        rewritten(mut d, "# Overview\n\n# Overview\n\noriginal body\n\n# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "when many headings are gone the nearest that is left is chosen" {
+    provide { std.sys.MemFs } {
+        let middle = std.text.join(["# Removed ${i}\n\n" for i in 1..11u64], "")
+        let tail = "# Near\n\n# Far\n\n# Last\n"
+        let d = with_texts([("a.md", "# Keep\n\nintro\n\n${middle}${tail}")])?
+        call_headings(mut d)
+        for _ in 0..6 { hit(mut d, .Down, PLAIN) }
+        assert listed(d).contains("[H1 Removed 6]")
+        rewritten(mut d, "# Keep\n\nintro\n\n${tail}")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 2u64
+    }
+}
+test "a heading under one of the same name keeps the choice when all around it changes" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# Notes\n\n## Notes\n\nold body\n\n# End\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H2 Notes]")
+        rewritten(mut d, "# Project\n\n## Notes\n\nrevised body\n\n# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "Enter is for the choice also right after a press that ended beside its heading" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("# First\n\n# Last\n")
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        batch(mut r, mut app, [(ui.engine.EV_KEY, 3, 111, 0)])
+        assert app.headings_told().starts_with("First,")
+        let a = seen_at(mut r, headings_panel().index(1)).0
+        let b = seen_at(mut r, headings_panel().child("hint")).0
+        assert a.h > 0.0 && b.h > 0.0
+        let x = ((a.x + 5.0) * 16.0).to_i32()
+        let y = ((a.y + 5.0) * 16.0).to_i32()
+        let z = ((b.y + 5.0) * 16.0).to_i32()
+        batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, x, y), (ui.engine.EV_DOWN, 0, x, y), (ui.engine.EV_MOVE, 0, x, z), (ui.engine.EV_UP, 0, x, z), (ui.engine.EV_KEY, 0, 13, 0)])
+        assert app.headings is .None
+        assert (app.file().doc.caret_block() ?? 99) == 0u64
+    }
+}
+test "a name and Enter typed right after the menu item go to that heading" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("# Entry\n\n# Xeno\n")
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        let raw = std.bytes.Bytes.zeroed(1)
+        let out: [u8] = raw.slice_mut(0, 1)
+        let _ = shrike.app.Mac.try_view_menu(std.bytes.of_str("cmd+shift+o"), mut out)
+        shrike.app.take_headings(mut r, mut app)
+        batch(mut r, mut app, [(ui.engine.EV_TEXT, 0, 0, 120), (ui.engine.EV_TEXT, 0, 0, 101), (ui.engine.EV_KEY, 0, 13, 0)])
+        assert app.file().doc.text == "# Entry\n\n# Xeno\n"
+        assert app.headings is .None
+        assert (app.file().doc.caret_block() ?? 99) == 1u64
+    }
+}
 /// Sections as (name, text), of which the text is there once only.
 fn sections_text(all: Vec<(u64, u64)>) -> str { std.text.join(["## Name ${s.0}\n\ntext ${s.1}\n\n" for s in all], "") }
 
@@ -817,7 +887,7 @@ test "after any mix of new, moved, renamed and removed sections the choice is st
                         let _ = new.remove(where)?
                         new.insert(state / 64 % (new.len() + 1), one)?
                     }
-                    _ => if new[where].1 != at { new[where] = (state / 64 % 3, new[where].1) }
+                    _ => new[where] = (state / 64 % 3, new[where].1)
                 }
             }
             if sections_text(new) == sections_text(old) { continue }
@@ -828,6 +898,66 @@ test "after any mix of new, moved, renamed and removed sections the choice is st
             hit(mut d, .Enter, PLAIN)
             let goal = new.find_index({ s => s.1 == at }) ?? 99
             std.test.assert_eq("round ${round} from ${sections_text(old)} to ${sections_text(new)}", d.app.file().doc.caret_block() ?? 999, goal * 2)
+        }
+    }
+}
+test "Shift+click after a jump selects from the start of the title" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for reading in [false, true] {
+            let h = held("# one\n\nant bee\n\n# two\n\ncat dog", reading)
+            defer h.r.close()
+            click_on(mut h, "bee")
+            key_in(mut h, 111, 3)
+            batch(mut h.r, mut h.app, [(ui.engine.EV_TEXT, 0, 0, 119)])
+            key_in(mut h, 13)
+            assert h.app.headings is .None && chosen(h) == ("", true)
+            shift_click_on(mut h, "dog")
+            assert chosen(h) == ("two\n\ncat ", true)
+        }
+    }
+}
+test "the list of headings ends a press with Shift, and one beside it selects nothing" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee cat\n\n# elk\n\n${lines(60)}")
+        defer h.r.close()
+        click_on(mut h, "bee")
+        let at = spot(mut h, "cat")
+        shift_at(mut h, ui.engine.EV_DOWN, at)
+        assert h.app.file().pressed is .Some(_)
+        key_in(mut h, 111, 3)
+        assert h.app.headings is .Some(_) && h.app.file().pressed is .None && !h.app.file().dragging
+        shift_at(mut h, ui.engine.EV_UP, at)
+        assert h.app.headings is .Some(_) && !h.app.file().scroll.to_caret && chosen(h) == ("bee ", true)
+        let page = seen_at(mut h.r, shrike.view.scroll_id()).0
+        shift_click_at(mut h, (page.x + 20.0, page.y + page.h - 20.0))
+        assert h.app.headings is .None && chosen(h) == ("bee ", true)
+    }
+}
+test "when the choice is removed with any others the nearest that is left is chosen" (seed: u64) {
+    provide { std.sys.MemFs } {
+        let state = seed * 7919 + 5
+        for round in 0..12u64 {
+            state = (state * 48271) % 2147483647
+            let at = state % 12
+            let old = [(k, k) for k in 0..12u64]
+            let new: Vec<(u64, u64)> = []
+            for k in 0..12u64 {
+                state = (state * 48271) % 2147483647
+                // The others stay, get another text or go as well.
+                if k != at && state / 8 % 3 != 0 { new.push((k, if state / 64 % 2 == 0 { k } else { 100 + k })) }
+            }
+            if new.is_empty() { continue }
+            let goal = 0u64
+            for k in 0..new.len() {
+                let (far, least) = (std.num.max(new[k].0, at) - std.num.min(new[k].0, at), std.num.max(new[goal].0, at) - std.num.min(new[goal].0, at))
+                if far <= least { goal = k }
+            }
+            let d = with_texts([("a.md", sections_text(old))])?
+            call_headings(mut d)
+            for _ in 0..at { hit(mut d, .Down, PLAIN) }
+            rewritten(mut d, sections_text(new))?
+            hit(mut d, .Enter, PLAIN)
+            std.test.assert_eq("round ${round}, without ${at}: ${sections_text(new)}", d.app.file().doc.caret_block() ?? 999, goal * 2)
         }
     }
 }
