@@ -81,6 +81,7 @@ pub fn App.turn_to(mut app: App, ix: u64) {
     if ix != app.active {
         // What was half done with the pointer or an input method stays behind.
         app.files[app.active].dragging = false
+        app.files[app.active].pressed = .None
         app.files[app.active].doc.compose("", 0)
         app.files[app.active].close_language()
         app.active = ix

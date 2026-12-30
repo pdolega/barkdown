@@ -51,9 +51,10 @@ pub enum EditMsg {
     /// Single click on one: nothing changes. The press took the keyboard, which
     /// goes back to the caret or the find box.
     Stay
-    /// Click in the empty space below the text: a new line at the end. With Shift
-    /// it selects up to the end instead, when there is a caret to select from.
-    FocusEnd { extend: bool = false }
+    /// Click in the empty space below the text: a new line at the end.
+    FocusEnd
+    /// Shift+click there: selects from where the selection began to the end.
+    ExtendEnd
     /// No block is edited any more.
     Blur
     NextBlock

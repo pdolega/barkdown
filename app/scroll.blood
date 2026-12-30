@@ -148,8 +148,9 @@ pub fn after_input(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) 
     // Its block may be drawn only since the last input, and not be on screen yet.
     if asked.to_caret && !is_caret_laid_out(w, app) && asked.waited < MAX_WAIT {
         app.files[app.active].scroll.to_caret = true
+        app.files[app.active].scroll.if_hidden = asked.if_hidden
         app.files[app.active].scroll.waited = asked.waited + 1
-    } else if asked.to_caret {
+    } else if asked.to_caret && !(asked.if_hidden && is_caret_in(w, app, view)) {
         // The box lies over the top of the page.
         let clear = if w.rect_of(shrike.view.find_box()) is .Some(box) { box.y + box.h - view.y } else { 0.0 }
         // A box that is just closing may still take the scrolling: try again then.
@@ -245,6 +246,11 @@ priv fn caret_block(app: shrike.state.App) -> ui.Id {
 
 priv fn is_caret_laid_out(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool {
     app.file().doc.editor is .None || w.rect_of(caret_block(app)) is .Some(_)
+}
+
+/// Whether the caret's line is all in `view`.
+priv fn is_caret_in(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, view: ui.Rect) -> bool {
+    if w.rect_of(shrike.view.caret_id(caret_block(app))) is .Some(line) { distance_into(view, line, 0.0) == 0.0 } else { false }
 }
 
 /// Scrolls just enough to show the caret's line, and its whole block if that

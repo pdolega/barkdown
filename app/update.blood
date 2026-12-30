@@ -35,6 +35,9 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
             if app.is_reading() { app.files[app.active].scroll.wait_for_focus() }
         }
         .DragEnd => {
+            // Blocks that turned into source under a Shift+click may have moved the
+            // caret out of sight. While it was held, the text had to stay.
+            if !app.is_reading() && app.file().pressed is .Some(_) { app.files[app.active].scroll.reveal_caret() }
             app.files[app.active].dragging = false
             app.files[app.active].pressed = .None
         }
@@ -67,14 +70,14 @@ priv fn on_read(mut f: shrike.state.OpenFile, msg: shrike.view.ReadMsg) {
             f.pressed = .Some((x, y))
         }
         .To { at, x, y } => {
-            let anchor = (f.doc.selection() ?? (at, at)).0
-            if at == anchor { f.doc.point_at(at) } else { f.doc.select_to(at) }
+            if f.doc.editor is .Some(_) { f.doc.look_to(at) } else { f.doc.point_at(at) }
             f.dragging = true
             f.scroll.drag = .Some((x, y))
         }
         .All => f.doc.select_all()
         .ToEnd => {
-            f.doc.extend_to_end()
+            if f.doc.far_end() is .Some(to) { f.doc.look_to(to) }
+            f.dragging = true
             f.scroll.wait_for_focus()
         }
         .Nothing => f.doc.unselect()
@@ -88,7 +91,7 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
     if f.language_field() is .Some(_) && in_language(mut f, msg, mut work, mut cmds) { return work }
     f.close_language()
     let home = f.doc.home()
-    let is_press = msg is .Focus { .. } | .Extend { .. }
+    let is_press = msg is .Focus { .. } | .Extend { .. } | .ExtendEnd
     f.pressed = .None
     f.goal_x = .None
     match move msg {
@@ -110,7 +113,7 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
         .Compose { text, caret } => f.doc.compose(text, caret)
         .Focus { block, at } => {
             // A press in the block being edited just moves the caret.
-            let here = is_edited(f.doc, block)
+            let here = if f.doc.editor is .Some(e) { e.block == block && !e.is_gap() && !f.doc.blocks.is_empty() } else { false }
             // After selecting, the editor may start with the fence of a code block.
             let start = if here && f.doc.editor is .Some(e) { e.start } else { f.doc.source_start(block) }
             if here { f.doc.set_caret(std.num.max(at, start) - start, false) } else { let _ = f.doc.enter(block, std.num.max(at, start) - start) }
@@ -119,9 +122,7 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
             f.dragging = true
         }
         .Extend { block, at, x, y } => {
-            // In the editor only the caret moves, as in a drag: what the editor covers
-            // stays, and the pointer with it.
-            if is_edited(f.doc, block) && f.doc.editor is .Some(e) { f.doc.set_caret(std.num.max(at, e.start) - e.start, true) } else { f.doc.extend_into(block, std.num.max(at, f.doc.source_start(block))) }
+            f.doc.extend_into(block, at)
             focus_doc(mut f, mut cmds)
             f.dragging = true
             f.pressed = .Some((x, y))
@@ -133,8 +134,16 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
             focus_doc(mut f, mut cmds)
         }
         .Stay => f.scroll.wait_for_focus()
-        .FocusEnd { extend } => {
-            if extend && f.doc.editor is .Some(_) { f.doc.extend_to_end() } else { f.doc.enter_end() }
+        .ExtendEnd => {
+            if f.doc.far_end() is .Some(to) {
+                f.doc.select_to(to)
+                f.dragging = true
+                f.scroll.to_caret = true
+            }
+            focus_doc(mut f, mut cmds)
+        }
+        .FocusEnd => {
+            f.doc.enter_end()
             f.dragging = false
             f.scroll.to_caret = true
             // The line after a block counts as that block, so the check below
@@ -179,9 +188,6 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
     }
     work
 }
-
-/// Whether a press on `block` is one in the editor.
-priv fn is_edited(d: shrike.document.Document, block: u64) -> bool { if d.editor is .Some(e) { e.block == block && !e.is_gap() && !d.blocks.is_empty() } else { false } }
 
 priv fn is_in_code(d: shrike.document.Document) -> bool { if d.editor is .Some(e) { e.is_code() } else { false } }
 

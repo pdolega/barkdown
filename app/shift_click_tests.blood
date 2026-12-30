@@ -42,7 +42,16 @@ fn shift_click_on(mut h: Held, word: str) needs { shrike.app.Mac, ui.WindowHost,
     assert at.0 >= 0.0
     shift_at(mut h, ui.engine.EV_DOWN, at)
     shift_at(mut h, ui.engine.EV_UP, at)
-    assert !h.app.file().dragging
+    assert !h.app.file().dragging && h.app.file().pressed is .None
+}
+/// Shift+click at a place with nothing of a name.
+fn shift_click_at(mut h: Held, at: (f32, f32)) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    shift_at(mut h, ui.engine.EV_DOWN, at)
+    shift_at(mut h, ui.engine.EV_UP, at)
+}
+fn key_in(mut h: Held, key: i32, mods: u32 = 0) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    post(mut h.r, mut h.app, ui.engine.EV_KEY, key, 0, mods)
+    run_turns(mut h.r, mut h.app)
 }
 /// What is selected, and whether the caret is at its end.
 fn chosen(h: Held) -> (str, bool) {
@@ -113,9 +122,9 @@ test "a drag that begins with Shift+click goes on from the first place, over blo
                     let (x, y) = spot(mut h, word)
                     shift_at(mut h, ui.engine.EV_MOVE, (x, y))
                     // The keys may be let go, the button may not.
-                    held_at(mut h, ui.engine.EV_MOVE, x, y)
+                    if word == "ant" || word == "elk" { held_at(mut h, ui.engine.EV_MOVE, x, y) }
                     let (x, y) = spot(mut h, word)
-                    held_at(mut h, ui.engine.EV_MOVE, x, y)
+                    shift_at(mut h, ui.engine.EV_MOVE, (x, y))
                     let (from, to) = ends(h)
                     assert from == anchor && to == (WORDS.find(word) ?? 0)
                 }
@@ -239,5 +248,150 @@ test "what Shift+click selected over blocks is replaced by typing, and undo brin
             run_turns(mut h.r, mut h.app)
             assert h.app.file().doc.text == WORDS
         }
+    }
+}
+test "a press with Shift below the text drags on into it and past the block it began in" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for reading in [false, true] {
+            // Right under the last line, and far below it.
+            for y in [20.0f32, 260.0] {
+                let h = held("ant bee\n\nelk fox\n\nkoi lynx", reading)
+                defer h.r.close()
+                click_on(mut h, "fox")
+                let r = seen_at(mut h.r, shrike.view.block_id(2)).0
+                shift_at(mut h, ui.engine.EV_DOWN, (r.x + 1.0, r.y + r.h + y))
+                assert ends(h) == (13, 26)
+                // An unsteady hand changes nothing.
+                shift_at(mut h, ui.engine.EV_MOVE, (r.x + 9.0, r.y + r.h + y + 6.0))
+                assert ends(h) == (13, 26)
+                for (word, at) in [("lynx", 22u64), ("elk", 9), ("bee", 4), ("koi", 18)] {
+                    for _ in 0..3 {
+                        let (x, y) = spot(mut h, word)
+                        held_at(mut h, ui.engine.EV_MOVE, x, y)
+                    }
+                    assert ends(h) == (13, at)
+                }
+                held_at(mut h, ui.engine.EV_UP, 400.0, 300.0)
+                let (x, y) = spot(mut h, "ant")
+                held_at(mut h, ui.engine.EV_MOVE, x, y)
+                assert ends(h) == (13, 18) && !h.app.file().dragging
+            }
+        }
+    }
+}
+test "while reading Shift+click never touches the text, not of empty code either" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let text = "ant bee\n\n```\n```"
+        let h = held(text, true)
+        defer h.r.close()
+        let r = seen_at(mut h.r, shrike.view.block_id(1)).0
+        for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { held_at(mut h, kind, r.x + 10.0, r.y + r.h / 2.0) }
+        assert ends(h) == (13, 13)
+        let version = h.app.file().doc.version
+        for at in [(400.0f32, 500.0f32), (r.x + 10.0, r.y + r.h / 2.0), (r.x + 40.0, r.y + 3.0)] {
+            shift_click_at(mut h, at)
+            assert h.app.file().doc.text == text && h.app.file().doc.version == version
+        }
+    }
+}
+test "Shift+click below the text goes back to where it began, though that is after the last line" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for tail in ["\r\n", "\n", "\n\n\n", ""] {
+            let h = held("ant bee\n\nkoi lynx${tail}")
+            defer h.r.close()
+            for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { held_at(mut h, kind, 400.0, 500.0) }
+            shift_click_on(mut h, "koi")
+            let (anchor, _) = ends(h)
+            assert anchor == h.app.file().doc.text.len()
+            shift_click_at(mut h, (400.0, 500.0))
+            assert ends(h) == (anchor, anchor)
+        }
+    }
+}
+test "Shift+click keeps the start of a selection of everything, blank lines and all" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for reading in [false, true] {
+            let h = held("\n\nant bee\n\nkoi lynx", reading)
+            defer h.r.close()
+            click_on(mut h, "bee")
+            key_in(mut h, 97, WITH_CMD)
+            shift_click_at(mut h, (400.0, 500.0))
+            assert ends(h) == (0, 19)
+            shift_click_on(mut h, "lynx")
+            assert ends(h) == (0, 15)
+        }
+    }
+}
+test "typing over what Shift+click selected is an undo step of its own" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee cat dog")
+        defer h.r.close()
+        click_on(mut h, "bee")
+        key_in(mut h, 120)
+        shift_click_on(mut h, "dog")
+        key_in(mut h, 121)
+        assert h.app.file().doc.text == "ant xydog"
+        key_in(mut h, 122, WITH_CMD)
+        assert h.app.file().doc.text == "ant xbee cat dog"
+    }
+}
+test "without a caret Shift+click while reading follows a link and allows for an unsteady hand" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("[docs](https://e.com) ant", true)
+        defer h.r.close()
+        shift_click_on(mut h, "docs")
+        assert h.app.work.any({ job => job.work == .FollowLink("https://e.com") }) || ui.desktop.MemoryDesktopCtrl.opened_urls() == ["https://e.com"]
+        let h = held("ant bee cat", true)
+        defer h.r.close()
+        let (x, y) = spot(mut h, "bee")
+        shift_at(mut h, ui.engine.EV_DOWN, (x + 1.0, y))
+        shift_at(mut h, ui.engine.EV_MOVE, (x + 4.0, y))
+        shift_at(mut h, ui.engine.EV_UP, (x + 4.0, y))
+        assert ends(h) == (4, 4)
+    }
+}
+test "after Shift+click the caret is in sight, though the text above it got taller" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant\n\n${"abc\n\n\n\n".repeat(7)}koi")
+        defer h.r.close()
+        click_on(mut h, "ant")
+        shift_click_on(mut h, "koi")
+        assert ends(h) == (0, 54)
+        hold(mut h, 3)
+        let page = page_in(mut h)
+        let line = seen_at(mut h.r, shrike.view.caret_id(shrike.view.block_id(h.app.file().doc.home() ?? 0))).0
+        assert line.h > 0.0
+        assert line.y >= page.y && line.y + line.h <= page.y + page.h
+        // Where nothing moved the page stays, though the editor reaches out of it.
+        let h = held(lines(60))
+        defer h.r.close()
+        click_on(mut h, "1")
+        shift_click_on(mut h, "8")
+        hold(mut h, 3)
+        assert offset_in(mut h) == 0.0
+    }
+}
+test "Shift+click within a selection that begins at a fence lands where the pointer is" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held(WORDS)
+        defer h.r.close()
+        click_on(mut h, "gnu")
+        let (anchor, _) = ends(h)
+        for word in ["lynx", "jay", "koi", "hen"] {
+            shift_click_on(mut h, word)
+            assert ends(h) == (anchor, WORDS.find(word) ?? 0)
+        }
+    }
+}
+test "another mode in the middle of a press with Shift forgets the press" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held(WORDS)
+        defer h.r.close()
+        click_on(mut h, "bee")
+        let at = spot(mut h, "jay")
+        shift_at(mut h, ui.engine.EV_DOWN, at)
+        assert h.app.file().pressed is .Some(_)
+        key_in(mut h, 101, WITH_CMD)
+        assert h.app.is_reading() && h.app.file().pressed is .None && !h.app.file().dragging
     }
 }

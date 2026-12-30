@@ -67,6 +67,22 @@ priv fn editor_reply(app: shrike.state.App, e: shrike.document.Editor, layout: E
     }
 }
 
+/// Events in the empty space below the text while writing, on a node that is `top`
+/// below the upper end of the column. A drag from there goes on in the editor.
+priv fn below_reply(app: shrike.state.App, page: PageDrawing, top: f32, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    match ev.kind {
+        .Down { .. } if ev.mods.shift && app.file().doc.editor is .Some(_) => .Send(Msg.Edit(.ExtendEnd))
+        .Move if app.file().dragging => {
+            if page.editor is .Some(layout) && app.file().doc.editor is .Some(e) && !e.is_gap() { editor_reply(app, e, layout, lower(move ev, top - page.editor_top)) } else { .Pass }
+        }
+        .Up { .. } | .Cancel if app.file().dragging => .Send(Msg.DragEnd)
+        _ => .Pass
+    }
+}
+
+/// The same event for a node that begins `down` further up.
+priv fn lower(move ev: ui.InputEvent, down: f32) -> ui.InputEvent { ui.InputEvent { y: ev.y + down, rect: ui.Rect.new(ev.rect.x, ev.rect.y - down, ev.rect.w, ev.rect.h + down), ..ev } }
+
 priv fn extend_to(block: u64, at: u64, ev: ui.InputEvent) -> Msg { Msg.Edit(.Extend { block, at, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }) }
 
 priv fn link_in(e: shrike.document.Editor, at: u64) -> Option<str> { if e.is_code() { .None } else { shrike.source.link_at(e.text, at) } }
