@@ -5,6 +5,14 @@ namespace shrike.tests
 /// A window and the app that it shows.
 struct Held { app: shrike.state.App, r: ui.app.Runner<ui.app.Main, shrike.view.Msg> }
 
+fn held(text: str) -> Held needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let app = showing(text)
+    let h = Held { r: windowed(mut app), app }
+    hold(mut h, 1)
+    h
+}
+/// Just out of the page, below or above.
+fn past(page: ui.Rect, down: bool) -> f32 { if down { page.y + page.h + 40.0 } else { page.y - 30.0 } }
 fn held_at(mut h: Held, kind: u32, x: f32, y: f32) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     post(mut h.r, mut h.app, kind, (x * 16.0).to_i32(), (y * 16.0).to_i32())
     run_turns(mut h.r, mut h.app)
@@ -27,7 +35,7 @@ fn drag_out(mut h: Held, down: bool) -> u64 needs { shrike.app.Mac, ui.WindowHos
     held_at(mut h, ui.engine.EV_DOWN, 400.0, page.y + page.h / 2.0)
     let (anchor, caret) = ends(h)
     assert anchor == caret && anchor > 0
-    held_at(mut h, ui.engine.EV_MOVE, 400.0, if down { page.y + page.h + 40.0 } else { page.y - 30.0 })
+    held_at(mut h, ui.engine.EV_MOVE, 400.0, past(page, down))
     anchor
 }
 /// Whether the caret is at the edge that the pointer is past, not somewhere behind.
@@ -44,10 +52,8 @@ test "while writing, a drag held past the edge scrolls on over several screens a
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for text in [lines(300), long_text(60)] {
             for down in [true, false] {
-                let app = showing(text)
-                let h = Held { r: windowed(mut app), app }
+                let h = held(text)
                 defer h.r.close()
-                hold(mut h, 1)
                 wheel_to(mut h, 3000.0)
                 let anchor = drag_out(mut h, down)
                 let (_, caret) = ends(h)
@@ -69,11 +75,11 @@ test "while writing, a drag held past the edge scrolls on over several screens a
                 // The keyboard stays with the editor, though it is over more blocks.
                 assert h.app.file().doc.editor is .Some(e) && focused_in(mut h.r) == shrike.view.editor_id(e) && shrike.view.focus_target(h.app) == focused_in(mut h.r)
                 // Letting go ends it, wherever the pointer goes then.
-                held_at(mut h, ui.engine.EV_UP, 400.0, if down { page.y + page.h + 40.0 } else { page.y - 30.0 })
+                held_at(mut h, ui.engine.EV_UP, 400.0, past(page, down))
                 let (rest, chosen) = (offset_in(mut h), ends(h))
                 hold(mut h, 3)
                 held_at(mut h, ui.engine.EV_MOVE, 400.0, page.y + page.h / 2.0)
-                held_at(mut h, ui.engine.EV_MOVE, 400.0, if down { page.y + page.h + 40.0 } else { page.y - 30.0 })
+                held_at(mut h, ui.engine.EV_MOVE, 400.0, past(page, down))
                 assert offset_in(mut h) == rest && ends(h) == chosen && !h.app.file().dragging && !h.app.is_scroll_pending()
                 assert h.app.file().doc.text == text
             }
@@ -82,10 +88,8 @@ test "while writing, a drag held past the edge scrolls on over several screens a
 }
 test "while writing, a drag back into the page stops scrolling and goes on selecting there" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing(lines(300))
-        let h = Held { r: windowed(mut app), app }
+        let h = held(lines(300))
         defer h.r.close()
-        hold(mut h, 1)
         wheel_to(mut h, 3000.0)
         for down in [true, false] {
             let anchor = drag_out(mut h, down)
@@ -98,7 +102,7 @@ test "while writing, a drag back into the page stops scrolling and goes on selec
             hold(mut h, 5)
             assert offset_in(mut h) == rest && ends(h) == (anchor, middle) && !h.app.is_scroll_pending()
             // Out on the other side, past where it began.
-            held_at(mut h, ui.engine.EV_MOVE, 400.0, if down { page.y - 30.0 } else { page.y + page.h + 40.0 })
+            held_at(mut h, ui.engine.EV_MOVE, 400.0, past(page, !down))
             hold(mut h, 40)
             let (still, at) = ends(h)
             assert still == anchor && (at < anchor) == down
@@ -111,10 +115,8 @@ test "while writing, a drag comes to rest at both ends of the document with all 
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for n in [30u64, 60] {
             for down in [true, false] {
-                let app = showing(lines(n))
-                let h = Held { r: windowed(mut app), app }
+                let h = held(lines(n))
                 defer h.r.close()
-                hold(mut h, 1)
                 let _ = drag_out(mut h, down)
                 hold(mut h, 60)
                 let (rest, (_, at)) = (offset_in(mut h), ends(h))
@@ -149,7 +151,7 @@ test "a drag that begins inside a selection over blocks keeps the pointer in bot
         let y = if down { r.y + r.h - 40.0 } else { r.y + 8.0 }
         send(mut d, ui.Input.Down { x: r.x + 4.0, y })
         let (anchor, _) = d.app.file().doc.selection() ?? (0, 0)
-        let to = if down { page.y + page.h + 40.0 } else { page.y - 30.0 }
+        let to = past(page, down)
         send(mut d, ui.Input.Move { x: r.x + 4.0, y: to })
         for _ in 0..20 { settle(mut d) }
         let (still, at) = d.app.file().doc.selection() ?? (0, 0)
@@ -167,10 +169,8 @@ test "a drag stays at the edge where the source is far taller or shorter than wh
         // Blank lines only the source shows, and fences and rules of tables likewise.
         for text in ["a\n\n\n".repeat(120), "a\n\n\n\n\n".repeat(80), "one\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\nx\n```\n\n".repeat(40)] {
             for down in [true, false] {
-                let app = showing(text)
-                let h = Held { r: windowed(mut app), app }
+                let h = held(text)
                 defer h.r.close()
-                hold(mut h, 1)
                 wheel_to(mut h, 1500.0)
                 let anchor = drag_out(mut h, down)
                 let (_, was) = ends(h)
@@ -193,16 +193,14 @@ test "a drag stays at the edge where the source is far taller or shorter than wh
 }
 test "a click on the opening fence of a selection that a drag left there puts the caret on it" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing("```js\nhello\n```\n\n${lines(80)}")
-        let h = Held { r: windowed(mut app), app }
+        let h = held("```js\nhello\n```\n\n${lines(80)}")
         defer h.r.close()
-        hold(mut h, 1)
         wheel_to(mut h, 1300.0)
         let anchor = drag_out(mut h, false)
         hold(mut h, 25)
         held_at(mut h, ui.engine.EV_UP, 400.0, 1.0)
         assert ends(h) == (anchor, 0)
-        let top = seen_at(mut h.r, shrike.view.caret_id(if h.app.file().doc.editor is .Some(e) { shrike.view.editor_id(e) } else { ui.Id.none() })).0
+        let top = seen_at(mut h.r, shrike.view.caret_id(shrike.view.focus_target(h.app))).0
         held_at(mut h, ui.engine.EV_DOWN, top.x + 1.0, top.y + 5.0)
         held_at(mut h, ui.engine.EV_UP, top.x + 1.0, top.y + 5.0)
         assert ends(h) == (0, 0)
@@ -212,10 +210,8 @@ test "a click on the opening fence of a selection that a drag left there puts th
 }
 test "a drag at the end of a very long page comes to rest, and a little past the edge still scrolls" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing("a\n\n".repeat(90000))
-        let h = Held { r: windowed(mut app), app }
+        let h = held("a\n\n".repeat(90000))
         defer h.r.close()
-        hold(mut h, 1)
         held_at(mut h, ui.engine.EV_MOVE, 400.0, 300.0)
         let column = seen_at(mut h.r, shrike.view.column_id()).0
         post(mut h.r, mut h.app, ui.engine.EV_SCROLL, 0, -((column.h - 1500.0) * 16.0).to_i32())
@@ -233,10 +229,8 @@ test "a drag at the end of a very long page comes to rest, and a little past the
 }
 test "a key that takes the editor away from under a drag ends the drag" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing(lines(150))
-        let h = Held { r: windowed(mut app), app }
+        let h = held(lines(150))
         defer h.r.close()
-        hold(mut h, 1)
         wheel_to(mut h, 1800.0)
         let _ = drag_out(mut h, false)
         // Cmd+A.
@@ -254,10 +248,10 @@ test "a drag up over a tall picture, which is one line of source, does not make 
     settle(mut d)
     let page = page_rect(d)
     wheel(mut d, 500.0)
-    wheel(mut d, rect(d, shrike.view.block_id(12)).y - page.y - page.h / 2.0)
+    wheel(mut d, y_of(d, 12) - page.y - page.h / 2.0)
     let r = rect(d, shrike.view.block_id(12))
     send(mut d, ui.Input.Down { x: r.x + 4.0, y: r.y + 8.0 })
-    let y = rect(d, shrike.view.block_id(13)).y
+    let y = y_of(d, 13)
     d.w.input_with(mut d.app, ui.Input.Move { x: r.x + 4.0, y: page.y - 6.0 }, shrike.view.draw, shrike.app.on_cmd)
     let turns: u64 = 0
     while !(d.app.file().doc.focus() is .Some(block) && block <= 10) && turns < 40 {
@@ -267,17 +261,15 @@ test "a drag up over a tall picture, which is one line of source, does not make 
     }
     redraw(mut d)
     // Each turn scrolls by 2 at most.
-    let now = rect(d, shrike.view.block_id(13)).y
+    let now = y_of(d, 13)
     assert d.app.file().doc.focus() == .Some(10) && y > page.y && now >= y && now <= y + 2.0 * turns.to_f32() + 2.0
 }
 test "selecting up from the last block stays there, by drag and by key" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for text in ["# Example\n\n".repeat(40), "a\n\n\n".repeat(40), "${"one\n\n```\nx\n```\n\n".repeat(20)}end"] {
             for by_key in [false, true] {
-                let app = showing(text)
-                let h = Held { r: windowed(mut app), app }
+                let h = held(text)
                 defer h.r.close()
-                hold(mut h, 1)
                 held_at(mut h, ui.engine.EV_MOVE, 400.0, 300.0)
                 post(mut h.r, mut h.app, ui.engine.EV_SCROLL, 0, -100000 * 16)
                 hold(mut h, 3)
@@ -303,10 +295,8 @@ test "selecting up from the last block stays there, by drag and by key" {
 }
 test "a drag in a very low window still shows the end that it selects" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing(lines(40))
-        let h = Held { r: windowed(mut app), app }
+        let h = held(lines(40))
         defer h.r.close()
-        hold(mut h, 1)
         let anchor = drag_out(mut h, true)
         post(mut h.r, mut h.app, ui.engine.EV_RESIZE, 800 * 16, 100 * 16)
         hold(mut h, 40)
@@ -316,10 +306,8 @@ test "a drag in a very low window still shows the end that it selects" {
 test "a drag less than a point past either edge scrolls" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for down in [true, false] {
-            let app = showing(lines(80))
-            let h = Held { r: windowed(mut app), app }
+            let h = held(lines(80))
             defer h.r.close()
-            hold(mut h, 1)
             wheel_to(mut h, 1300.0)
             let page = page_in(mut h)
             held_at(mut h, ui.engine.EV_DOWN, 400.0, page.y + page.h / 2.0)
@@ -362,10 +350,8 @@ test "what is pasted under a drag ends the drag" {
 test "a drag goes on scrolling when the selection is too long to be drawn whole" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for down in [true, false] {
-            let app = showing(lines(700))
-            let h = Held { r: windowed(mut app), app }
+            let h = held(lines(700))
             defer h.r.close()
-            hold(mut h, 1)
             let page = page_in(mut h)
             held_at(mut h, ui.engine.EV_MOVE, 400.0, 300.0)
             post(mut h.r, mut h.app, ui.engine.EV_SCROLL, 0, -(if down { 1000 } else { 36000 }) * 16)
@@ -376,7 +362,7 @@ test "a drag goes on scrolling when the selection is too long to be drawn whole"
             for _ in 0..480 { h.app.files[0].doc.extend_block(down) }
             post(mut h.r, mut h.app, ui.engine.EV_SCROLL, 0, (if down { -27000 } else { 27000 }) * 16)
             hold(mut h, 3)
-            held_at(mut h, ui.engine.EV_MOVE, 400.0, if down { page.y + page.h + 40.0 } else { page.y - 30.0 })
+            held_at(mut h, ui.engine.EV_MOVE, 400.0, past(page, down))
             hold(mut h, 3)
             let e = shrike.view.edited_blocks(h.app.file()) ?? shrike.state.Edited { from: 0, last: 0 }
             assert h.app.file().dragging && e.last - e.from > 400
@@ -444,7 +430,7 @@ test "a drag up over a tall picture from a long block does not turn around" {
         d.app.files[0].pictures.push(picture(1200))
         settle(mut d)
         wheel(mut d, 540.0)
-        wheel(mut d, rect(d, shrike.view.block_id(11)).y - 120.0)
+        wheel(mut d, y_of(d, 11) - 120.0)
         let r = rect(d, shrike.view.block_id(11))
         send(mut d, ui.Input.Down { x: r.x + 80.0, y: 200.0 })
         let (anchor, _) = d.app.file().doc.selection() ?? (0, 0)

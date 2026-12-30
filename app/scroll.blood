@@ -183,21 +183,21 @@ priv const DRAG_STEP: f32 = 14.0
 /// out it is, and has it select on from there. That asks for the next turn, also
 /// without scrolling while the selection is `behind`.
 priv fn follow_drag(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, x: f32, y: f32, behind: bool, view: ui.Rect, column: ui.Rect) {
-    let out = if y > view.y + view.h { y - view.y - view.h } else { std.num.min(y - view.y, 0.0) }
+    let down = y > view.y + view.h
+    let out = if down { y - view.y - view.h } else { view.y - y }
     // Of the space under the text, a very low window shows only a part: else its
     // last line would be out of sight.
     let hidden = std.num.max(shrike.view.page_tail(0.0) - view.h / 2.0, 0.0)
     // What is left of the text that way.
-    let left = if out > 0.0 { std.num.max(column.y + column.h - hidden - view.y - view.h, 0.0) } else { std.num.min(column.y - view.y, 0.0) }
-    let step = std.num.clamp(out / 3.0, -DRAG_STEP, DRAG_STEP)
+    let left = if down { column.y + column.h - hidden - view.y - view.h } else { view.y - column.y }
     let page = shrike.view.scroll_id()
     let before = w.scroll_of(page)
     // Right at the edge it scrolls, too. Far down a long page a small step would be
     // lost in rounding.
     let least = std.num.max(before / 4_000_000.0, 0.5)
-    if out > 0.0 { step = std.num.min(std.num.max(step, least), left) } else if out < 0.0 { step = std.num.max(std.num.min(step, -least), left) }
-    if step.abs() >= 0.1 {
-        scroll_by(mut w, mut app, view, step)
+    let step = std.num.min(std.num.max(std.num.min(out / 3.0, DRAG_STEP), least), left)
+    if out > 0.0 && step >= 0.1 {
+        scroll_by(mut w, mut app, view, if down { step } else { -step })
         scroll_to(mut w, page, w.scroll_of(page))
     }
     // Else this would go on and on for nothing.

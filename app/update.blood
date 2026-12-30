@@ -83,9 +83,7 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
     let work: Option<shrike.state.Work> = .None
     if f.language_field() is .Some(_) && in_language(mut f, msg, mut work, mut cmds) { return work }
     f.close_language()
-    let focus = f.doc.focus()
     let home = f.doc.home()
-    let is_press = msg is .Focus { .. }
     f.goal_x = .None
     match move msg {
         .Typed { text } => {
@@ -106,13 +104,14 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
         .Compose { text, caret } => f.doc.compose(text, caret)
         .Focus { block, at } => {
             // A press in the block being edited just moves the caret.
-            let here = if f.doc.editor is .Some(e) { focus == .Some(block) && !e.is_gap() && !f.doc.blocks.is_empty() } else { false }
+            let here = f.doc.editor is .Some(e) && e.block == block && !e.is_gap() && !f.doc.blocks.is_empty()
             // After selecting, the editor may start with the fence of a code block.
             let start = if here && f.doc.editor is .Some(e) { e.start } else { f.doc.source_start(block) }
             if here { f.doc.set_caret(std.num.max(at, start) - start, false) } else { let _ = f.doc.enter(block, std.num.max(at, start) - start) }
             focus_doc(mut f, mut cmds)
             // It also starts a possible drag-selection.
             f.dragging = true
+            return work
         }
         .Open { block, at } => {
             let _ = f.doc.enter(block, at - f.doc.source_start(block))
@@ -162,7 +161,7 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
     if f.doc.home() != home {
         // The pointer has lost its hold with that, and nobody will say that it was
         // released.
-        if !is_press { f.dragging = false }
+        f.dragging = false
         focus_doc(mut f, mut cmds)
     }
     work
