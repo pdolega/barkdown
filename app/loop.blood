@@ -22,6 +22,8 @@ struct Turn {
     typing: Option<Typing> = .None
     /// The shortcut that the menu bar shows for the headings.
     menu_keys: Option<str> = .None
+    /// What a screen reader was last told about the list of headings.
+    told: str = ""
     /// What the pictures were last gathered for: a file, its text and its place.
     pictured: (u64, u64, str) = NOTHING
     /// Those still to load, the next one last.
@@ -170,6 +172,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
         t.size = ui.Size { w: info.w, h: info.h }
         r.invalidate(ui.app.MAIN)
     }
+    tell_choice(mut r, app, mut t)
     // Moving on to another app counts as leaving the file.
     let focused = if r.window(ui.app.MAIN) is .Some(info) { info.focused } else { false }
     if t.focused && !focused { app.save_left() }
@@ -277,6 +280,15 @@ fn take_headings(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: sh
     if !Mac.headings_chosen() { return }
     on(mut app, .Do(.JumpToHeading), mut ui.Cmds.new<shrike.view.Msg>())
     redraw(mut r)
+}
+
+/// Has a screen reader say which heading is chosen, when that is another one: it
+/// only follows the keyboard, which stays in the field.
+priv fn tell_choice(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App, mut t: Turn) needs { ui.WindowHost } {
+    let says = app.headings_told()
+    if says == t.told { return }
+    if !says.is_empty() { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.a11y_announce(says, false) } } }
+    t.told = move says
 }
 
 /// Has the menu bar show the shortcut as it is now: the config may change it.

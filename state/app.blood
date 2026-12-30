@@ -38,6 +38,11 @@ pub struct App {
     pub switcher: Option<Switcher> = .None
     /// The one over the headings of the file being shown.
     pub headings: Option<Headings> = .None
+    /// The caret and selection in the field of the find box, and whether to put them
+    /// back: `ui` only knows those of the field with the keyboard.
+    pub find_caret: Option<ui.engine.Caret> = .None
+    pub find_selection: Option<ui.engine.Selection> = .None
+    pub back_to_find: bool = false
     /// The panel that tells which build this is, and what it tells.
     pub about: bool = false
     pub build: Build = Build {}
@@ -141,8 +146,6 @@ pub fn App.set_reading(mut app: App, reading: bool) {
 /// The caret keeps its place while reading, out of sight.
 priv fn OpenFile.set_reading(mut f: OpenFile, reading: bool) {
     f.reading = reading
-    // The caret is out of sight now.
-    if reading { f.whereabouts.at_caret = false }
     f.close_language()
     f.dragging = false
     f.doc.compose("", 0)

@@ -251,7 +251,9 @@ priv fn draw_edited(app: shrike.state.App, e: shrike.document.Editor, width: f32
     // HTML, and code that is only indented, whose area is not a code editor.
     let plain = e.is_code() || !e.is_gap() && e.block == last && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].kind is .Code | .Diagram | .Raw
     let language = app.file().doc.language(e.block)
-    let field = app.file().language_field()
+    // A list of languages would be a second box beside that of the headings.
+    let is_covered = app.headings is .Some(_) && app.file().language_field() is .Some(l) && !l.is_new
+    let field: Option<view shrike.state.LanguageField> = if is_covered { .None } else { app.file().language_field() }
     let layout = if last > e.block { lay_out_blocks(app.file(), e, h, look, width, mut v) } else { lay_out(e, language, look, width, plain, mut v) }
     layout.goal_x = app.file().goal_x ?? layout.caret_x
     if layout.caret_row + 1 == layout.rows.len() { layout.below = offset_beside(app.file().doc, true, layout.goal_x, look, width, mut v) }

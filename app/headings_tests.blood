@@ -2,8 +2,9 @@
 namespace shrike.tests
 
 fn headings_panel() -> ui.Id { shrike.view.headings_box() }
-/// The whole title of a heading that the list had to shorten.
-fn heading_tip(row: str = "chosen") -> ui.Id { shrike.view.headings_id().child(row).child("tip") }
+/// The whole title of the choice, or of what the pointer is on, when the list had to
+/// shorten it.
+fn heading_tip(row: str = "chosen") -> ui.Id { headings_panel().child("whole").child(row) }
 fn call_headings(mut d: Desk) { hit(mut d, .Char { ch: 'o' }, CMD_SHIFT) }
 
 /// The list as it reads: the chosen one in brackets, a star before the current one.
@@ -419,4 +420,267 @@ test "among thousands of headings the list still goes to the right one" {
     assert listed(d) == "[H1 Chapter 2999]"
     hit(mut d, .Enter, PLAIN)
     assert d.app.file().doc.caret_block() == .Some(29990) && is_drawn(d, shrike.view.block_id(29990))
+}
+test "a reload that changes several places keeps the choice among headings of the same name" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# A\n\n## Dup\n\nfirst\n\n# B\n\n## Dup\n\nsecond\n\n# End\n")])?
+        call_headings(mut d)
+        say(mut d, "dup")
+        hit(mut d, .Down, PLAIN)
+        assert listed(d) == "H2 Dup | [H2 Dup]"
+        rewritten(mut d, "# New\n\n## Dup\n\nnew\n\n# A\n\n## Dup\n\nfirst\n\n# B\n\n## Dup\n\nsecond\n\n# End changed\n")?
+        let picked = listed(d)
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 99) == 7u64
+        assert picked == "H2 Dup | H2 Dup | [H2 Dup]"
+    }
+}
+test "when the chosen heading is gone, one of the same name far away does not take its place" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# A\n\ntext\n\n# Dup\n\n# Neighbour\n\na\n\nb\n\nc\n\nd\n\n# Dup\n\nend\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H1 Dup]")
+        rewritten(mut d, "# A\n\ntext\n\n# Neighbour\n\na\n\nb\n\nc\n\nd\n\n# Dup\n\nend changed\n")?
+        assert listed(d).replace("*", "") == "H1 A | [H1 Neighbour] | H1 Dup"
+    }
+}
+test "a press on the box beside its headings leaves the keyboard in the field" {
+    let d = open("# First\n\nbody\n\n# Last\n")
+    call_headings(mut d)
+    click(mut d, headings_panel().child("hint"))
+    say(mut d, "last")
+    assert listed(d) == "[H1 Last]"
+    hit(mut d, .Enter, PLAIN)
+    assert d.app.file().doc.caret_block() == .Some(2)
+}
+test "Escape gives the keyboard back to the language of a new code block" {
+    let d = new_block("\n\n# Last")
+    say(mut d, "ru")
+    assert strip(d, 1) == "ru|st"
+    call_headings(mut d)
+    hit(mut d, .Escape, PLAIN)
+    say(mut d, "st")
+    assert text_now(d) == "one\n\n```rust\n\n```\n\n# Last"
+}
+test "Escape gives the find box its caret back" {
+    let d = open("# First\n\n# Last\n")
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    say(mut d, "lat")
+    hit(mut d, .Left, PLAIN)
+    call_headings(mut d)
+    say(mut d, "first")
+    hit(mut d, .Escape, PLAIN)
+    assert d.w.focused() == shrike.view.find_id()
+    say(mut d, "s")
+    assert d.app.file().find is .Some(f) && f.query == "last"
+}
+test "while reading, a heading that cannot get to the top is not the current one" {
+    let app = showing("# First\n\n${lines(50)}# Last\n")
+    app.set_reading(true)
+    let d = open_in(move app, 900.0, 1000.0)
+    call_headings(mut d)
+    say(mut d, "last")
+    hit(mut d, .Enter, PLAIN)
+    assert d.app.is_reading() && is_visible(d, 51) && below_top(d, 51) > 36.0
+    call_headings(mut d)
+    assert listed(d) == "[*H1 First] | H1 Last"
+}
+test "after a look at the reading mode the current heading is that of the caret again" {
+    let d = open("# First\n\nbody\n\n# Last\n")
+    click_block(mut d, 2)
+    call_headings(mut d)
+    assert listed(d).contains("[*H1 Last]")
+    hit(mut d, .Escape, PLAIN)
+    for _ in 0..2 { hit(mut d, .Char { ch: 'e' }, CMD) }
+    assert !d.app.is_reading() && d.app.file().doc.caret_block() == .Some(2)
+    call_headings(mut d)
+    assert listed(d) == "H1 First | [*H1 Last]"
+}
+test "the current heading is the same over an open find box" {
+    let d = reading(chapters(10))
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    let stop = rect(d, shrike.view.find_box()).h + 24.0
+    for _ in 0..110 {
+        if below_top(d, 10) > stop + 24.0 { wheel(mut d, 8.0) }
+    }
+    assert below_top(d, 10) >= stop && below_top(d, 10) <= stop + 36.0
+    call_headings(mut d)
+    settle(mut d)
+    assert listed(d).starts_with("H1 Chapter 0 | [*H1 Chapter 1]")
+}
+test "the whole title hides no other heading" {
+    let d = open("# ${"word ".repeat(30)}ONE\n\n# Two\n\n# Three\n")
+    call_headings(mut d)
+    let id = headings_panel().index(1)
+    let title = rect(d, id.child("title"))
+    let x = title.x + title.w / 2.0
+    let y = title.y + title.h / 2.0
+    send(mut d, ui.Input.Move { x, y })
+    let tip = rect(d, heading_tip())
+    let hidden = tip.contains(x, y)
+    send(mut d, ui.Input.Down { x, y })
+    send(mut d, ui.Input.Up { x, y })
+    assert !(hidden && d.app.file().doc.caret_block() == .Some(1))
+}
+test "a search looks at the whole of a shortened title" {
+    let d = open("# ${"word ".repeat(20)}FiNaL\n\n# Other\n")
+    call_headings(mut d)
+    say(mut d, "final")
+    assert text_of(d, headings_panel().child("top").child("count")) == "1 / 2"
+    hit(mut d, .Enter, PLAIN)
+    assert d.app.file().doc.caret_block() == .Some(0)
+}
+test "the heading gets to the top among blocks of all kinds, reading and editing" {
+    for mode in [true, false] {
+        let app = showing(mixed(200))
+        app.set_reading(mode)
+        let d = open_in(move app, 760.0, 650.0)
+        for goal in [172u64, 18, 194, 7] {
+            call_headings(mut d)
+            say(mut d, "Section ${goal}")
+            hit(mut d, .Enter, PLAIN)
+            assert d.app.file().doc.caret_block() == .Some(goal * 7)
+            assert is_at_top(d, goal * 7)
+        }
+    }
+}
+test "going to a heading puts the caret at the start of its text, however it is marked" {
+    for (s, want) in [("#\tTab", 2u64), ("# \tTab", 3), ("  Next\n---", 2), ("   # Next", 5), ("# **bold**", 2), ("# Deep\n", 2)] {
+        let d = open(s)
+        call_headings(mut d)
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.selection() ?? (99, 99)).1 == want
+    }
+}
+test "the fill is on the chosen heading" {
+    let d = open("# First\n\n# Last\n")
+    call_headings(mut d)
+    let panel = headings_panel()
+    let decl = d.w.slab.v.decl
+    let a = decl.find(panel.index(0)) ?? 0
+    let b = decl.find(panel.index(1)) ?? 0
+    let chosen = decl.style_of(a.to_u64()).bg
+    let plain = decl.style_of(b.to_u64()).bg
+    assert chosen != plain
+    hit(mut d, .Down, PLAIN)
+    let curr = d.w.slab.v.decl
+    assert curr.style_of((curr.find(panel.index(0)) ?? 0).to_u64()).bg == plain
+    assert curr.style_of((curr.find(panel.index(1)) ?? 0).to_u64()).bg == chosen
+}
+test "the wheel scrolls the list, not the page, and the choice stays" {
+    let d = open(chapters(30))
+    call_headings(mut d)
+    let row = rect(d, headings_panel().index(3))
+    send(mut d, ui.Input.Wheel { x: row.x + 80.0, y: row.y + 10.0, dy: 90.0 })
+    assert listed(d).starts_with("H1 Chapter 3 | ") && listed(d).ends_with("H1 Chapter 12") && scrolled(d) == 0.0
+    // Small steps add up, and it stops at the end.
+    for _ in 0..4 { send(mut d, ui.Input.Wheel { x: row.x + 80.0, y: row.y + 10.0, dy: 7.5 }) }
+    assert listed(d).starts_with("H1 Chapter 4 | ")
+    send(mut d, ui.Input.Wheel { x: row.x + 80.0, y: row.y + 10.0, dy: 9000.0 })
+    assert listed(d).ends_with("H1 Chapter 29") && !listed(d).contains("[")
+    // The keys go on from the choice and bring it back.
+    hit(mut d, .Down, PLAIN)
+    assert listed(d).contains("[H1 Chapter 1]")
+    send(mut d, ui.Input.Wheel { x: row.x + 80.0, y: row.y + 10.0, dy: 9000.0 })
+    click(mut d, headings_panel().index(29))
+    assert listed(d) == "closed" && d.app.file().doc.caret_block() == .Some(290)
+}
+test "a very long title is shown as far as the window has room for it" {
+    for (w, h) in [(800.0f32, 600.0f32), (300.0, 340.0)] {
+        let d = open_in(showing("# ${"word ".repeat(500)}END\n\n${chapters(12)}"), w, h)
+        d.app.bars = h - rect(d, shrike.view.scroll_id()).h
+        call_headings(mut d)
+        let (box, whole) = (rect(d, headings_panel()), rect(d, heading_tip()))
+        let page = rect(d, shrike.view.scroll_id())
+        assert whole.h > 0.0 && whole.y + whole.h <= box.y + box.h && box.y + box.h <= page.y + page.h
+    }
+}
+test "a list of languages goes out of sight while the headings are listed" {
+    let d = open("# One\n\n```rust\nx\n```\n")
+    click_block(mut d, 1)
+    d.app.files[0].open_language(false)
+    redraw(mut d)
+    assert word_rect(d, "typescript").w > 0.0
+    call_headings(mut d)
+    assert word_rect(d, "typescript").w <= 0.0
+    hit(mut d, .Escape, PLAIN)
+    assert word_rect(d, "typescript").w > 0.0
+}
+test "each new choice is told to a screen reader, with its place in the list" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("# One\n\n## Two\n")
+        let r = windowed(mut app)
+        defer r.close()
+        let t = shrike.app.Turn {}
+        go_on(mut r, mut app, mut t, 12)
+        assert t.told == ""
+        app.open_headings()
+        go_on(mut r, mut app, mut t, 1)
+        assert t.told == "One, level 1, current heading, 1 of 2"
+        app.step_headings(true)
+        go_on(mut r, mut app, mut t, 1)
+        assert t.told == "Two, level 2, 2 of 2"
+        app.search_headings("zz")
+        go_on(mut r, mut app, mut t, 1)
+        assert t.told == "No matching headings"
+        app.close_headings()
+        go_on(mut r, mut app, mut t, 1)
+        assert t.told == ""
+    }
+}
+test "the headings are not gathered again while the text is the same" {
+    let d = open(chapters(3000))
+    call_headings(mut d)
+    let before = std.perf.heap_allocs()
+    for _ in 0..10 { d.app.refresh_headings() }
+    // Gathering them takes one for each heading at least.
+    assert std.perf.heap_allocs() - before < 100
+}
+
+/// The most items that `a` and `b` have in common, in the same order.
+fn most_common(a: Vec<u64>, b: Vec<u64>) -> u64 {
+    let row: Vec<u64> = [0 for _ in 0..b.len() + 1]
+    for x in a {
+        let corner: u64 = 0
+        for j in 0..b.len() {
+            let above = row[j + 1]
+            row[j + 1] = if x == b[j] { corner + 1 } else { std.num.max(above, row[j]) }
+            corner = above
+        }
+    }
+    row[b.len()]
+}
+test "a block is found again in a changed text by what is before and after it" (seed: u64) {
+    let state = seed + 1
+    for _ in 0..60 {
+        let lists: Vec<Vec<u64>> = []
+        for _ in 0..2 {
+            let list: Vec<u64> = []
+            state = (state * 48271) % 2147483647
+            for _ in 0..state % 9 {
+                state = (state * 48271) % 2147483647
+                list.push(state % 4)
+            }
+            lists.push(move list)
+        }
+        let (n, m) = (lists[0].len(), lists[1].len())
+        let found: u64 = 0
+        let after: u64 = 0
+        for i in 0..n {
+            let r = shrike.state.moved_in(n, m, i) { a, b => lists[0][a] == lists[1][b] }
+            if r.now is .Some(k) {
+                assert lists[0][i] == lists[1][k] && k >= after
+                after = k + 1
+                found += 1
+            } else {
+                assert r.old.from <= i && i < r.old.to && r.old.to <= n && r.new.from <= r.new.to && r.new.to <= m && r.new.from >= after
+            }
+        }
+        assert found == most_common(lists[0], lists[1])
+    }
+}
+test "blocks of a wholly different text are nowhere" {
+    let r = shrike.state.moved_in(5000, 4000, 2500) { _, _ => false }
+    assert r.now is .None && r.old == (shrike.state.BlockRange { from: 0, to: 5000 }) && r.new == (shrike.state.BlockRange { from: 0, to: 4000 })
 }

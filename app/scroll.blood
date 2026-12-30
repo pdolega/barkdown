@@ -40,7 +40,9 @@ pub fn note_shown(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bo
 /// Takes note of which part of the page is visible, for the headings. `by_app` when
 /// that scrolled it, not the user.
 priv fn note_place(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, size: ui.Size, by_app: bool = false) {
-    app.files[app.active].note_whereabouts(visible(w, app, size), covered(w), by_app)
+    // The list of headings hides the find box, which still has its room.
+    let over = if app.headings is .Some(_) { app.file().whereabouts.covered } else { covered(w) }
+    app.files[app.active].note_whereabouts(visible(w, app, size), over, by_app)
 }
 
 /// How much of the page the find box lies over, from its upper edge.
@@ -126,7 +128,9 @@ pub fn turn_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
         app.on_page = shown
         scroll_to(mut w, page, app.file().offset)
     }
+    note_find_caret(w, mut app)
     note_place(w, mut app, w.draft.vp())
+    app.refresh_headings()
     make_room(mut w, mut app)
     follow_thumb(mut w, mut app)
     plan_page(mut w, mut app)
@@ -242,6 +246,23 @@ priv fn retry_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App,
         if settled && !id.is_none() && shrike.view.focus_target(app).is_none() { app.files[app.active].scroll.focus_turns = 0 }
     }
     if !settled { w.input_with(mut app, ui.Input.Focus { id }, shrike.view.draw, on_cmd) }
+    if app.file().scroll.focus_turns == 0 && std.mem.replace(mut app.back_to_find, false) && is_in_find(w, app) {
+        w.eph.caret = app.find_caret
+        w.eph.selection = app.find_selection
+    }
+}
+
+priv fn is_in_find(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool {
+    app.file().find is .Some(find) && w.focused() == shrike.view.find_field(find)
+}
+
+/// Remembers where the caret is in the find box, for when the list of headings has
+/// been in its place.
+priv fn note_find_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    if !app.back_to_find && app.headings is .None && is_in_find(w, app) {
+        app.find_caret = w.eph.caret
+        app.find_selection = w.eph.selection
+    }
 }
 
 priv fn block_in_sight(w: ui.Scene<shrike.view.Msg>, view: ui.Rect, f: shrike.state.OpenFile) -> Option<ui.Id> {

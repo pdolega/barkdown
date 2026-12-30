@@ -56,6 +56,8 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
         .HeadingsQuery { text } => app.search_headings(text)
         .HeadingsStep { down } => app.step_headings(down)
         .HeadingsGo { at } => app.go_to_choice(at)
+        .HeadingsRoll { top } => app.roll_headings(top)
+        .HeadingsStay => app.files[app.active].scroll.wait_for_focus()
         .StayOpen => app.leaving = .None
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
     }

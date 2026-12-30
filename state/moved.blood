@@ -1,0 +1,89 @@
+/// Where a block went when the text changed in several places at once.
+namespace shrike.state
+
+/// More changed blocks than this are taken as another text.
+priv const MOST_CHANGED: i64 = 800
+
+/// What became of a block: it is `now` this one, or else it was somewhere in `old`
+/// and what took the place of all that is `new`.
+@derive(Copy, Eq, Show)
+pub struct Moved {
+    pub now: Option<u64> = .None
+    pub old: BlockRange = BlockRange {}
+    pub new: BlockRange = BlockRange {}
+}
+
+/// Blocks `from` up to `to`.
+@derive(Copy, Eq, Show)
+pub struct BlockRange { pub from: u64 = 0, pub to: u64 = 0 }
+
+/// What became of block `i`, of the text that the page has, in `doc`.
+fn Page.moved(p: Page, doc: shrike.document.Document, i: u64) -> Moved {
+    let (n, old) = (doc.blocks.len(), p.spans.len())
+    let (head, tail) = p.unchanged(doc)
+    if i < head { return Moved { now: .Some(i) } }
+    if i >= old - tail { return Moved { now: .Some(i + n - old) } }
+    let m = moved_in(old - tail - head, n - tail - head, i - head) { a, b => p.is_same(doc, head + a, head + b) }
+    Moved { now: if m.now is .Some(k) { .Some(head + k) } else { .None }, old: BlockRange { from: head + m.old.from, to: head + m.old.to }, new: BlockRange { from: head + m.new.from, to: head + m.new.to } }
+}
+
+/// What became of item `i` of `n` in a list of `m`, going by the longest run of
+/// items that are in both in the same order (E. Myers, "An O(ND) Difference
+/// Algorithm").
+fn moved_in(n: u64, m: u64, i: u64, same: |u64, u64| -> bool) -> Moved {
+    let all = Moved { old: BlockRange { to: n }, new: BlockRange { to: m } }
+    let (rows, cols) = (n.to_i64(), m.to_i64())
+    // For each number of changes, how far each diagonal got before it.
+    let trace: Vec<Vec<i64>> = []
+    let far: Vec<i64> = [0, 0, 0]
+    let changes: i64 = 0
+    let done = false
+    while !done {
+        if changes > MOST_CHANGED { return all }
+        // Diagonal `k` is at `k + changes + 1`.
+        trace.push(far.clone())
+        let k = -changes
+        while k <= changes && !done {
+            let at = (k + changes + 1).to_u64()
+            let x = if k == -changes || k != changes && far[at - 1] < far[at + 1] { far[at + 1] } else { far[at - 1] + 1 }
+            while x < rows && x - k < cols && same(x.to_u64(), (x - k).to_u64()) { x += 1 }
+            far[at] = x
+            done = x >= rows && x - k >= cols
+            k += 2
+        }
+        if done { break }
+        // Room for one more diagonal at either end.
+        let wider: Vec<i64> = [0]
+        for x in far { wider.push(x) }
+        wider.push(0)
+        far = move wider
+        changes += 1
+    }
+    // Back from the end, along what is the same.
+    let out = all
+    let (x, y) = (rows, cols)
+    let goal = i.to_i64()
+    while changes >= 0 {
+        let k = x - y
+        let was = trace[changes.to_u64()]
+        let at = (k + changes + 1).to_u64()
+        let down = k == -changes || k != changes && was[at - 1] < was[at + 1]
+        let (from_x, from_y) = if changes == 0 { (0i64, 0i64) } else if down { (was[at + 1], was[at + 1] - k - 1) } else { (was[at - 1], was[at - 1] - k + 1) }
+        while x > from_x && y > from_y {
+            x -= 1
+            y -= 1
+            if x == goal { return Moved { now: .Some(y.to_u64()) } }
+            if x < goal {
+                out.old.from = (x + 1).to_u64()
+                out.new.from = (y + 1).to_u64()
+                return out
+            }
+            out.old.to = x.to_u64()
+            out.new.to = y.to_u64()
+        }
+        x = from_x
+        y = from_y
+        changes -= 1
+    }
+    out
+}

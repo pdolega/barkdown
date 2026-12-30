@@ -11,13 +11,19 @@ pub struct Headings {
     pub at: u64 = 0
     /// The one of `all` that the user is at; none above the first.
     pub current: Option<u64> = .None
+    /// How many of `hits` are above the visible part of the list, once that was
+    /// scrolled; until then it goes along with the choice.
+    pub top: Option<f32> = .None
     /// The text they are from, and how many blocks that had.
     version: u64
     blocks: u64
 }
 
-/// Where in the file the user is: at the caret, or after scrolling away from that
-/// at the upper edge of the page.
+/// What a heading without a text is called.
+pub const NO_TITLE: str = "Untitled heading"
+
+/// Where in the file the user is: at the caret, or after scrolling away from that,
+/// and always while reading, at the upper edge of the page.
 @derive(Copy)
 pub struct Whereabouts {
     at_caret: bool = false
@@ -39,7 +45,7 @@ priv const READING_LINE: f32 = 36.0
 pub fn OpenFile.note_whereabouts(mut f: OpenFile, view: Visible, covered: f32, by_app: bool = false) {
     let caret = f.caret()
     let w = f.whereabouts
-    let at_caret = if caret != w.caret { !f.reading } else { w.at_caret && (by_app || view.offset == w.view.offset) }
+    let at_caret = caret != w.caret || w.at_caret && (by_app || view.offset == w.view.offset)
     f.whereabouts = Whereabouts { at_caret, caret, view, covered }
 }
 
@@ -55,8 +61,7 @@ priv fn OpenFile.caret(f: OpenFile) -> Option<u64> { if f.doc.selection() is .So
 priv fn OpenFile.block_here(f: OpenFile) -> Option<u64> {
     let w = f.whereabouts
     // The caret may have moved since.
-    let at_caret = if f.caret() != w.caret { !f.reading } else { w.at_caret }
-    if at_caret && f.caret_block() is .Some(block) { return .Some(block) }
+    if !f.reading && (w.at_caret || f.caret() != w.caret) && f.caret_block() is .Some(block) { return .Some(block) }
     if f.page.heights.is_empty() { return .None }
     let line = (w.view.offset + w.covered + READING_LINE).to_f64()
     .Some(f.page.find(w.view.top, f.page.drawn_editor(), { _, end => end > line }).0)
@@ -76,7 +81,6 @@ pub fn App.open_headings(mut app: App) {
     app.switcher = .None
     app.about = false
     let ix = app.active
-    app.files[ix].close_language()
     app.files[ix].dragging = false
     app.files[ix].pressed = .None
     app.files[ix].doc.compose("", 0)
@@ -88,6 +92,7 @@ pub fn App.open_headings(mut app: App) {
 /// Closes it and changes nothing; the keyboard goes back to where it was.
 pub fn App.close_headings(mut app: App) {
     app.headings = .None
+    app.back_to_find = true
     app.files[app.active].scroll.wait_for_focus()
 }
 
@@ -98,6 +103,7 @@ pub fn App.search_headings(mut app: App, query: str) {
     h.query = query.clone()
     h.filter()
     h.at = if query.is_empty() { h.current ?? 0 } else { 0 }
+    h.top = .None
     app.headings = .Some(move h)
 }
 
@@ -111,6 +117,15 @@ pub fn App.step_headings(mut app: App, down: bool) {
     let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
     let n = h.hits.len()
     if n > 0 { h.at = (h.at + (if down { 1 } else { n - 1 })) % n }
+    h.top = .None
+    app.headings = .Some(move h)
+}
+
+/// Scrolls the list so that `top` of them are above its visible part. The choice
+/// stays.
+pub fn App.roll_headings(mut app: App, top: f32) {
+    let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
+    h.top = .Some(top)
     app.headings = .Some(move h)
 }
 
@@ -134,48 +149,75 @@ pub fn App.go_to_choice(mut app: App, at: Option<u64>) {
 /// the page, which is still read or edited as before.
 priv fn OpenFile.jump_to(mut f: OpenFile, block: u64) {
     f.doc.point_at(f.doc.blocks[block].start + shrike.blocks.title_start(f.doc.text[f.doc.blocks[block].start..f.doc.blocks[block].end]))
+    f.close_language()
     f.in_find = false
     f.goal_x = .None
     f.scroll.to_caret = true
     f.scroll.to_top = true
     f.scroll.wait_for_focus()
-    // Also while reading, and where the page ends too soon to put it at the top.
+    // Also where the page ends too soon to put it at the top.
     f.keep_whereabouts()
     f.whereabouts.at_caret = true
+}
+
+/// What a screen reader says about number `i` of the list.
+pub fn Headings.spoken(h: Headings, i: u64) -> str {
+    let heading = h.all[h.hits[i]]
+    "${if heading.title.is_empty() { NO_TITLE } else { heading.title }}, level ${heading.level}${if h.current == .Some(h.hits[i]) { ", current heading" } else { "" }}"
+}
+
+/// What there is instead of a list.
+pub fn Headings.empty_text(h: Headings) -> str { if h.all.is_empty() { "No headings in this file" } else { "No matching headings" } }
+
+/// What Enter goes to, to be said aloud each time that changes, as the keyboard
+/// stays in the field; "" while the box is closed.
+pub fn App.headings_told(app: App) -> str {
+    let .Some(h) = app.headings else { return "" }
+    if h.hits.is_empty() { h.empty_text() } else { "${h.spoken(h.at)}, ${h.at + 1} of ${h.hits.len()}" }
 }
 
 // --- When the text changes meanwhile ------------------------------------------
 
 /// Brings the box up to date with the text and with where the user is. The choice
-/// stays on its heading.
+/// stays on its heading. Comes before the page takes over a new text, as that knows
+/// the one before.
 pub fn App.refresh_headings(mut app: App) {
     let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
     let ix = app.active
     if h.version != app.files[ix].doc.version {
-        let kept = app.files[ix].doc.kept_since(h.version)
-        let n = app.files[ix].doc.blocks.len()
-        h.take(shrike.blocks.headings(app.files[ix].doc.blocks, app.files[ix].doc.text), kept, n)
+        let moved: Option<Moved> = if h.at < h.hits.len() { .Some(app.files[ix].moved(h.all[h.hits[h.at]].block, h.version, h.blocks)) } else { .None }
+        h.take(shrike.blocks.headings(app.files[ix].doc.blocks, app.files[ix].doc.text), moved)
         h.version = app.files[ix].doc.version
+        h.blocks = app.files[ix].doc.blocks.len()
     }
     h.current = app.files[ix].heading_here(h.all)
     app.headings = .Some(move h)
 }
 
-/// Goes on with the headings `all` of a text of `n` blocks, of which the first and
-/// last so many are `kept`.
-priv fn Headings.take(mut h: Headings, move all: Vec<shrike.blocks.Heading>, kept: shrike.blocks.Kept, n: u64) {
-    let was: Option<u64> = if h.at < h.hits.len() { .Some(h.hits[h.at]) } else { .None }
-    let goal: Option<u64> = .None
+/// What became of block `i`, of the `blocks` there were at `version`.
+priv fn OpenFile.moved(f: OpenFile, i: u64, version: u64, blocks: u64) -> Moved {
+    if f.page.version == version && f.page.spans.len() == blocks { return f.page.moved(f.doc, i) }
+    // The page has not drawn that text.
+    let n = f.doc.blocks.len()
+    let kept = f.doc.kept_since(version)
+    let head = std.num.min(kept.head, std.num.min(blocks, n))
+    let tail = std.num.min(kept.tail, std.num.min(blocks, n) - head)
+    let now: Option<u64> = if i < head { .Some(i) } else if i >= blocks - tail { .Some(i + n - blocks) } else { .None }
+    Moved { now, old: BlockRange { from: head, to: blocks - tail }, new: BlockRange { from: head, to: n - tail } }
+}
+
+/// Goes on with the headings `all`; the block of the choice has `moved`.
+priv fn Headings.take(mut h: Headings, move all: Vec<shrike.blocks.Heading>, moved: Option<Moved>) {
     let near: u64 = 0
-    if was is .Some(k) {
-        goal = h.now_at(k, all, kept, n)
-        near = if goal is .Some(i) { all[i].block } else { std.num.min(h.all[k].block, n - std.num.min(kept.tail, n)) }
+    if moved is .Some(m) {
+        let k = h.hits[h.at]
+        let last = std.num.max(m.new.to, m.new.from + 1) - 1
+        near = m.now ?? (if h.now_at(k, all, m) is .Some(i) { all[i].block } else { std.num.min(m.new.from + (h.all[k].block - m.old.from), last) })
     }
     h.all = move all
-    h.blocks = n
     h.filter()
     h.at = 0
-    if was is .None { return }
+    if moved is .None { return }
     // The nearest one left in the list, when it is gone from there.
     let least = std.u64.MAX
     for i in 0..h.hits.len() {
@@ -188,20 +230,14 @@ priv fn Headings.take(mut h: Headings, move all: Vec<shrike.blocks.Heading>, kep
     }
 }
 
-/// Which of `all` is what was heading `k`: in the same block when that did not
-/// change, else with the same text, else in its place when it was only renamed.
-priv fn Headings.now_at(h: Headings, k: u64, all: Vec<shrike.blocks.Heading>, kept: shrike.blocks.Kept, n: u64) -> Option<u64> {
-    let block = h.all[k].block
-    let head = std.num.min(kept.head, std.num.min(h.blocks, n))
-    let tail = std.num.min(kept.tail, std.num.min(h.blocks, n) - head)
-    if block < head { return all.find_index({ a => a.block == block }) }
-    if block >= h.blocks - tail { return all.find_index({ a => a.block == block + n - h.blocks }) }
-    let old = [i for i in 0..h.all.len() if h.all[i].block >= head && h.all[i].block < h.blocks - tail]
-    let new = [i for i in 0..all.len() if all[i].block >= head && all[i].block < n - tail]
+/// Which of `all` is what was heading `k`, whose block is not there any more as it
+/// was: the one with the same text among those that took its place, else the one in
+/// its place when it was only renamed.
+priv fn Headings.now_at(h: Headings, k: u64, all: Vec<shrike.blocks.Heading>, m: Moved) -> Option<u64> {
+    let old = [i for i in 0..h.all.len() if h.all[i].block >= m.old.from && h.all[i].block < m.old.to]
+    let new = [i for i in 0..all.len() if all[i].block >= m.new.from && all[i].block < m.new.to]
     let old_same = [i for i in old if h.all[i].title == h.all[k].title && h.all[i].level == h.all[k].level]
     let same = [i for i in new if all[i].title == h.all[k].title && all[i].level == h.all[k].level]
-    let rank = old_same.find_index({ i => i == k }) ?? 0
-    if same.len() == old_same.len() { return .Some(same[rank]) }
-    if new.len() == old.len() { return .Some(new[old.find_index({ i => i == k }) ?? 0]) }
-    if same.is_empty() { .None } else { .Some(same[std.num.min(rank, same.len() - 1)]) }
+    if !same.is_empty() && same.len() == old_same.len() { return .Some(same[old_same.find_index({ i => i == k }) ?? 0]) }
+    if new.len() == old.len() && same.is_empty() { .Some(new[old.find_index({ i => i == k }) ?? 0]) } else { .None }
 }
