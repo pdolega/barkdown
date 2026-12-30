@@ -31,7 +31,7 @@
   </svg>
 
   <div class="sheet">
-    <span class="brush" role="img" aria-label="Ink painting of a shrike on a tall bare branch over reeds"></span>
+    <div class="art" role="img" aria-label="Ink painting of a shrike on a tall bare branch over reeds"><span class="brush"></span></div>
     <div class="page">
       <header class="top">
         <a class="word" href="/">Shrike <svg class="seal" aria-hidden="true"><use href="#seal"/></svg></a>
@@ -43,7 +43,7 @@
 
       <main>
         <section class="hero">
-          <span class="brush" role="img" aria-label="Ink painting of a shrike on a bare branch"></span>
+          <div class="art" role="img" aria-label="Ink painting of a shrike on a bare branch"><span class="brush"></span></div>
           <h1>One pane. <em>Room to write.</em></h1>
           <p class="lead">Blazingly fast minimalistic Markdown editor for macOS, written in Blood.</p>
 
@@ -67,6 +67,11 @@
         </section>
 
         <figure class="preview">
+          <div class="modes meta" role="radiogroup" aria-labelledby="caption">
+            <label id="filming" hidden><input type="radio" name="preview" id="showing" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" d="M-5-7L7 0L-5 7Z"/></svg>Film</label>
+            <label><input type="radio" name="preview" id="light" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle r="4"/><path d="M0-7V-9M0 7V9M7 0H9M-7 0H-9M5 5L6.5 6.5M-5 5L-6.5 6.5M5-5L6.5-6.5M-5-5L-6.5-6.5"/></g></svg>Light</label>
+            <label><input type="radio" name="preview" id="dark" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M2-8A8 8 0 1 0 8 3A8 8 0 0 1 2-8Z"/></svg>Dark</label>
+          </div>
           <div class="window">
             <div class="note">
               <p class="title meta">field-notes.md</p>
@@ -78,23 +83,16 @@
                 <p class="last">By noon the ice had gone. The bird was still there.</p>
               </div>
             </div>
-            <!-- `data-film` takes the address of the film. It loads and plays on a click, never by itself. -->
+            <!-- Not offered until `data-film` has the address of the film. It loads and plays on a click, never by itself. -->
             <div class="film" id="film">
               <button type="button" id="play" data-film="" aria-label="Play the film, 30 seconds">
                 <span class="brush" aria-hidden="true"></span>
                 <svg class="play" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="41" fill="#192227" fill-opacity=".72" stroke="#F7F4EC" stroke-width="1.5"/><path fill="#F7F4EC" d="M34 27L60 42L34 57Z"/></svg>
               </button>
-              <p class="says" id="says" role="status">Shrike in 30 seconds</p>
+              <p class="says" aria-hidden="true">Shrike in 30 seconds</p>
             </div>
           </div>
-          <div class="under">
-            <figcaption class="meta" id="caption">Editor preview</figcaption>
-            <div class="modes meta" role="radiogroup" aria-labelledby="caption">
-              <label id="filming" hidden><input type="radio" name="preview" id="showing" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" d="M-5-7L7 0L-5 7Z"/></svg>Film</label>
-              <label><input type="radio" name="preview" id="light" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle r="4"/><path d="M0-7V-9M0 7V9M7 0H9M-7 0H-9M5 5L6.5 6.5M-5 5L-6.5 6.5M5-5L6.5-6.5M-5-5L-6.5-6.5"/></g></svg>Light</label>
-              <label><input type="radio" name="preview" id="dark" autocomplete="off"><svg viewBox="-10 -10 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M2-8A8 8 0 1 0 8 3A8 8 0 0 1 2-8Z"/></svg>Dark</label>
-            </div>
-          </div>
+          <figcaption class="meta" id="caption">Editor preview</figcaption>
         </figure>
 
         <section class="notes" aria-label="Highlights">
@@ -105,7 +103,7 @@
         </section>
 
         <section class="credit">
-          <span class="brush" aria-hidden="true"></span>
+          <div class="art" aria-hidden="true"><span class="brush"></span></div>
           <h2><em>Shrike in a Barren Tree</em></h2>
           <p class="meta">Miyamoto Musashi · Public domain</p>
           <p>Based on &amp; inspired by <a href="https://github.com/mostr/barkdown">mostr/barkdown</a></p>

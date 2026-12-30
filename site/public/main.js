@@ -8,21 +8,18 @@ const follow = () => { if (!at("showing").checked) at(night.matches ? "dark" : "
 night.addEventListener("change", follow);
 follow();
 
-// The film is the third thing to show there. Until `data-film` has its address,
-// a click only says that it is still to come.
-at("filming").hidden = false;
-at("play").addEventListener("click", () => {
-  const address = at("play").dataset.film;
-  if (!address) {
-    at("says").textContent = "The film is coming soon";
-    return;
-  }
-  const film = document.createElement("video");
-  Object.assign(film, { src: address, controls: true, autoplay: true, playsInline: true });
-  for (const other of [at("light"), at("dark")]) other.addEventListener("change", () => film.pause());
-  at("film").replaceChildren(film);
-  film.focus();
-});
+// The film is a third thing to show there, once `data-film` has its address.
+const address = at("play").dataset.film;
+if (address) {
+  at("filming").hidden = false;
+  at("play").addEventListener("click", () => {
+    const film = document.createElement("video");
+    Object.assign(film, { src: address, controls: true, autoplay: true, playsInline: true, ariaLabel: "Shrike in 30 seconds" });
+    for (const other of [at("light"), at("dark")]) other.addEventListener("change", () => film.pause());
+    at("film").replaceChildren(film);
+    film.focus();
+  });
+}
 
 const release = await latest();
 if (release.version) {

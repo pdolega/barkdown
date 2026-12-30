@@ -24,12 +24,15 @@ a:hover { text-decoration-thickness: 2px; }
 [hidden] { display: none !important; }
 
 /* Musashi's ink without his paper: it takes the colour of the page's own ink. */
-.brush { display: block; aspect-ratio: 885 / 2048; background: var(--ink); mask: url(/ink.webp) 0 0 / 100% 100%; pointer-events: none; }
+.brush { display: block; aspect-ratio: 885 / 2048; background: var(--ink); mask: url(/ink.webp) 0 0 / 100% 100%; }
+
+/* The painting is cut off where it leaves the page. Text never is, however large the reader makes it. */
+.art { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
 
 /* As long as the page, with room on its left for the text. Its left edge, where the scan ends, fades. */
-.sheet { position: relative; overflow: clip; }
-.sheet > .brush { position: absolute; top: 0; right: calc(max(-330px, min((100vw - 1440px) * .72, (100vw - 1440px) / 2)) - 40px); height: 100%; mask-image: url(/ink.webp), linear-gradient(to right, transparent, rgb(0 0 0 / .12) 7%, rgb(0 0 0 / .55) 17%, #000 30%); mask-composite: intersect; }
-.hero > .brush, .credit > .brush { display: none; }
+.sheet { position: relative; }
+.sheet > .art .brush { position: absolute; top: 0; right: calc(max(-330px, min((100vw - 1440px) * .72, (100vw - 1440px) / 2)) - 40px); height: 100%; mask-image: url(/ink.webp), linear-gradient(to right, transparent, rgb(0 0 0 / .12) 7%, rgb(0 0 0 / .55) 17%, #000 30%); mask-composite: intersect; }
+.hero > .art, .credit > .art { display: none; }
 
 .page { position: relative; width: calc(100% - 2 * var(--margin)); max-width: 1176px; margin: 0 auto; }
 .symbols { position: absolute; }
@@ -45,7 +48,7 @@ nav { display: flex; gap: clamp(28px, 3vw, 44px); font: 16px/24px var(--mono); }
 .top .external { margin-left: 6px; }
 
 .hero { padding: 72px 0; }
-.hero > :not(.brush), .credit > :not(.brush) { position: relative; }
+.hero > :not(.art), .credit > :not(.art) { position: relative; }
 h1 { margin-left: -4px; font-size: clamp(51px, 6.111vw, 88px); font-weight: 400; line-height: 1.0455; letter-spacing: -.0364em; }
 h1 em { display: block; }
 .lead { max-width: 19em; margin: 28px 0 32px; font-size: 25px; line-height: 34px; }
@@ -91,14 +94,17 @@ h1 em { display: block; }
 .film .play { position: absolute; inset: 0; width: 84px; height: 84px; margin: auto; }
 .film button:hover circle { fill-opacity: 1; }
 .film video { display: block; width: 100%; height: 100%; }
-.says { position: absolute; left: 24px; bottom: 18px; font-size: 14px; line-height: 20px; pointer-events: none; }
+.says { position: absolute; left: 16px; bottom: 14px; padding: 4px 8px; background: #192227; font-size: 14px; line-height: 20px; pointer-events: none; }
 
-.under { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 24px; }
-.modes { display: flex; gap: 24px; }
+/* In the page's order the switch comes first, so that Tab goes from Film to its button. */
+.preview { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 24px; }
+.window { flex: 0 0 100%; }
+.modes { order: 1; display: flex; flex-wrap: wrap; gap: 0 24px; }
 .modes label { display: flex; align-items: center; gap: 10px; height: 38px; border-bottom: 2px solid transparent; cursor: pointer; }
 .modes label:has(:checked) { border-color: var(--ink); color: var(--ink); }
 .modes input { position: absolute; opacity: 0; pointer-events: none; }
 .modes svg { width: 20px; height: 20px; }
+@media (forced-colors: active) { .modes label:not(:has(:checked)) { border-color: Canvas; } }
 
 h2 { font-size: 28px; font-weight: 400; line-height: 34px; letter-spacing: -.7px; }
 .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; padding-top: 72px; }
@@ -116,15 +122,16 @@ footer > a { display: none; }
 
 /* The painting no longer fits beside the text: the bird stays at the top, the reeds at the end. */
 @media (max-width: 1120px) {
-  .sheet > .brush { display: none; }
-  .hero > .brush, .credit > .brush { display: block; position: absolute; }
-  .hero { --wide: max(440px, 72vw); position: relative; margin-right: calc(-1 * var(--margin)); padding: 40px var(--margin) 44px 0; overflow: clip; }
-  .hero > .brush { top: calc(-.225 * var(--wide)); right: calc(-.493 * var(--wide)); width: var(--wide); }
+  .sheet > .art { display: none; }
+  .hero > .art, .credit > .art { display: block; }
+  .hero .brush, .credit .brush { position: absolute; }
+  .hero { --wide: max(440px, 72vw); position: relative; margin-right: calc(-1 * var(--margin)); padding: 40px var(--margin) 44px 0; }
+  .hero .brush { top: calc(-.225 * var(--wide)); right: calc(-.493 * var(--wide)); width: var(--wide); }
   .lead { max-width: 14em; }
   .preview, .notes, .details { width: 100%; }
   .notes { padding-top: 64px; }
-  .credit { width: auto; min-height: min(176px + 74vw, 660px); margin: 64px calc(-1 * var(--margin)) 0; padding: 0 var(--margin); overflow: clip; }
-  .credit > .brush { bottom: 0; left: 0; width: min(112vw, 700px); mask-image: url(/ink.webp), linear-gradient(transparent 64%, #000 74%); mask-composite: intersect; }
+  .credit { width: auto; min-height: min(176px + 74vw, 660px); margin: 64px calc(-1 * var(--margin)) 0; padding: 0 var(--margin); }
+  .credit .brush { bottom: 0; left: 0; width: min(112vw, 700px); mask-image: url(/ink.webp), linear-gradient(transparent 64%, #000 74%); mask-composite: intersect; }
   footer { justify-content: space-between; gap: 16px; padding: 32px 0; border-top: 1px solid var(--rule); }
   footer > a { display: block; }
   footer nav { color: var(--quiet); }
@@ -151,7 +158,7 @@ footer > a { display: none; }
   .text .h1 { margin-bottom: 20px; font-size: 23px; }
   .text .h2 { margin: 20px 0 12px; font-size: 19px; }
   .last::after { width: 1.5px; height: 20px; vertical-align: -5px; }
-  .modes { gap: 20px; }
+  .modes { gap: 0 20px; }
 
   .notes { grid-template-columns: 1fr; gap: 32px; }
   .notes div { display: grid; grid-template-columns: 40px 1fr; align-items: baseline; }
@@ -171,4 +178,5 @@ footer > a { display: none; }
   .top nav { gap: 16px; }
   .top .external { display: none; }
   .button { padding: 0 16px; }
+  #date { white-space: normal; }
 }
