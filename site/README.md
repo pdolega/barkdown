@@ -8,7 +8,7 @@ The website of Shrike: plain files in `public/`, and one [Pages Function](https:
 | `public/release.js` | What the page offers, from GitHub's answer about the latest release |
 | `public/film.js` | Runs the film: which one, and when |
 | `public/ink.webp` | Musashi's painting without its paper: only how dark the ink is, as transparency. The page fills it with its own ink colour, light or dark |
-| `functions/download.js` | `/download`: sends the click to `Shrike-<version>.zip`, of the version that the page shows or else of the latest release |
+| `functions/download.js` | `/download`: sends the click to `Shrike-<version>.zip`, of the version that the page shows or else of the latest release. To GitHub's page for that one while its zip is not there |
 | `test/` | `node --test` in this folder runs them (Node 22.7 or newer) |
 
 To see it as Cloudflare serves it, in this folder:
@@ -32,7 +32,7 @@ A private repository answers 404 to everyone, so its releases do not show, and i
 
 ## The film
 
-Shrike at work, 21 seconds in a loop, without sound. Its paper is the page's, so it has no frame. There are two, `film-light.mp4` and `film-dark.mp4`, equally long and in step, and a still picture of each (`.png`).
+Shrike at work, 17 seconds in a loop, without sound. It fades from bare paper and back to it, within the first and the last half second. Its paper is the page's, so it has no frame. There are two, `film-light.mp4` and `film-dark.mp4`, equally long and in step, and a still picture of each (`.png`).
 
 - A visitor gets only the one in the colours in use, once it is in view. Out of view it stops.
 - A click on it, or Space or Enter, stops it and starts it again.
