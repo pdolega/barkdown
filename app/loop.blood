@@ -122,7 +122,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if move r.take_slot(slot) is .Some(lease) {
                     defer r.restore_slot(slot, move lease)
                     // A probe is thrown away: the change would never be shown.
-                    if !lease.session.scene.draft.is_probe { let _ = write_count(mut app, t.locale) }
+                    if !lease.session.scene.draft.is_probe { let _ = write_count(mut app, t.locale, false) }
                     if lease.session.scene.draft.is_probe && lease.session.scene.focused() != shrike.view.scrollbar_id() { t.typing = typing_in(lease.session.scene, app) }
                     draw_page(mut lease.session.scene, mut app)
                 }
@@ -176,7 +176,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
     let changed = look && check_files(mut app)
     if look && save_settings(mut app) { changed = true }
     // The number format may be changed in System Settings at any time.
-    if look && write_count(mut app, t.locale) { changed = true }
+    if look && write_count(mut app, t.locale, true) { changed = true }
     for job in move std.mem.take(mut app.work) {
         changed = true
         use_clipboard(r.window_handle(ui.app.MAIN), mut app, job)
@@ -190,9 +190,10 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
 }
 
 /// Writes the word count of the file being shown the way macOS writes numbers
-/// now. True when that is not what it was.
-priv fn write_count(mut app: shrike.state.App, locale: str) -> bool needs { Mac } {
+/// now, if it is another count or `anew`. True when that is not what it was.
+priv fn write_count(mut app: shrike.state.App, locale: str, anew: bool) -> bool needs { Mac } {
     let n = app.file().doc.words()
+    if !anew && app.counted is .Some((of, _)) && of == n { return false }
     let now = Option.Some((n, format_count(n, locale)))
     if app.counted == now { return false }
     app.counted = move now
