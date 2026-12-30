@@ -76,9 +76,6 @@ priv fn selected_in(doc: shrike.document.Document, ix: u64) -> Option<(u64, u64)
     if lo == hi || lo >= doc.blocks[ix].end || hi <= doc.blocks[ix].start { .None } else { .Some((lo, hi)) }
 }
 
-/// So wide that no text wraps.
-priv const ENDLESS: f32 = 1000000.0
-
 /// What is selected, as it is drawn; blocks are a blank line apart. It may reach
 /// past what is drawn, so it is put together from the blocks themselves.
 pub fn selected_text(app: shrike.state.App) -> str {
@@ -95,8 +92,8 @@ pub fn selected_text(app: shrike.state.App) -> str {
     out
 }
 
-/// Puts together what `lo..hi` of the document is drawn as in one block, with the
-/// same result as `shrike.layout.drawn_text` of its rows where no line wraps.
+/// Puts together what `lo..hi` of the document is drawn as in one block: without
+/// Markdown, wrapped lines in one, the cells of a table apart by tabs.
 priv struct Copying {
     pen: Pen
     lo: u64
@@ -138,20 +135,16 @@ priv fn Copying.add(mut c: Copying, node: shrike.blocks.Node) {
         .Heading { runs, .. } | .Para { runs } => c.add_runs(runs, "\n")
         .Code { text, lines, .. } => c.add_lines(if text.ends_with("\n") { text[0..text.len() - 1] } else { text }, lines)
         .Raw { text, lines } => c.add_lines(text.trim_end(), lines)
-        // Whether it can be drawn shows only then. If not, it is code.
+        // A drawing is taken whole or not at all. One that cannot be drawn is code.
         .Diagram { text, lines, .. } => {
             let b = c.pen.app.file().doc.blocks[c.pen.block]
             let code = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
             // All of it reads the same either way, but for blank lines at its end.
             if c.lo <= b.start && c.hi >= b.end && code.len() == code.trim_end().len() { return c.add_lines(code, lines) }
-            let aside = ui.View.new<Msg>(256, ENDLESS, ENDLESS)
-            aside.begin()
-            let ink = Pen { app: c.pen.app, block: c.pen.block }
-            aside.col("aside", ui.Box { w: .Fill }) { mut v => { let _ = ink.render(node, Spot { width: ENDLESS }, mut v) } }
-            if !ink.rows.any({ r => r.pieces.any({ piece => piece.whole }) }) { return c.add_lines(code, lines) }
-            let whole = shrike.layout.drawn_text(ink.rows, c.lo, c.hi)
+            let _ = diagram_scene(text, diagram_style(true, std.f32.MAX)) catch { _ => return c.add_lines(code, lines) }
             c.new_line("\n")
-            if !whole.is_empty() { c.take(whole) }
+            let src = c.pen.diagram_span(text.trim_end(), lines)
+            if src.start < c.hi && src.end > c.lo { c.take(text.trim_end()) }
         }
         .Rule => ()
         .Quote { children } => for child in children { c.add(child) }

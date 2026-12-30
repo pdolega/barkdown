@@ -168,7 +168,7 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<shrike.blocks.Run>, size: f32, at: Spot
         v.row_ix(i, ui.Box { h: .Fixed(h), align: if h > text_h { .End } else { .Start } }) { mut v =>
             render_line(lines[i], ui.Rect.new(inset, h - text_h, at.width, text_h), size, at.quiet, look, mut v)
         }
-        p.rows.push(shrike.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: look.serif, follows: if i == 0 || shrike.layout.is_broken(lines[i - 1]) { .Line } else { .Space } })
+        p.rows.push(shrike.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: look.serif })
         y += h
     }
     y - at.y
@@ -271,8 +271,7 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<shrike.layout.SourceRow>, lin
     let line: u64 = 0
     let from: u64 = 0
     for i in 0..rows.len() {
-        let wraps = shrike.layout.is_soft_wrap(rows, i)
-        if !wraps {
+        if !shrike.layout.is_soft_wrap(rows, i) {
             from = p.line_at(lines, line)
             line += 1
         }
@@ -292,7 +291,7 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<shrike.layout.SourceRow>, lin
                 v.text("t", if r.pieces.is_empty() { " " } else { shrike.layout.text_of(r.pieces) }, style)
             }
         }
-        p.rows.push(shrike.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: move r.pieces, at: from, follows: if wraps { .Direct } else { .Line } })
+        p.rows.push(shrike.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: move r.pieces, at: from })
     }
     end
 }

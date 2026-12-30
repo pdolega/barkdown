@@ -12,25 +12,8 @@ pub struct RenderedRow {
     pub pieces: Vec<Piece> = []
     /// Where in the document it is, when it has no pieces to say so.
     pub at: u64 = 0
-    pub follows: Follows = .Line
-    /// An empty table cell: there for copying, nothing to click on.
-    pub is_void: bool = false
     /// Its text is in the serif, whose letters differ in width.
     pub serif: bool = false
-}
-
-/// How a row goes on from the one above.
-@derive(Copy, Eq, Show)
-pub enum Follows {
-    /// A line of its own: a new paragraph, item, table row or line of code, or
-    /// what comes after a forced break.
-    Line
-    /// The next cell of the table row.
-    Cell
-    /// The same text, a space being left out where it wrapped.
-    Space
-    /// The same line of code, which keeps its spaces.
-    Direct
 }
 
 /// The link target drawn at a point.
@@ -89,35 +72,12 @@ pub fn marked(rows: Vec<RenderedRow>, lo: u64, hi: u64, or_near: bool = false) -
     out
 }
 
-/// The source `lo..hi` as it is drawn: without Markdown, wrapped lines in one,
-/// the cells of a table apart by tabs.
-pub fn drawn_text(rows: Vec<RenderedRow>, lo: u64, hi: u64) -> str {
-    let out = ""
-    let any = false
-    for r in rows {
-        let line = ""
-        // An empty cell or line of code has nothing to take but itself.
-        let taken = r.pieces.is_empty() && r.at >= lo && r.at < hi
-        for p in r.pieces {
-            if p.src.start >= hi || p.src.end <= lo || p.hard || !p.picture.is_none() { continue }
-            line.push(if p.is_plain() { p.text[std.num.max(lo, p.src.start) - p.src.start..std.num.min(hi, p.src.end) - p.src.start] } else { p.text })
-            taken = true
-        }
-        if !taken { continue }
-        if any { out.push(match r.follows { .Direct => "", .Space => " ", .Line => "\n", .Cell => "\t" }) }
-        out.push(line)
-        any = true
-    }
-    out
-}
-
 /// The row closest to a point: first by height, then by side (table cells).
 priv fn nearest(rows: Vec<RenderedRow>, x: f32, y: f32) -> u64 {
     let pick: u64 = 0
     let best = std.f32.MAX
     for i in 0..rows.len() {
         let r = rows[i]
-        if r.is_void { continue }
         let dy: f32 = if y < r.y { r.y - y } else if y >= r.y + r.h { y - r.y - r.h + 0.5 } else { 0.0 }
         let dx: f32 = if x < r.x { r.x - x } else if x > r.x + r.w { x - r.x - r.w } else { 0.0 }
         let far = dy * 10000.0 + dx

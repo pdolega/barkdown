@@ -52,8 +52,10 @@ priv fn diagram_style(light: bool, width: f32) -> mermaid.Style {
     }
 }
 
+/// Fails with `.Empty` when it is only begun, so far.
 priv fn diagram_scene(text: str, style: mermaid.Style) -> mermaid.Scene fails { mermaid.Error } {
     let scene = mermaid.layout_with(mermaid.parse(text)?, style, MonoMeasure {})?
+    if scene.labels.is_empty() && scene.strokes.is_empty() { fail mermaid.Error.Empty }
     for n in scene.nodes { keep_readable(mut scene.labels, n.rect, n.style) }
     for s in scene.subgraphs { keep_readable(mut scene.labels, s.title_rect, s.style) }
     // Lifelines are to stay behind the messages, as the frames do.
@@ -93,8 +95,6 @@ priv fn reason(e: mermaid.Error) -> str {
 fn Pen.render_diagram(mut p: Pen, text: str, lines: Vec<u64>, language: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
     let scene = diagram_scene(text, diagram_style(look.light, at.width / look.scale)) catch { e => return p.render_code(text, lines, language, reason(e), at, mut v) }
-    // Only begun, so far.
-    if scene.labels.is_empty() && scene.strokes.is_empty() { return p.render_code(text, lines, language, "", at, mut v) }
     let zoom = std.num.min(look.scale, at.width / scene.width)
     let size = ui.Size { w: scene.width * zoom, h: scene.height * zoom }
     let inset = (at.width - size.w) / 2.0
@@ -109,11 +109,16 @@ fn Pen.render_diagram(mut p: Pen, text: str, lines: Vec<u64>, language: str, at:
         }
     }
     let body = text.trim_end()
-    let from = p.line_at(lines, 0)
-    let rows = std.text.split(body, "\n")
-    let to = (if rows.len() <= lines.len() { p.line_at(lines, rows.len() - 1) } else { from }) + rows[rows.len() - 1].len()
-    p.rows.push(shrike.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h: size.h, inset, at: from, pieces: [shrike.layout.Piece { text: body.clone(), src: md.Span { start: from, end: to }, w: size.w, whole: true }] })
+    p.rows.push(shrike.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h: size.h, inset, pieces: [shrike.layout.Piece { text: body.clone(), src: p.diagram_span(body, lines), w: size.w, whole: true }] })
     size.h
+}
+
+/// Where the source `body` of a diagram is in the document.
+fn Pen.diagram_span(p: Pen, body: str, lines: Vec<u64>) -> md.Span {
+    let rows = std.text.split(body, "\n")
+    let last = rows.len() - 1
+    let start = p.line_at(lines, 0)
+    md.Span { start, end: (if last < lines.len() { p.line_at(lines, last) } else { start }) + rows[last].len() }
 }
 
 priv fn ink_of(c: color.Rgba) -> ui.Color { ui.Color { r: c.r, g: c.g, b: c.b, a: c.a } }
