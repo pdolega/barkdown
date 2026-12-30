@@ -25,7 +25,7 @@ priv fn section(mut s: u64, mut id: u64) -> Vec<Tag> {
     }
     out
 }
-test "after any one change every heading that is left is known, and after two nearly all" {
+test "after any one change every heading that is left is known, and after two most are" {
     for edits in [1u64, 2] {
         let (total, wrong) = (0u64, 0u64)
         for seed in 0..400u64 {
@@ -55,8 +55,9 @@ test "after any one change every heading that is left is known, and after two ne
                 if edits == 1 { std.test.assert_eq("block ${was[i].block} of ${a}", b, "") }
             }
         }
-        // Two changes may leave it open which of two is meant.
-        assert total > 3000 && wrong * 100 <= total * (edits - 1)
+        // Two changes, one of them a copy of what is there, may leave it open which of
+        // two is meant.
+        assert total > 3000 && wrong * 20 <= total * (edits - 1)
     }
 }
 /// One change: a section, a block or a name.
@@ -66,7 +67,7 @@ priv fn change(mut new: Vec<Tag>, mut s: u64, mut id: u64) fails { std.NotFound 
     if heads.is_empty() || paras.is_empty() { return }
     let h = heads[next(mut s, heads.len())]
     let p = paras[next(mut s, paras.len())]
-    match next(mut s, 7) {
+    match next(mut s, 9) {
         0 => for t in section(mut s, mut id) {
             new.insert(h, t.clone())?
             h += 1
@@ -85,6 +86,18 @@ priv fn change(mut new: Vec<Tag>, mut s: u64, mut id: u64) fails { std.NotFound 
             new.insert(p, Tag { text: para(mut s), id })?
             id += 1
         }
-        _ => for t in section(mut s, mut id) { new.push(t.clone()) }
+        6 => for t in section(mut s, mut id) { new.push(t.clone()) }
+        // A divider or some text, then headings like those before it.
+        7 => {
+            let copy = [t.text.clone() for t in new[h..]]
+            new.push(Tag { text: if next(mut s, 2) == 0 { "---" } else { para(mut s) }, id })
+            new.push(Tag { text: "# Rome", id: id + 1 })
+            id += 2
+            for text in copy {
+                new.push(Tag { text: text.clone(), id })
+                id += 1
+            }
+        }
+        _ => new.truncate(h)
     }
 }

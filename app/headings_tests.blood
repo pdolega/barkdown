@@ -998,6 +998,43 @@ test "a long form like it before a section does not take the choice" {
         }
     }
 }
+test "a new section after a divider does not take the choice" {
+    provide { std.sys.MemFs } {
+        let london = "# London\n\n## Budget\n\nPending.\n"
+        let d = with_texts([("a.md", london.clone())])?
+        call_headings(mut d)
+        say(mut d, "budget")
+        assert listed(d) == "[H2 Budget]"
+        rewritten(mut d, "${london}\n---\n\n# Paris\n\n## Budget\n\nPending.\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "a section removed with its divider leaves the choice" {
+    provide { std.sys.MemFs } {
+        let london = "# London\n\n## Budget\n\nPending.\n"
+        let d = with_texts([("a.md", "${london}\n---\n\n# Paris\n\n## Budget\n\nPending.\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H2 Budget] | H1 Paris")
+        rewritten(mut d, london)?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "a heading that comes out of a code block does not take the choice" {
+    provide { std.sys.MemFs } {
+        let start = "# Manual\n\n```\necho ready\n"
+        let rest = "\n\n## Build\n\n```\n# compile\nmake all\n```\n"
+        let d = with_texts([("a.md", "${start}``${rest}")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d) == "*H1 Manual | [H1 compile]"
+        rewritten(mut d, "${start}```${rest}")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 0u64
+    }
+}
 /// Sections as (name, text), of which the text is there once only.
 fn sections_text(all: Vec<(u64, u64)>) -> str { std.text.join(["## Name ${s.0}\n\ntext ${s.1}\n\n" for s in all], "") }
 
