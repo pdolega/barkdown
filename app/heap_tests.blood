@@ -40,7 +40,9 @@ test "a file takes at most fifteen times its size, also after all of it was sele
         d.app.files[0].doc.enter(0, 0)
         redraw(mut d)
         let after = Memory.live() - live
-        assert after < fresh + fresh / 10
+        // Less than two more copies of the text. Not closer, as macOS 15 gives numbers up to
+        // 13 MB apart for the same run.
+        assert after < fresh + 2 * TEN_MB
 
         // Undo went to the end, where the caret was. From end to end by strides: page by
         // page would take minutes.

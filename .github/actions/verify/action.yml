@@ -1,0 +1,20 @@
+name: Verify
+description: Installs the pinned Blood, then checks, lints and tests the checkout. Used by CI and by releases.
+
+runs:
+  using: composite
+  steps:
+    - uses: anomalyco/blood/.github/actions/setup-blood@c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
+      with:
+        # The version in CONTRIBUTING.md. The one above is only of the action.
+        version: 0.0.20
+    # One step after the other: Blood refuses tests while a build runs.
+    - run: blood pkg fetch
+      shell: bash
+    - run: blood check
+      shell: bash
+    - run: blood lint
+      shell: bash
+    # The runner is slower than a Mac on a desk: the longest test needs more than the usual 30 seconds.
+    - run: blood test --timeout 120
+      shell: bash

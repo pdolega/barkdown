@@ -75,6 +75,12 @@ What Blood's `ui` package does not offer on macOS is in `app/mac.m`: the added m
 - Names of test helpers are shared by all test files, so a second one of the same name is refused.
 - Keep it simple. An `enum` and a `match` do more here than an abstraction for later.
 
+## Checks on GitHub
+
+Every push to any branch runs `blood check`, `blood lint`, `blood test` and `./bundle.sh` on GitHub's `macos-15` runner (`.github/workflows/ci.yml`). A pull request shows the run of its last push; one from a fork or from release-please gets its own (`ci-no-push.yml`). The title is checked too. There is no runner to set up: the job installs the Blood that `.github/actions/verify/action.yml` names. With another Blood version, change it there and under [Build and test](#build-and-test).
+
+In a private repository these runs use up the macOS minutes of the plan. A new push to a branch stops its older run, but on `main` each push gets a full one.
+
 ## Commit messages
 
 Commits on `main` follow [Conventional Commits](https://www.conventionalcommits.org): `type: what changed`, like `fix: keep the caret in place after undo`. The changelog and the next version are made from them.
@@ -92,12 +98,19 @@ Pull requests are squashed, so the title of a pull request becomes the commit. I
 
 Versions follow [SemVer](https://semver.org), as Blood's own packages do. [release-please](https://github.com/googleapis/release-please) keeps a pull request open with the next version in `package.blood` and the new part of `CHANGELOG.md`.
 
-1. Merge that pull request. This makes the tag, like `v0.2.0`, and a draft release that only maintainers see.
-2. Get the tag: `git fetch --tags && git checkout v0.2.0`.
-3. `blood lint`, `blood test`, then `./bundle.sh zip`.
-   Shrike calls itself a released build only when it is packed from the version's tag with nothing changed; otherwise the script says that it made a source build.
-4. Attach the zip to the draft: `gh release upload v0.2.0 Shrike-0.2.0.zip`.
-5. Try the zip as a stranger would: download it in a browser, so that macOS checks it.
-6. Publish the draft. Until then "latest release" stays the previous one, so nobody finds a release without an app.
+1. Merge that pull request. This makes the tag, like `v0.3.0`, and a draft release that only maintainers see.
+2. Go to **Actions → Release → Run workflow** and click **Run workflow**, or run `gh workflow run release.yml`. It takes the draft, checks, lints and tests its tag, packs the app with `./bundle.sh zip`, attaches the zip and its SHA-256, and publishes the release.
+3. Try the zip as a stranger would: download it in a browser, so that macOS checks it.
+
+Until the job is through, "latest release" stays the previous one, so nobody finds a release without an app. If it fails, the draft stays: run it again. With several drafts, give it the tag of the one you mean.
+
+Shrike calls itself a released build only when it is packed from the version's tag with nothing changed. The job publishes nothing else. By hand it is the same: check out the tag, `blood lint`, `blood test`, `./bundle.sh zip`, then `gh release upload` and publish the draft.
+
+A repository needs this once, for release-please to work:
+
+- **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** is on.
+- The tag of the version in `.release-please-manifest.json` exists, so that the next changelog starts after it.
+
+The checks of release-please's own pull request wait until you approve them in it, because GitHub holds what its token starts.
 
 By contributing you agree that your work is under the [MIT licence](LICENSE).
