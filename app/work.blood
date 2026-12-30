@@ -269,5 +269,6 @@ priv fn go_to_heading(mut app: shrike.state.App, ix: u64, slug: str) {
 /// be gone, and the page may be shorter than the scroll position.
 priv fn followed_file(mut f: shrike.state.OpenFile) {
     f.scroll.check_end = true
+    f.keep_whereabouts()
     if f.find is .None { f.scroll.wait_for_focus() }
 }

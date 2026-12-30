@@ -34,6 +34,7 @@ pub fn App.show_about(mut app: App, on: bool) {
     if on {
         app.files[app.active].close_language()
         app.switcher = .None
+        app.headings = .None
     }
     app.about = on
     app.files[app.active].scroll.wait_for_focus()

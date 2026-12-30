@@ -1,0 +1,1176 @@
+// The box over the page that lists the headings of the file and goes to one.
+namespace shrike.tests
+
+fn headings_panel() -> ui.Id { shrike.view.headings_box() }
+/// The whole title of the choice, or of what the pointer is on, when the list had to
+/// shorten it.
+fn heading_tip(row: str = "chosen") -> ui.Id { headings_panel().child("whole").child(row) }
+fn call_headings(mut d: Desk) { hit(mut d, .Char { ch: 'o' }, CMD_SHIFT) }
+
+/// The list as it reads: the chosen one in brackets, a star before the current one.
+fn listed(d: Desk) -> str {
+    let .Some(h) = d.app.headings else { return "closed" }
+    let out: Vec<str> = []
+    for i in 0..h.hits.len() {
+        let row = headings_panel().index(i)
+        if !is_drawn(d, row) { continue }
+        let line = "${if text_of(d, row.child("dot")).is_empty() { "" } else { "*" }}${text_of(d, row.child("level"))} ${text_of(d, row.child("title"))}${text_of(d, row.child("found"))}${text_of(d, row.child("after"))}"
+        out.push(if i == h.at { "[${line}]" } else { line })
+    }
+    if out.is_empty() { return text_of(d, headings_panel().child("none")) }
+    std.text.join(out, " | ")
+}
+
+/// How far below the upper edge of the page block `ix` starts.
+fn below_top(d: Desk, ix: u64) -> f32 { rect(d, shrike.view.block_id(ix)).y - rect(d, shrike.view.scroll_id()).y }
+fn is_at_top(d: Desk, ix: u64) -> bool { is_drawn(d, shrike.view.block_id(ix)) && (below_top(d, ix) - shrike.state.HEADING_TOP).abs() < 2.0 }
+
+/// `n` chapters, each a heading and 9 paragraphs: heading `i` is block `10 * i`.
+fn chapters(n: u64) -> str { std.text.join(["# Chapter ${i}\n\n${lines(9)}" for i in 0..n], "") }
+
+fn titles_of(text: str) -> str {
+    let doc = shrike.document.Document.new(text)
+    std.text.join(["${h.block}:${h.level}:${h.title}" for h in shrike.blocks.headings(doc.blocks, doc.text)], " | ")
+}
+
+test "headings are read from the parsed blocks" {
+    assert titles_of("") == "" && titles_of("text\n\n- a\n") == ""
+    assert titles_of("# One\n\ntext\n\n### Three\n\nSix\n===\n\nTwo\n---\n") == "0:1:One | 2:3:Three | 3:1:Six | 4:2:Two"
+    assert titles_of("# **Bold** `code` [link](x.md) ##\n") == "0:1:Bold code link"
+    // Not in code, and a quote or a list is one block of its own.
+    assert titles_of("```\n# no\n```\n\n> # quoted\n\n####### seven\n\n#tag\n") == ""
+    assert titles_of("#\n\n# Same\n\n# Same\n") == "0:1: | 1:1:Same | 2:1:Same"
+}
+test "the text of a heading starts past its marks" {
+    for (source, at) in [("# One", 2u64), ("###   Six", 6), ("  ## In", 5), ("One\n===", 0), ("# **b**", 2), ("#", 1), ("## ", 3), ("#\n", 1)] {
+        assert shrike.blocks.title_start(source) == at
+    }
+}
+test "Cmd+Shift+O lists every heading, typing narrows them, Enter goes there" {
+    let d = open("intro\n\n# Alpha\n\n${lines(30)}## Beta\n\n${lines(30)}### alphabet\n\n${lines(30)}")
+    call_headings(mut d)
+    assert listed(d) == "[H1 Alpha] | H2 Beta | H3 alphabet" && d.w.focused() == shrike.view.headings_field()
+    say(mut d, "ALPHA")
+    assert listed(d) == "[H1 Alpha] | H3 alphabet"
+    assert text_of(d, headings_panel().child("top").child("count")) == "2 / 3"
+    hit(mut d, .Down, PLAIN)
+    assert listed(d) == "H1 Alpha | [H3 alphabet]" && scrolled(d) == 0.0
+    hit(mut d, .Down, PLAIN)
+    assert listed(d) == "[H1 Alpha] | H3 alphabet"
+    hit(mut d, .Up, PLAIN)
+    hit(mut d, .Enter, PLAIN)
+    assert listed(d) == "closed" && is_at_top(d, 63)
+    // The page has the keyboard, with the caret where the title starts.
+    say(mut d, "the ")
+    assert shown_text(d).contains("### the alphabet")
+}
+test "a match may be in the middle of a title, which is shown whole" {
+    let d = open("# The big Plan here\n")
+    call_headings(mut d)
+    say(mut d, "plan")
+    let row = headings_panel().index(0)
+    assert text_of(d, row.child("title")) == "The big " && text_of(d, row.child("found")) == "Plan" && text_of(d, row.child("after")) == " here"
+}
+test "going to a heading while reading stays reading, and marks that heading" {
+    let app = showing(chapters(12))
+    app.set_reading(true)
+    let d = open_in(move app, 800.0, 600.0)
+    for goal in [7u64, 2, 11, 0] {
+        call_headings(mut d)
+        say(mut d, "chapter ${goal}")
+        if goal == 0 { assert listed(d) == "[H1 Chapter 0]" }
+        hit(mut d, .Enter, PLAIN)
+        assert d.app.is_reading() && is_drawn(d, shrike.view.block_id(goal * 10))
+        // The first and last cannot get to the top.
+        if goal != 0 && goal != 11 { assert is_at_top(d, goal * 10) }
+        call_headings(mut d)
+        assert listed(d).contains("[*H1 Chapter ${goal}]")
+        hit(mut d, .Escape, PLAIN)
+    }
+    assert shown_text(d) == chapters(12)
+}
+test "a click on a heading goes there; one beside the box, Escape and the shortcut only close it" {
+    let d = open(chapters(8))
+    click_block(mut d, 1)
+    wheel(mut d, 90.0)
+    let (caret, offset) = (d.app.file().doc.selection(), scrolled(d))
+    assert offset > 0.0
+    for way in ["escape", "again", "outside"] {
+        call_headings(mut d)
+        say(mut d, "5")
+        assert listed(d) == "[H1 Chapter 5]"
+        if way == "escape" { hit(mut d, .Escape, PLAIN) }
+        if way == "again" { call_headings(mut d) }
+        if way == "outside" {
+            let page = rect(d, shrike.view.scroll_id())
+            send(mut d, ui.Input.Down { x: page.x + 5.0, y: page.y + page.h - 5.0 })
+            send(mut d, ui.Input.Up { x: page.x + 5.0, y: page.y + page.h - 5.0 })
+        }
+        assert listed(d) == "closed" && d.app.file().doc.selection() == caret && scrolled(d) == offset
+        assert d.w.focused() == shrike.view.focus_target(d.app)
+    }
+    call_headings(mut d)
+    // Between the rows and on the hint nothing happens.
+    click(mut d, headings_panel().child("hint"))
+    assert listed(d) != "closed"
+    click(mut d, headings_panel().index(3))
+    assert listed(d) == "closed" && is_at_top(d, 30)
+}
+test "the page behind the box neither moves nor changes" {
+    for reading in [true, false] {
+        let app = showing(chapters(8))
+        app.set_reading(reading)
+        let d = open_in(move app, 800.0, 600.0)
+        if !reading { click_block(mut d, 1) }
+        wheel(mut d, 200.0)
+        let (offset, caret) = (scrolled(d), d.app.file().doc.selection())
+        call_headings(mut d)
+        for (key, mods) in [(ui.KeyIn.PageDown, PLAIN), (.PageUp, PLAIN), (.Down, OPT), (.Up, OPT), (.Down, PLAIN), (.Space, PLAIN), (.Backspace, PLAIN), (.Home, PLAIN), (.End, PLAIN)] { hit(mut d, key, mods) }
+        wheel(mut d, 300.0)
+        assert listed(d) != "closed" && scrolled(d) == offset && d.app.file().doc.selection() == caret && shown_text(d) == chapters(8)
+    }
+}
+test "without headings, or without a match, the box says so and Enter does nothing" {
+    let d = open("only text")
+    call_headings(mut d)
+    assert listed(d) == "No headings in this file"
+    for key in [ui.KeyIn.Up, .Down, .Enter] { hit(mut d, key, PLAIN) }
+    assert listed(d) == "No headings in this file"
+    hit(mut d, .Escape, PLAIN)
+    let e = open("# One\n\ntext\n")
+    call_headings(mut e)
+    say(mut e, "zz")
+    for key in [ui.KeyIn.Up, .Down, .Enter] { hit(mut e, key, PLAIN) }
+    assert listed(e) == "No matching headings"
+    if e.app.headings is .Some(h) { assert h.query == "zz" }
+    hit(mut e, .Backspace, PLAIN)
+    hit(mut e, .Backspace, PLAIN)
+    assert listed(e) == "[*H1 One]"
+}
+test "the current heading is that of the caret, after scrolling that of the page, until the caret moves" {
+    let d = open("before\n\n${chapters(8)}")
+    call_headings(mut d)
+    assert !listed(d).contains("*") && listed(d).starts_with("[H1 Chapter 0]")
+    hit(mut d, .Escape, PLAIN)
+    click_block(mut d, 3)
+    call_headings(mut d)
+    assert listed(d).starts_with("[*H1 Chapter 0]")
+    hit(mut d, .Escape, PLAIN)
+    // Chapter 3 comes to the upper edge.
+    for _ in 0..60 { if !is_drawn(d, shrike.view.block_id(31)) || below_top(d, 31) > 10.0 { wheel(mut d, 40.0) } }
+    call_headings(mut d)
+    assert listed(d).contains("[*H1 Chapter 3]")
+    hit(mut d, .Escape, PLAIN)
+    let first = [i for i in 31..40u64 if below_top(d, i) > 60.0][0]
+    click_block(mut d, first + 4)
+    wheel(mut d, -4000.0)
+    call_headings(mut d)
+    assert !listed(d).contains("*")
+    hit(mut d, .Escape, PLAIN)
+    hit(mut d, .Right, PLAIN)
+    call_headings(mut d)
+    assert listed(d).contains("[*H1 Chapter 3]")
+}
+test "while reading, the current heading is the last one at or above the upper edge" {
+    let app = showing("before\n\n${chapters(6)}")
+    app.set_reading(true)
+    let d = open_in(move app, 800.0, 600.0)
+    call_headings(mut d)
+    assert !listed(d).contains("*")
+    hit(mut d, .Escape, PLAIN)
+    let seen: Vec<u64> = []
+    for _ in 0..60 {
+        wheel(mut d, 70.0)
+        // The first heading below the line, or the end; the one before it is current.
+        let below = [i for i in 0..6u64 if is_drawn(d, shrike.view.block_id(1 + 10 * i)) && below_top(d, 1 + 10 * i) > 36.0]
+        let above = [i for i in 0..6u64 if is_drawn(d, shrike.view.block_id(1 + 10 * i)) && below_top(d, 1 + 10 * i) <= 36.0]
+        if above.is_empty() && below.is_empty() { continue }
+        let now = if !above.is_empty() { above[above.len() - 1] } else { below[0] - std.num.min(below[0], 1) }
+        call_headings(mut d)
+        if above.is_empty() && below[0] == 0 { assert !listed(d).contains("*") } else { assert listed(d).contains("[*H1 Chapter ${now}]") }
+        if !seen.contains(now) { seen.push(now) }
+        hit(mut d, .Escape, PLAIN)
+    }
+    assert seen.len() >= 5
+}
+/// Another program writes `text` into the file being shown.
+fn rewritten(mut d: Desk, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write("/d/a.md", text)?
+    assert shrike.app.check_files(mut d.app)
+    settle(mut d)
+}
+
+test "an edit above, a rename and a removal keep the choice where it belongs" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# A\n\none\n\n## Same\n\ntwo\n\n## Same\n\nthree\n\n# End\n")])?
+        d.app.set_reading(true)
+        settle(mut d)
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d) == "[*H1 A] | H2 Same | H2 Same | H1 End" || listed(d) == "*H1 A | H2 Same | [H2 Same] | H1 End"
+        for (text, says) in [
+            ("# New\n\n# A\n\none\n\n## Same\n\ntwo\n\n## Same\n\nthree\n\n# End\n", "H1 New | H1 A | H2 Same | [H2 Same] | H1 End")
+            ("# New\n\n# A\n\none\n\n## Same\n\ntwo\n\n## Renamed\n\nthree\n\n# End\n", "H1 New | H1 A | H2 Same | [H2 Renamed] | H1 End")
+            ("# New\n\n# A\n\none\n\n## Same\n\ntwo\n\nthree\n\n# End\n", "H1 New | H1 A | H2 Same | [H1 End]")
+            ("nothing\n", "No headings in this file")
+            ("# Back\n", "[H1 Back]")
+        ] {
+            rewritten(mut d, text)?
+            std.test.assert_eq("after a change", listed(d).replace("*", ""), says)
+        }
+    }
+}
+test "Enter goes to the heading as it is in the latest text, still within the search" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", chapters(8))])?
+        call_headings(mut d)
+        say(mut d, "chapter 6")
+        // Not drawn again before Enter comes.
+        write("/d/a.md", "new\n\nnewer\n\n${chapters(8)}")?
+        assert shrike.app.check_files(mut d.app)
+        d.app.go_to_choice(.None)
+        settle(mut d)
+        assert listed(d) == "closed" && is_at_top(d, 62)
+        call_headings(mut d)
+        say(mut d, "chapter")
+        rewritten(mut d, "# Other\n\n${chapters(3)}")?
+        assert listed(d).contains("H1 Chapter 2") && !listed(d).contains("Other")
+    }
+}
+test "headings follow undo and redo" {
+    let d = open("# One\n\ntext\n")
+    click_block(mut d, 0)
+    hit(mut d, .End, PLAIN)
+    say(mut d, " more")
+    call_headings(mut d)
+    assert listed(d) == "[*H1 One more]"
+    hit(mut d, .Escape, PLAIN)
+    hit(mut d, .Char { ch: 'z' }, CMD)
+    call_headings(mut d)
+    assert listed(d) == "[*H1 One]"
+    hit(mut d, .Escape, PLAIN)
+    hit(mut d, .Char { ch: 'z' }, CMD_SHIFT)
+    call_headings(mut d)
+    assert listed(d) == "[*H1 One more]"
+}
+test "another file closes the box and has its own headings" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# In a\n"), ("b.md", "# In b\n")])?
+        call_headings(mut d)
+        say(mut d, "in")
+        next(mut d)
+        assert listed(d) == "closed" && title(d) == "b.md"
+        call_headings(mut d)
+        assert listed(d).contains("H1 In b") && !listed(d).contains("In a")
+        if d.app.headings is .Some(h) { assert h.query == "" }
+    }
+}
+test "only one box is open at a time" {
+    let d = open("# One\n\ntext\n")
+    let switcher = shrike.view.switcher_id()
+    hit(mut d, .Char { ch: 'p' }, CMD)
+    call_headings(mut d)
+    assert !is_drawn(d, switcher) && listed(d) == "[*H1 One]" && d.w.focused() == shrike.view.headings_field()
+    hit(mut d, .Char { ch: 'p' }, CMD)
+    assert is_drawn(d, switcher) && listed(d) == "closed"
+    call_headings(mut d)
+    choose_about(mut d)
+    assert about(d) != "closed" && listed(d) == "closed"
+    call_headings(mut d)
+    assert about(d) == "closed" && listed(d) == "[*H1 One]"
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    assert is_drawn(d, shrike.view.find_box()) && listed(d) == "closed"
+}
+test "over an open find box, the heading comes out below that" {
+    let d = open(chapters(8))
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    say(mut d, "line")
+    call_headings(mut d)
+    say(mut d, "chapter 4")
+    hit(mut d, .Enter, PLAIN)
+    let (row, box) = (rect(d, shrike.view.block_id(40)), rect(d, shrike.view.find_box()))
+    assert row.y >= box.y + box.h && row.y < box.y + box.h + 60.0
+    assert d.w.focused() == shrike.view.focus_target(d.app) && !d.app.file().in_find
+    call_headings(mut d)
+    assert listed(d).contains("[*H1 Chapter 4]")
+}
+test "the box fits the page, however narrow or low, and moves the list with the choice" {
+    for (w, h) in [(300.0f32, 340.0f32), (420.0, 600.0), (1600.0, 900.0)] {
+        let d = open_in(showing(std.text.join(["${"#".repeat(1 + i % 6)} ${"Long title ".repeat(1 + i % 9)}${i}\n\n" for i in 0..60u64], "")), w, h)
+        // The window loop takes note of this.
+        d.app.bars = h - rect(d, shrike.view.scroll_id()).h
+        call_headings(mut d)
+        let (page, box) = (rect(d, shrike.view.scroll_id()), rect(d, headings_panel()))
+        assert box.w > 0.0 && box.w <= 420.0 && box.x >= page.x + 15.9 && box.x + box.w <= page.x + page.w - 15.9
+        assert box.y >= page.y && box.y + box.h <= page.y + page.h
+        for _ in 0..59 { hit(mut d, .Down, PLAIN) }
+        let row = rect(d, headings_panel().index(59))
+        assert row.h > 0.0 && row.y + row.h <= box.y + box.h
+        for i in 0..60u64 {
+            let (line, title) = (rect(d, headings_panel().index(i)), rect(d, headings_panel().index(i).child("title")))
+            assert title.x + title.w <= line.x + line.w + 0.5
+        }
+        // Around the end.
+        hit(mut d, .Down, PLAIN)
+        assert is_drawn(d, headings_panel().index(0))
+    }
+}
+test "deeper headings are further in, by their level, and give that up before they are shortened" {
+    let short = open("# a\n\n## a\n\n###### a\n")
+    call_headings(mut short)
+    let title_x = [rect(short, headings_panel().index(i).child("title")).x for i in 0..3u64]
+    assert (title_x[1] - title_x[0] - 10.0).abs() < 0.6 && (title_x[2] - title_x[0] - 50.0).abs() < 0.6
+    // Fits only without all of its indent.
+    let n: u64 = 20
+    let d = open("# a\n")
+    let whole = true
+    while whole {
+        d = open("# a\n\n###### ${"x".repeat(n)}\n")
+        call_headings(mut d)
+        whole = text_of(d, headings_panel().index(1).child("title")).len() == n
+        if whole { n += 1 }
+        assert n < 100
+    }
+    let shown = text_of(d, headings_panel().index(1).child("title"))
+    assert shown.ends_with("…") && rect(d, headings_panel().index(1).child("title")).x < rect(d, headings_panel().index(0).child("title")).x + 20.0
+}
+test "a shortened title is shown whole for the choice and under the pointer" {
+    let long = "word ".repeat(30).trim().clone()
+    let d = open("# short\n\n# ${long}\n\n# ${long} two\n")
+    call_headings(mut d)
+    assert !is_drawn(d, heading_tip())
+    hit(mut d, .Down, PLAIN)
+    let tip = heading_tip()
+    let told = std.text.join([text_of(d, tip.child("line${k}")) for k in 0..8u64], " ").trim().clone()
+    assert told == long
+    let row = rect(d, headings_panel().index(2))
+    send(mut d, ui.Input.Move { x: row.x + 8.0, y: row.y + 5.0 })
+    assert std.text.join([text_of(d, heading_tip("pointed").child("line${k}")) for k in 0..8u64], " ").trim() == "${long} two"
+    // The pointer resting there does not take it from the choice.
+    assert is_drawn(d, tip)
+    // It does not get in the way of a click.
+    click(mut d, headings_panel().index(2))
+    assert listed(d) == "closed" && d.app.file().doc.caret_block() == .Some(2)
+}
+test "a screen reader is told the whole title, the level, the choice and the current heading" {
+    let long = "word ".repeat(30).trim().clone()
+    let d = open("# First\n\n### ${long}\n")
+    click_block(mut d, 0)
+    call_headings(mut d)
+    hit(mut d, .Down, PLAIN)
+    let told: Vec<(u8, str)> = []
+    let decl = d.w.slab.v.decl
+    for m in decl.marks {
+        let says = std.text.from_utf8_slice(decl.bytes[m.value_at.to_u64()..(m.value_at + m.value_len).to_u64()]) ?? ""
+        if says.contains(", level ") { told.push((m.flags, says)) }
+    }
+    assert told.len() == 2
+    assert told[0].1 == "First, level 1, current heading" && told[0].0 & ui.SELECTED == 0
+    assert told[1].1 == "${long}, level 3" && told[1].0 & ui.SELECTED != 0
+}
+test "the shortcut can be another, or none" {
+    let app = showing("# One\n")
+    app.config = shrike.config.parse("jump_to_heading = cmd+j\n")
+    app.config.reading = false
+    let d = open_in(move app, 800.0, 600.0)
+    call_headings(mut d)
+    assert listed(d) == "closed"
+    hit(mut d, .Char { ch: 'j' }, CMD)
+    assert listed(d) == "[*H1 One]"
+    assert d.app.config.keys_text(.JumpToHeading) == "cmd+j" && shrike.config.parse("jump_to_heading = none").keys_text(.JumpToHeading) == ""
+    assert shrike.config.parse("").keys_text(.JumpToHeading) == "cmd+shift+o"
+}
+test "Jump to Heading is first in the View menu, with its shortcut, and says when it was chosen" {
+    provide { shrike.app.Mac, AppMenu } {
+        for (keys, shows) in [("cmd+shift+o", "cmd+shift+o"), ("", ""), ("f5", "F708"), ("ctrl+opt+left", "ctrl+opt+F702"), ("cmd+plus", "cmd++"), ("cmd+f", "cmd+f")] {
+            let raw = std.bytes.Bytes.zeroed(400)
+            let out: [u8] = raw.slice_mut(0, 400)
+            let len = AppMenu.choose_headings(std.bytes.of_str(keys), mut out)
+            std.test.assert_eq("the menu", std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "", "Jump to Heading… choose: ${shows}\n-\nEnter Full Screen toggleFullScreen: ctrl+cmd+f")
+            assert shrike.app.Mac.menu_chosen() == 8 && shrike.app.Mac.menu_chosen() == 0
+        }
+    }
+}
+test "the list is there in the turn after it is chosen in the menu, with the keyboard, and goes the same way" {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("# One\n")
+        let h = windowed(move app)
+        defer h.r.close()
+        let t = shrike.app.Turn {}
+        turns(mut h, mut t, 12)
+        for shown in [true, false] {
+            let raw = std.bytes.Bytes.zeroed(1)
+            let out: [u8] = raw.slice_mut(0, 1)
+            let _ = AppMenu.choose_headings(std.bytes.of_str(""), mut out)
+            shrike.app.take_calls(mut h.r, mut h.app, mut t)
+            turns(mut h, mut t, 8)
+            assert (seen_at(mut h, headings_panel()).0.h > 0.0) == shown
+            assert (focused_in(mut h) == shrike.view.headings_field()) == shown
+        }
+    }
+}
+test "among thousands of headings the list still goes to the right one" {
+    let d = open(chapters(3000))
+    call_headings(mut d)
+    assert text_of(d, headings_panel().child("top").child("count")) == ""
+    say(mut d, "chapter 29")
+    assert text_of(d, headings_panel().child("top").child("count")) == "111 / 3000"
+    say(mut d, "99")
+    assert listed(d) == "[H1 Chapter 2999]"
+    hit(mut d, .Enter, PLAIN)
+    assert d.app.file().doc.caret_block() == .Some(29990) && is_drawn(d, shrike.view.block_id(29990))
+}
+test "a reload that changes several places keeps the choice among headings of the same name" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# A\n\n## Dup\n\nfirst\n\n# B\n\n## Dup\n\nsecond\n\n# End\n")])?
+        call_headings(mut d)
+        say(mut d, "dup")
+        hit(mut d, .Down, PLAIN)
+        assert listed(d) == "H2 Dup | [H2 Dup]"
+        rewritten(mut d, "# New\n\n## Dup\n\nnew\n\n# A\n\n## Dup\n\nfirst\n\n# B\n\n## Dup\n\nsecond\n\n# End changed\n")?
+        let picked = listed(d)
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 99) == 7u64
+        assert picked == "H2 Dup | H2 Dup | [H2 Dup]"
+    }
+}
+test "when the chosen heading is gone, one of the same name far away does not take its place" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# A\n\ntext\n\n# Dup\n\n# Neighbour\n\na\n\nb\n\nc\n\nd\n\n# Dup\n\nend\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H1 Dup]")
+        rewritten(mut d, "# A\n\ntext\n\n# Neighbour\n\na\n\nb\n\nc\n\nd\n\n# Dup\n\nend changed\n")?
+        assert listed(d).replace("*", "") == "H1 A | [H1 Neighbour] | H1 Dup"
+    }
+}
+test "a press on the box beside its headings leaves the keyboard in the field" {
+    let d = open("# First\n\nbody\n\n# Last\n")
+    call_headings(mut d)
+    click(mut d, headings_panel().child("hint"))
+    say(mut d, "last")
+    assert listed(d) == "[H1 Last]"
+    hit(mut d, .Enter, PLAIN)
+    assert d.app.file().doc.caret_block() == .Some(2)
+}
+test "Escape gives the keyboard back to the language of a new code block" {
+    let d = new_block("\n\n# Last")
+    say(mut d, "ru")
+    assert strip(d, 1) == "ru|st"
+    call_headings(mut d)
+    hit(mut d, .Escape, PLAIN)
+    say(mut d, "st")
+    assert text_now(d) == "one\n\n```rust\n\n```\n\n# Last"
+}
+test "Escape gives the find box its caret back" {
+    let d = open("# First\n\n# Last\n")
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    say(mut d, "lat")
+    hit(mut d, .Left, PLAIN)
+    call_headings(mut d)
+    say(mut d, "first")
+    hit(mut d, .Escape, PLAIN)
+    assert d.w.focused() == shrike.view.find_id()
+    say(mut d, "s")
+    assert d.app.file().find is .Some(f) && f.query == "last"
+}
+test "while reading, a heading that cannot get to the top is not the current one" {
+    let app = showing("# First\n\n${lines(50)}# Last\n")
+    app.set_reading(true)
+    let d = open_in(move app, 900.0, 1000.0)
+    call_headings(mut d)
+    say(mut d, "last")
+    hit(mut d, .Enter, PLAIN)
+    assert d.app.is_reading() && is_visible(d, 51) && below_top(d, 51) > 36.0
+    call_headings(mut d)
+    assert listed(d) == "[*H1 First] | H1 Last"
+}
+test "after a look at the reading mode the current heading is that of the caret again" {
+    let d = open("# First\n\nbody\n\n# Last\n")
+    click_block(mut d, 2)
+    call_headings(mut d)
+    assert listed(d).contains("[*H1 Last]")
+    hit(mut d, .Escape, PLAIN)
+    for _ in 0..2 { hit(mut d, .Char { ch: 'e' }, CMD) }
+    assert !d.app.is_reading() && d.app.file().doc.caret_block() == .Some(2)
+    call_headings(mut d)
+    assert listed(d) == "H1 First | [*H1 Last]"
+}
+test "the current heading is the same over an open find box" {
+    let d = reading(chapters(10))
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    let stop = rect(d, shrike.view.find_box()).h + 24.0
+    for _ in 0..110 {
+        if below_top(d, 10) > stop + 24.0 { wheel(mut d, 8.0) }
+    }
+    assert below_top(d, 10) >= stop && below_top(d, 10) <= stop + 36.0
+    call_headings(mut d)
+    settle(mut d)
+    assert listed(d).starts_with("H1 Chapter 0 | [*H1 Chapter 1]")
+}
+test "the whole title hides no other heading" {
+    let d = open("# ${"word ".repeat(30)}ONE\n\n# Two\n\n# Three\n")
+    call_headings(mut d)
+    let id = headings_panel().index(1)
+    let title = rect(d, id.child("title"))
+    let x = title.x + title.w / 2.0
+    let y = title.y + title.h / 2.0
+    send(mut d, ui.Input.Move { x, y })
+    let tip = rect(d, heading_tip())
+    let hidden = tip.contains(x, y)
+    send(mut d, ui.Input.Down { x, y })
+    send(mut d, ui.Input.Up { x, y })
+    assert !(hidden && d.app.file().doc.caret_block() == .Some(1))
+}
+test "a search looks at the whole of a shortened title" {
+    let d = open("# ${"word ".repeat(20)}FiNaL\n\n# Other\n")
+    call_headings(mut d)
+    say(mut d, "final")
+    assert text_of(d, headings_panel().child("top").child("count")) == "1 / 2"
+    hit(mut d, .Enter, PLAIN)
+    assert d.app.file().doc.caret_block() == .Some(0)
+}
+test "the heading gets to the top among blocks of all kinds, reading and editing" {
+    for mode in [true, false] {
+        let app = showing(mixed(200))
+        app.set_reading(mode)
+        let d = open_in(move app, 760.0, 650.0)
+        for goal in [172u64, 18, 194, 7] {
+            call_headings(mut d)
+            say(mut d, "Section ${goal}")
+            hit(mut d, .Enter, PLAIN)
+            assert d.app.file().doc.caret_block() == .Some(goal * 7)
+            assert is_at_top(d, goal * 7)
+        }
+    }
+}
+test "going to a heading puts the caret at the start of its text, however it is marked" {
+    for (s, want) in [("#\tTab", 2u64), ("# \tTab", 3), ("  Next\n---", 2), ("   # Next", 5), ("# **bold**", 2), ("# Deep\n", 2)] {
+        let d = open(s)
+        call_headings(mut d)
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.selection() ?? (99, 99)).1 == want
+    }
+}
+test "the fill is on the chosen heading" {
+    let d = open("# First\n\n# Last\n")
+    call_headings(mut d)
+    let panel = headings_panel()
+    let decl = d.w.slab.v.decl
+    let a = decl.find(panel.index(0)) ?? 0
+    let b = decl.find(panel.index(1)) ?? 0
+    let chosen = decl.style_of(a.to_u64()).bg
+    let plain = decl.style_of(b.to_u64()).bg
+    assert chosen != plain
+    hit(mut d, .Down, PLAIN)
+    let curr = d.w.slab.v.decl
+    assert curr.style_of((curr.find(panel.index(0)) ?? 0).to_u64()).bg == plain
+    assert curr.style_of((curr.find(panel.index(1)) ?? 0).to_u64()).bg == chosen
+}
+test "the wheel scrolls the list, not the page, and the choice stays" {
+    let d = open(chapters(30))
+    call_headings(mut d)
+    let row = rect(d, headings_panel().index(3))
+    send(mut d, ui.Input.Wheel { x: row.x + 80.0, y: row.y + 10.0, dy: 90.0 })
+    assert listed(d).starts_with("H1 Chapter 3 | ") && listed(d).ends_with("H1 Chapter 12") && scrolled(d) == 0.0
+    // Small steps add up, and it stops at the end.
+    for _ in 0..4 { send(mut d, ui.Input.Wheel { x: row.x + 80.0, y: row.y + 10.0, dy: 7.5 }) }
+    assert listed(d).starts_with("H1 Chapter 4 | ")
+    send(mut d, ui.Input.Wheel { x: row.x + 80.0, y: row.y + 10.0, dy: 9000.0 })
+    assert listed(d).ends_with("H1 Chapter 29") && !listed(d).contains("[")
+    // The keys go on from the choice and bring it back.
+    hit(mut d, .Down, PLAIN)
+    assert listed(d).contains("[H1 Chapter 1]")
+    send(mut d, ui.Input.Wheel { x: row.x + 80.0, y: row.y + 10.0, dy: 9000.0 })
+    click(mut d, headings_panel().index(29))
+    assert listed(d) == "closed" && d.app.file().doc.caret_block() == .Some(290)
+}
+test "a very long title is shown as far as the window has room for it" {
+    for (w, h) in [(800.0f32, 600.0f32), (300.0, 340.0)] {
+        let d = open_in(showing("# ${"word ".repeat(500)}END\n\n${chapters(12)}"), w, h)
+        d.app.bars = h - rect(d, shrike.view.scroll_id()).h
+        call_headings(mut d)
+        let (box, whole) = (rect(d, headings_panel()), rect(d, heading_tip()))
+        let page = rect(d, shrike.view.scroll_id())
+        assert whole.h > 0.0 && whole.y + whole.h <= box.y + box.h && box.y + box.h <= page.y + page.h
+    }
+}
+test "a list of languages goes out of sight while the headings are listed" {
+    let d = open("# One\n\n```rust\nx\n```\n")
+    click_block(mut d, 1)
+    d.app.files[0].open_language(false)
+    redraw(mut d)
+    assert word_rect(d, "typescript").w > 0.0
+    call_headings(mut d)
+    assert word_rect(d, "typescript").w <= 0.0
+    hit(mut d, .Escape, PLAIN)
+    assert word_rect(d, "typescript").w > 0.0
+}
+test "each new choice is told to a screen reader, with its place in the list" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("# One\n\n## Two\n")
+        let h = windowed(move app)
+        defer h.r.close()
+        let t = shrike.app.Turn {}
+        turns(mut h, mut t, 12)
+        assert t.told == ""
+        h.app.open_headings()
+        turns(mut h, mut t, 1)
+        assert t.told == "One, level 1, current heading, 1 of 2"
+        h.app.step_headings(true)
+        turns(mut h, mut t, 1)
+        assert t.told == "Two, level 2, 2 of 2"
+        h.app.search_headings("zz")
+        turns(mut h, mut t, 1)
+        assert t.told == "No matching headings"
+        h.app.close_headings()
+        turns(mut h, mut t, 1)
+        assert t.told == ""
+    }
+}
+test "the headings are not gathered again while the text is the same" {
+    let d = open(chapters(3000))
+    call_headings(mut d)
+    let before = std.perf.heap_allocs()
+    for _ in 0..10 { d.app.refresh_headings() }
+    // Gathering them takes one for each heading at least.
+    assert std.perf.heap_allocs() - before < 100
+}
+test "much new text above does not turn the choice to another heading of the same name" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# A\n\n## Dup\n\nfirst\n\n# B\n\n## Dup\n\nsecond\n\n# End\n")])?
+        call_headings(mut d)
+        say(mut d, "dup")
+        hit(mut d, .Down, PLAIN)
+        assert listed(d) == "H2 Dup | [H2 Dup]"
+        rewritten(mut d, "# New\n\n## Dup\n\n${lines(801)}# A\n\n## Dup\n\nfirst\n\n# B\n\n## Dup\n\nsecond\n\n# End changed\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 807u64
+    }
+}
+test "the choice goes along with a section that is moved" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# One\n\n# Target\n\nbody\n\n# Three\n\nfirst\n\nsecond\n\n# Four\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H1 Target]")
+        rewritten(mut d, "# One\n\n# Three\n\nfirst\n\nsecond\n\n# Target\n\nbody\n\n# Four\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 99) == 4u64
+    }
+}
+test "a press that ends beside its heading leaves Enter to the choice" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("# First\n\n# Last\n")
+        let h = running(move app)
+        defer h.r.close()
+        batch(mut h, [(ui.engine.EV_KEY, 3, 111, 0)])
+        assert h.app.headings_told().starts_with("First,")
+        let a = seen_at(mut h, headings_panel().index(1)).0
+        let b = seen_at(mut h, headings_panel().child("hint")).0
+        assert a.h > 0.0 && b.h > 0.0
+        let x = ((a.x + 5.0) * 16.0).to_i32()
+        let y = ((a.y + 5.0) * 16.0).to_i32()
+        let z = ((b.y + 5.0) * 16.0).to_i32()
+        batch(mut h, [(ui.engine.EV_MOVE, 0, x, y), (ui.engine.EV_DOWN, 0, x, y)])
+        batch(mut h, [(ui.engine.EV_MOVE, 0, x, z), (ui.engine.EV_UP, 0, x, z)])
+        assert h.app.headings_told().starts_with("First,")
+        batch(mut h, [(ui.engine.EV_KEY, 0, 13, 0)])
+        assert h.app.headings is .None
+        assert (h.app.file().doc.caret_block() ?? 99) == 0u64
+    }
+}
+test "Tab leaves Enter to the choice" {
+    let d = open("# First\n\nbody\n\n# Last\n")
+    call_headings(mut d)
+    hit(mut d, .Down, PLAIN)
+    hit(mut d, .Tab, PLAIN)
+    assert listed(d).contains("[H1 Last]")
+    assert d.app.headings_told().starts_with("Last,")
+    hit(mut d, .Enter, PLAIN)
+    assert (d.app.file().doc.caret_block() ?? 99) == 2u64
+}
+test "a press on the box keeps the caret in what was typed" {
+    let d = open("# First\n\nbody\n\n# Last\n")
+    call_headings(mut d)
+    say(mut d, "lat")
+    hit(mut d, .Left, PLAIN)
+    click(mut d, headings_panel().child("hint"))
+    say(mut d, "s")
+    assert listed(d) == "[H1 Last]"
+}
+test "a choice in sight stays there in a scrolled list after a reload" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", chapters(30))])?
+        call_headings(mut d)
+        for _ in 0..5 { hit(mut d, .Down, PLAIN) }
+        let row = rect(d, headings_panel().index(3))
+        send(mut d, ui.Input.Wheel { x: row.x + 80.0, y: row.y + 10.0, dy: 90.0 })
+        assert listed(d).contains("[H1 Chapter 5]")
+        rewritten(mut d, "${"# Added\n\n".repeat(12)}${chapters(30)}")?
+        assert d.app.headings_told() == "Chapter 5, level 1, 18 of 42"
+        assert listed(d).contains("[H1 Chapter 5]")
+    }
+}
+test "Escape gives the find box its selection back" {
+    let d = open("# First\n\nbody\n\n# Last\n")
+    find_it(mut d, "lax")
+    hit(mut d, .Left, ui.Mods { shift: true })
+    call_headings(mut d)
+    say(mut d, "first")
+    hit(mut d, .Escape, PLAIN)
+    say(mut d, "st")
+    assert d.app.file().find is .Some(f) && f.query == "last"
+}
+test "Escape gives the field for the replacement its caret back" {
+    let d = open("# First\n\nbody\n\n# Last\n")
+    replace_it(mut d, "First", "lat")
+    hit(mut d, .Left, PLAIN)
+    call_headings(mut d)
+    say(mut d, "first")
+    hit(mut d, .Escape, PLAIN)
+    say(mut d, "s")
+    assert d.app.file().find is .Some(f) && f.with == "last"
+}
+test "a heading is known by its text under a new name, with other text above it" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# First\n\n# Target\n\nbody\n\n# Last\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        rewritten(mut d, "# First\n\na\n\nb\n\nc\n\n# Renamed\n\nbody\n\n# Last\n")?
+        assert listed(d).contains("[H1 Renamed]")
+    }
+}
+test "a title too long to be shown whole ends in an ellipsis" {
+    let d = open("# ${"word ".repeat(500)}END\n\n${chapters(12)}")
+    d.app.bars = d.w.vp().h - rect(d, shrike.view.scroll_id()).h
+    call_headings(mut d)
+    let tip = heading_tip()
+    let shown = std.text.join([text_of(d, tip.child("line${k}")) for k in 0..50u64], "")
+    assert shown.ends_with("…")
+}
+test "new and renamed sections beside it do not take the choice" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# A\n\n## Dup\n\nfirst\n\n# B\n\n## Dup\n\nsecond\n\n# End\n")])?
+        call_headings(mut d)
+        say(mut d, "dup")
+        hit(mut d, .Down, PLAIN)
+        assert listed(d) == "H2 Dup | [H2 Dup]"
+        rewritten(mut d, "# A\n\n## Dup\n\nfirst\n\n# New\n\n## Dup\n\nnew\n\n# B renamed\n\n## Dup\n\nsecond\n\n# End changed\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 7u64
+    }
+}
+test "keys that come right after the menu item go into the field" {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let target: Vec<str> = []
+        for mode in [false, true] {
+            for wait in [true, false] {
+                let app = showing("# Entry\n\n# Xeno\n")
+                app.set_reading(mode)
+                let h = windowed(move app)
+                defer h.r.close()
+                let t = shrike.app.Turn {}
+                turns(mut h, mut t, 12)
+                click_in(mut h, 400, 95)
+                let raw = std.bytes.Bytes.zeroed(1)
+                let out: [u8] = raw.slice_mut(0, 1)
+                let _ = AppMenu.choose_headings(std.bytes.of_str("cmd+shift+o"), mut out)
+                shrike.app.take_calls(mut h.r, mut h.app, mut t)
+                if wait { turns(mut h, mut t, 1) }
+                for c in [120i32, 101] {
+                    put(mut h, ui.engine.EV_TEXT, 0, c)
+                    turns(mut h, mut t)
+                }
+                if h.app.headings is .Some(list) { target.push(list.query.clone()) }
+                batch(mut h, [(ui.engine.EV_KEY, 0, 13, 0)])
+                assert h.app.file().doc.text == "# Entry\n\n# Xeno\n"
+            }
+        }
+        assert std.text.join(target, " | ") == "xe | xe | xe | xe"
+    }
+}
+test "a heading renamed to the name of another keeps the choice" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# Overview\n\n# Summary\n\noriginal body\n\n# End\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H1 Summary]")
+        rewritten(mut d, "# Overview\n\n# Overview\n\noriginal body\n\n# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "when many headings are gone the nearest that is left is chosen" {
+    provide { std.sys.MemFs } {
+        let middle = std.text.join(["# Removed ${i}\n\n" for i in 1..11u64], "")
+        let tail = "# Near\n\n# Far\n\n# Last\n"
+        let d = with_texts([("a.md", "# Keep\n\nintro\n\n${middle}${tail}")])?
+        call_headings(mut d)
+        for _ in 0..6 { hit(mut d, .Down, PLAIN) }
+        assert listed(d).contains("[H1 Removed 6]")
+        rewritten(mut d, "# Keep\n\nintro\n\n${tail}")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 2u64
+    }
+}
+test "a heading under one of the same name keeps the choice when all around it changes" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# Notes\n\n## Notes\n\nold body\n\n# End\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H2 Notes]")
+        rewritten(mut d, "# Project\n\n## Notes\n\nrevised body\n\n# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "Enter is for the choice also right after a press that ended beside its heading" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("# First\n\n# Last\n")
+        let h = running(move app)
+        defer h.r.close()
+        batch(mut h, [(ui.engine.EV_KEY, 3, 111, 0)])
+        assert h.app.headings_told().starts_with("First,")
+        let a = seen_at(mut h, headings_panel().index(1)).0
+        let b = seen_at(mut h, headings_panel().child("hint")).0
+        assert a.h > 0.0 && b.h > 0.0
+        let x = ((a.x + 5.0) * 16.0).to_i32()
+        let y = ((a.y + 5.0) * 16.0).to_i32()
+        let z = ((b.y + 5.0) * 16.0).to_i32()
+        batch(mut h, [(ui.engine.EV_MOVE, 0, x, y), (ui.engine.EV_DOWN, 0, x, y), (ui.engine.EV_MOVE, 0, x, z), (ui.engine.EV_UP, 0, x, z), (ui.engine.EV_KEY, 0, 13, 0)])
+        assert h.app.headings is .None
+        assert (h.app.file().doc.caret_block() ?? 99) == 0u64
+    }
+}
+test "a name and Enter typed right after the menu item go to that heading" {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("# Entry\n\n# Xeno\n")
+        let h = running(move app)
+        defer h.r.close()
+        let raw = std.bytes.Bytes.zeroed(1)
+        let out: [u8] = raw.slice_mut(0, 1)
+        let _ = AppMenu.choose_headings(std.bytes.of_str("cmd+shift+o"), mut out)
+        shrike.app.take_calls(mut h.r, mut h.app, mut shrike.app.Turn {})
+        batch(mut h, [(ui.engine.EV_TEXT, 0, 0, 120), (ui.engine.EV_TEXT, 0, 0, 101), (ui.engine.EV_KEY, 0, 13, 0)])
+        assert h.app.file().doc.text == "# Entry\n\n# Xeno\n"
+        assert h.app.headings is .None
+        assert (h.app.file().doc.caret_block() ?? 99) == 1u64
+    }
+}
+test "a new heading between the choice and its text does not take the choice" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# Start\n\n# Guide\n\nInstall the app.\n\n# End\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H1 Guide]")
+        rewritten(mut d, "# Start\n\n# Guide\n\n## Setup\n\nInstall the app.\n\n# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "another section of the same name that begins alike does not take the choice" {
+    provide { std.sys.MemFs } {
+        let london = "## Report\n\nStatus: open\n\nLondon office\n\nThe Thames is rising.\n\nContact Alice.\n\n"
+        let paris = "## Report\n\nStatus: open\n\nParis office\n\nThe Seine is stable.\n\nContact Bob.\n\n"
+        let d = with_texts([("a.md", "# Weekly\n\n${london}# End\n")])?
+        call_headings(mut d)
+        say(mut d, "report")
+        assert listed(d) == "[H2 Report]"
+        rewritten(mut d, "# Weekly\n\n${paris}${london}# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 6u64
+    }
+}
+test "a heading with another link in it does not take the choice" {
+    provide { std.sys.MemFs } {
+        let london = "# [Report](london.md)\n\n## London\n\nThe Thames is rising.\n\n"
+        let paris = "# [Report](paris.md)\n\n## Paris\n\nThe Seine is stable.\n\n"
+        let d = with_texts([("a.md", "# Weekly\n\n${london}# End\n")])?
+        call_headings(mut d)
+        say(mut d, "report")
+        assert listed(d) == "[H1 Report]"
+        rewritten(mut d, "# Weekly\n\n${paris}${london}# End revised\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 4u64
+    }
+}
+test "a new section of the same name does not take the choice from an edited one" {
+    provide { std.sys.MemFs } {
+        let london = "## Report\n\nLondon office\n\nThe Thames is rising.\n\nContact Alice.\n\n"
+        let paris = "## Report\n\nParis office\n\nThe Seine is stable.\n\nContact Bob.\n\n"
+        let d = with_texts([("a.md", "# Weekly\n\n${london}# End\n")])?
+        call_headings(mut d)
+        say(mut d, "report")
+        assert listed(d) == "[H2 Report]"
+        let updated = london.replace("rising", "falling")
+        rewritten(mut d, "# Weekly\n\n${paris}${updated}# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 5u64
+    }
+}
+test "a new section at the end with the same headings does not take the choice" {
+    provide { std.sys.MemFs } {
+        let old = "# London\n\n## Budget\n\nPending.\n"
+        let d = with_texts([("a.md", old.clone())])?
+        call_headings(mut d)
+        say(mut d, "budget")
+        assert listed(d) == "[H2 Budget]"
+        rewritten(mut d, "${old}\n# Paris\n\n## Budget\n\nPending.\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "a new link of the same name before it does not take the choice" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# Reports\n\n## [Report](london.md)\n\n## [Report](paris.md)\n\n# End\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H2 Report]")
+        rewritten(mut d, "# Reports\n\n## [Report](berlin.md)\n\n## [Report](london.md)\n\n## [Report](paris.md)\n\n# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 2u64
+    }
+}
+test "a long section that only ends differently does not take the choice" {
+    provide { std.sys.MemFs } {
+        let template = std.text.join(["Question ${i}\n\nPending.\n\n" for i in 1..17u64], "")
+        let london = "## Report\n\n${template}London office\n\nContact Alice.\n\n"
+        let paris = "## Report\n\n${template}Paris office\n\nContact Bob.\n\n"
+        let d = with_texts([("a.md", "# Weekly\n\n${london}# End\n")])?
+        call_headings(mut d)
+        say(mut d, "report")
+        assert listed(d) == "[H2 Report]"
+        rewritten(mut d, "# Weekly\n\n${london}${paris}# End\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "the list goes on through reloads of files without text or headings" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "")])?
+        call_headings(mut d)
+        say(mut d, "goal")
+        for text in ["hello\n", lines(620), "", "# Goal\n", "", "# Other\n", "   \n", "# Goal\n\n# Another\n", lines(700), "# Goal\n"] {
+            rewritten(mut d, text)?
+            assert d.app.headings is .Some(h) && h.query == "goal"
+            if text.starts_with("# Goal") {
+                assert d.app.headings is .Some(h) && h.hits.len() == 1 && h.at == 0
+            } else {
+                hit(mut d, .Enter, PLAIN)
+                assert d.app.headings is .Some(h) && h.hits.is_empty() && h.at == 0
+            }
+        }
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 99) == 0u64
+    }
+}
+test "a line that becomes a heading does not take the choice from the one above" {
+    provide { std.sys.MemFs } {
+        let steps = "Install the app.\n\nOpen Settings.\n\nSelect Accounts.\n\nChoose Add account.\n\nEnter your name.\n\nConfirm your email.\n\nPress Done.\n\n"
+        let old = "# Start\n\n# Guide\n\nThis guide covers account setup.\n\nSetup\n\n${steps}# End\n"
+        let d = with_texts([("a.md", old.clone())])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H1 Guide]")
+        rewritten(mut d, old.replace("Setup", "# Setup"))?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "a long form like it before a section does not take the choice" {
+    provide { std.sys.MemFs } {
+        for n in [255u64, 256] {
+            let form = std.text.join(["Check ${i} passed.\n\n" for i in 0..n], "")
+            let london = "## Inspection\n\n${form}London office\n\nSigned by Alice.\n\n"
+            let paris = "## Inspection\n\n${form}Paris office\n\nSigned by Bob.\n\nFollow up in March.\n\n"
+            let d = with_texts([("a.md", "# Log\n\n${london}# End\n")])?
+            call_headings(mut d)
+            say(mut d, "inspection")
+            assert listed(d) == "[H2 Inspection]"
+            rewritten(mut d, "# Log\n\n${paris}${london}# End\n")?
+            hit(mut d, .Enter, PLAIN)
+            assert (d.app.file().doc.caret_block() ?? 999) == n + 5
+        }
+    }
+}
+test "a new section after a divider does not take the choice" {
+    provide { std.sys.MemFs } {
+        let london = "# London\n\n## Budget\n\nPending.\n"
+        let d = with_texts([("a.md", london.clone())])?
+        call_headings(mut d)
+        say(mut d, "budget")
+        assert listed(d) == "[H2 Budget]"
+        rewritten(mut d, "${london}\n---\n\n# Paris\n\n## Budget\n\nPending.\n")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "a section removed with its divider leaves the choice" {
+    provide { std.sys.MemFs } {
+        let london = "# London\n\n## Budget\n\nPending.\n"
+        let d = with_texts([("a.md", "${london}\n---\n\n# Paris\n\n## Budget\n\nPending.\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H2 Budget] | H1 Paris")
+        rewritten(mut d, london)?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 1u64
+    }
+}
+test "a heading that comes out of a code block does not take the choice" {
+    provide { std.sys.MemFs } {
+        let start = "# Manual\n\n```\necho ready\n"
+        let rest = "\n\n## Build\n\n```\n# compile\nmake all\n```\n"
+        let d = with_texts([("a.md", "${start}``${rest}")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d) == "*H1 Manual | [H1 compile]"
+        rewritten(mut d, "${start}```${rest}")?
+        hit(mut d, .Enter, PLAIN)
+        assert (d.app.file().doc.caret_block() ?? 999) == 0u64
+    }
+}
+/// Sections as (name, text), of which the text is there once only.
+fn sections_text(all: Vec<(u64, u64)>) -> str { std.text.join(["## Name ${s.0}\n\ntext ${s.1}\n\n" for s in all], "") }
+
+test "after any mix of new, moved, renamed and removed sections the choice is still on its own" (seed: u64) {
+    provide { std.sys.MemFs } {
+        let state = seed * 7919 + 1
+        for round in 0..12u64 {
+            let old: Vec<(u64, u64)> = []
+            for k in 0..8u64 {
+                state = (state * 48271) % 2147483647
+                old.push((state % 3, k))
+            }
+            let at = state / 3 % 8
+            let new = old.clone()
+            for step in 0..5u64 {
+                state = (state * 48271) % 2147483647
+                let where = state / 8 % new.len()
+                match state % 4 {
+                    // Were it renamed and one of its old name new, either could be meant.
+                    0 => new.insert(where, (if seed % 2 == 0 { state / 64 % 3 } else { 3 + step }, 100 + step))?
+                    1 => if new[where].1 != at { let _ = new.remove(where)? }
+                    2 => {
+                        let one = new[where]
+                        let _ = new.remove(where)?
+                        new.insert(state / 64 % (new.len() + 1), one)?
+                    }
+                    _ => if if seed % 2 == 1 { new[where].1 < 100 } else { new[where].1 != at } { new[where] = (state / 64 % 3, new[where].1) }
+                }
+            }
+            if sections_text(new) == sections_text(old) { continue }
+            let d = with_texts([("a.md", sections_text(old))])?
+            call_headings(mut d)
+            while d.app.headings is .Some(h) && h.at != at { d.app.step_headings(true) }
+            rewritten(mut d, sections_text(new))?
+            hit(mut d, .Enter, PLAIN)
+            let goal = new.find_index({ s => s.1 == at }) ?? 99
+            std.test.assert_eq("round ${round} from ${sections_text(old)} to ${sections_text(new)}", d.app.file().doc.caret_block() ?? 999, goal * 2)
+        }
+    }
+}
+test "Shift+click after a jump selects from the start of the title" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for reading in [false, true] {
+            let h = held("# one\n\nant bee\n\n# two\n\ncat dog", reading)
+            defer h.r.close()
+            click_on(mut h, "bee")
+            key_in(mut h, 111, 3)
+            batch(mut h, [(ui.engine.EV_TEXT, 0, 0, 119)])
+            key_in(mut h, 13)
+            assert h.app.headings is .None && chosen(h) == ("", true)
+            shift_click_on(mut h, "dog")
+            assert chosen(h) == ("two\n\ncat ", true)
+        }
+    }
+}
+test "the list of headings ends a press with Shift, and one beside it selects nothing" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee cat\n\n# elk\n\n${lines(60)}")
+        defer h.r.close()
+        click_on(mut h, "bee")
+        let at = spot(mut h, "cat")
+        shift_at(mut h, ui.engine.EV_DOWN, at)
+        assert h.app.file().pressed is .Some(_)
+        key_in(mut h, 111, 3)
+        assert h.app.headings is .Some(_) && h.app.file().pressed is .None && !h.app.file().dragging
+        shift_at(mut h, ui.engine.EV_UP, at)
+        assert h.app.headings is .Some(_) && !h.app.file().scroll.to_caret && chosen(h) == ("bee ", true)
+        let page = seen_at(mut h, shrike.view.scroll_id()).0
+        shift_click_at(mut h, (page.x + 20.0, page.y + page.h - 20.0))
+        assert h.app.headings is .None && chosen(h) == ("bee ", true)
+    }
+}
+test "when the choice is removed with any others the nearest that is left is chosen" (seed: u64) {
+    provide { std.sys.MemFs } {
+        let state = seed * 7919 + 5
+        for round in 0..12u64 {
+            state = (state * 48271) % 2147483647
+            let at = state % 12
+            let old = [(k, k) for k in 0..12u64]
+            let new: Vec<(u64, u64)> = []
+            for k in 0..12u64 {
+                state = (state * 48271) % 2147483647
+                // The others stay, get another text or go as well.
+                if k != at && state / 8 % 3 != 0 { new.push((k, if state / 64 % 2 == 0 { k } else { 100 + k })) }
+            }
+            if new.is_empty() { continue }
+            let goal = 0u64
+            for k in 0..new.len() {
+                let (far, least) = (std.num.max(new[k].0, at) - std.num.min(new[k].0, at), std.num.max(new[goal].0, at) - std.num.min(new[goal].0, at))
+                if far <= least { goal = k }
+            }
+            let d = with_texts([("a.md", sections_text(old))])?
+            call_headings(mut d)
+            for _ in 0..at { hit(mut d, .Down, PLAIN) }
+            rewritten(mut d, sections_text(new))?
+            hit(mut d, .Enter, PLAIN)
+            std.test.assert_eq("round ${round}, without ${at}: ${sections_text(new)}", d.app.file().doc.caret_block() ?? 999, goal * 2)
+        }
+    }
+}
+/// Reports that differ in the city only, each with a heading under it.
+fn reports(cities: [str]) -> str { std.text.join(["## Report\n\nStatus: open\n\n${c} office\n\n### Costs\n\nMore in ${c}.\n\nRegards\n\n" for c in cities], "") }
+
+test "small changes around much alike sections leave the choice on its own" (seed: u64) {
+    provide { std.sys.MemFs } {
+        let state = seed * 7919 + 3
+        for round in 0..12u64 {
+            let cities: Vec<str> = ["Oslo", "Paris", "Rome", "Vienna"]
+            // Long enough for much of it to be passed over.
+            let more = if seed % 2 == 0 { "" } else { "## Log\n\n${lines(300)}" }
+            let old = "${more}# Weekly\n\n${reports(cities)}# End\n\n${more}"
+            state = (state * 48271) % 2147483647
+            let mine = cities[state % 4].clone()
+            let at = state % 4 * 2
+            // Another one before or after any, or one less.
+            state = (state * 48271) % 2147483647
+            let where = state / 8 % 5
+            if state % 3 > 0 { cities.insert(where, "Bern")? } else if where < 4 && cities[where] != mine { let _ = cities.remove(where)? }
+            let new = "${more}# Weekly\n\n${reports(cities)}# End\n\n${more}"
+            // And one change to its own, or to what is around them all.
+            state = (state * 48271) % 2147483647
+            new = match state % 6 {
+                0 => new.replace("${mine} office\n\n", "${mine} office\n\nOne more.\n\n")
+                1 => new.replace("More in ${mine}.", "Less by now.")
+                2 => new.replace("${mine} office\n\n", "${mine} office\n\n### Staff\n\n")
+                3 => new.replace("# End", "# The end")
+                4 => new.replace("# Weekly", "# Monthly")
+                _ => "Preface\n\n${new}"
+            }
+            if new == old { continue }
+            let d = with_texts([("a.md", old.clone())])?
+            call_headings(mut d)
+            say(mut d, "report")
+            for _ in 0..at / 2 { hit(mut d, .Down, PLAIN) }
+            rewritten(mut d, new)?
+            hit(mut d, .Enter, PLAIN)
+            let doc = d.app.file().doc
+            let k = doc.caret_block() ?? 0
+            std.test.assert_eq("round ${round}, ${mine} in ${new}", doc.text[doc.blocks[k].start..std.num.min(doc.text.len(), doc.blocks[k + 2].end)].trim().clone(), "## Report\n\nStatus: open\n\n${mine} office")
+        }
+    }
+}

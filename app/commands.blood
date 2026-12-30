@@ -18,10 +18,16 @@ priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, m
             app.open_switcher()
             cmds.focus(shrike.view.switcher_field())
         }
+        .JumpToHeading => if app.headings is .Some(_) { app.close_headings() } else {
+            app.open_headings()
+            cmds.focus(shrike.view.headings_field())
+            app.files[app.active].scroll.wait_for_focus()
+        }
         .Find | .Replace => {
             // There is nothing to replace while reading, and one box at a time.
             if command is .Replace { app.set_reading(false) }
             app.switcher = .None
+            app.headings = .None
             app.about = false
             open_find(mut app.files[app.active], command is .Replace, mut cmds)
         }

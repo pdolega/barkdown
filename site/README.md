@@ -1,0 +1,65 @@
+# shrike.md
+
+The website of Shrike: plain files in `public/`, and one [Pages Function](https://developers.cloudflare.com/pages/functions/) for the download. Nothing is built or installed.
+
+| | |
+|---|---|
+| `public/` | What is served. `_headers` has the security policy |
+| `public/release.js` | What the page offers, from GitHub's answer about the latest release |
+| `functions/download.js` | `/download`: sends the click to `Shrike-<version>.zip`, of the version that the page shows or else of the latest release |
+| `test/` | `node --test` in this folder runs them (Node 22.7 or newer) |
+
+To see it as Cloudflare serves it, in this folder:
+
+```sh
+npx wrangler pages dev public
+```
+
+## The download button
+
+It needs no edit for a release. It goes by the names that the release job gives: the tag `v<version>`, `Shrike-<version>.zip` and `Shrike-<version>.zip.sha256`.
+
+| GitHub says | The page shows |
+|---|---|
+| a release with its zip | **Download for macOS**, version, date, release notes, SHA-256 |
+| no release (404) | "No stable release yet", **Follow on GitHub** |
+| anything else, or nothing | "Release data unavailable", **Latest on GitHub** |
+
+A private repository answers 404 to everyone, so its releases do not show, and its links lead visitors nowhere. **The repository has to be public before the site is.**
+
+## Set up Cloudflare, once
+
+The zone `shrike.md` is on Cloudflare already, with **SSL/TLS → Full (strict)** and **Always Use HTTPS**.
+
+1. **Workers & Pages → Create application → Continue to Pages** (at the bottom; the rest of that page makes Workers) **→ Import an existing Git repository**, pick `pdolega/shrike`:
+
+   | | |
+   |---|---|
+   | Production branch | `main` |
+   | Framework preset | None |
+   | Build command | empty |
+   | Build output directory | `public` |
+   | Root directory (advanced) | `site` |
+
+   The output directory is inside the root directory, so together they are `site/public`.
+2. **Settings → Build → Build watch paths**: include `site/*` in place of `*`. Other commits then deploy nothing, except in a push that is empty or has at least 20 commits or 3000 changed files, which Cloudflare always builds.
+3. **Metrics → Web Analytics → Enable**. Cloudflare adds its script with the next deployment, so run **Retry deployment** on the latest one. No token goes into this repository.
+4. **Custom domains → Set up a custom domain**: `shrike.md`. Cloudflare makes the DNS record.
+5. `www.shrike.md` goes to `shrike.md` ([Cloudflare's guide](https://developers.cloudflare.com/pages/how-to/www-redirect/)). Do not add it to the Pages project.
+   - In the zone, **DNS → Add record**: `A`, `www`, `192.0.2.1`, Proxied.
+   - In the account, **Bulk Redirects**: a list with `www.shrike.md` → `https://shrike.md`, 301, with *Preserve query string*, *Subpath matching* and *Preserve path suffix*. Then a rule that uses the list.
+
+Afterwards each push to `main` that changes `site/` goes live. Other branches get a preview address.
+
+## What is counted
+
+Without cookies, storage in the browser or a consent banner:
+
+- **Page views:** Web Analytics of the Pages project.
+- **Clicks on Download:** **Functions Metrics** of the project. `/download` is its only Function, so requests are about the clicks, with those of a few bots. A second Function would mix the numbers.
+- **Finished downloads:** GitHub's `download_count`:
+  `gh api repos/pdolega/shrike/releases --jq '.[].assets[] | "\(.name) \(.download_count)"'`
+
+The visitor's browser asks `api.github.com` about the release, without cookies or a referrer. GitHub sees the address it comes from, as it does for the download itself.
+
+The fonts are those of the app, with their licences beside them. IBM Plex Mono is only packed as WOFF2, as its licence reserves the name for unchanged files; Literata is also cut down to Latin.

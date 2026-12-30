@@ -46,7 +46,22 @@ pub fn note_shown(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bo
         app.page_h = .Some(area.h)
         is_off = (area.h - app.file().page.planned_h()).abs() >= 1.0
     }
+    note_place(w, mut app, w.vp())
     note_field(w, mut app) || is_off
+}
+
+/// Takes note of which part of the page is visible, for the headings. `by_app` when
+/// that scrolled it, not the user.
+priv fn note_place(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, size: ui.Size, by_app: bool = false) {
+    // The list of headings hides the find box, which still has its room.
+    let over = if app.headings is .Some(_) { app.file().whereabouts.covered } else { covered(w) }
+    app.files[app.active].note_whereabouts(visible(w, app, size), over, by_app)
+}
+
+/// How much of the page the find box lies over, from its upper edge.
+priv fn covered(w: ui.Scene<shrike.view.Msg>) -> f32 {
+    let .Some(page) = w.rect_of(shrike.view.scroll_id()) else { return 0.0 }
+    if w.rect_of(shrike.view.find_box()) is .Some(box) { box.y + box.h - page.y } else { 0.0 }
 }
 
 /// A click into a field of the find box, or back on the caret's line, only moves
@@ -129,9 +144,13 @@ pub fn turn_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
         app.on_page = shown
         scroll_to(mut w, page, app.file().offset)
     }
+    note_caret(w, mut app)
+    note_place(w, mut app, w.draft.vp())
+    app.refresh_headings()
     make_room(mut w, mut app)
     follow_thumb(mut w, mut app)
     plan_page(mut w, mut app)
+    app.refresh_headings()
 }
 
 /// The find box needs room above the text. The page scrolls by as much, so what
@@ -162,14 +181,16 @@ pub fn after_input(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) 
     if column.y + column.h < view.y { scroll_to(mut w, page, 0.0) }
     retry_focus(mut w, mut app, view)
     // The box lies over the top of the page.
-    let clear = if w.rect_of(shrike.view.find_box()) is .Some(box) { box.y + box.h - view.y } else { 0.0 }
+    let clear = covered(w)
     let free = ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear)
-    if asked.to_caret && !(asked.if_hidden && is_caret_in(w, app, free)) {
+    if asked.to_caret && (asked.to_top || !(asked.if_hidden && is_caret_in(w, app, free))) {
         // Its block may be drawn only since the last input, and not be on screen yet. And
         // a box that is just closing may still take the scrolling: try again then.
-        if !show_caret(mut w, mut app, free) && asked.waited < MAX_WAIT {
+        let is_shown = if asked.to_top { show_at_top(mut w, mut app, view) } else { show_caret(mut w, mut app, free) }
+        if !is_shown && asked.waited < MAX_WAIT {
             app.files[app.active].scroll.if_hidden = asked.if_hidden && w.rect_of(caret_block(app)) is .None
             app.files[app.active].scroll.to_caret = true
+            app.files[app.active].scroll.to_top = asked.to_top
             app.files[app.active].scroll.waited = asked.waited + 1
         }
     }
@@ -239,6 +260,40 @@ priv fn retry_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App,
         if settled && !id.is_none() && shrike.view.focus_target(app).is_none() { app.files[app.active].scroll.focus_turns = 0 }
     }
     if !settled { w.input_with(mut app, ui.Input.Focus { id }, shrike.view.draw, on_cmd) }
+    put_caret(mut w, mut app)
+}
+
+/// Gives the keyboard to the field over the headings once that is drawn.
+fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    let id = shrike.view.headings_field()
+    if w.focused() == id || w.control(id) is .None { return }
+    app.files[app.active].scroll.focus_turns = 0
+    w.input_with(mut app, ui.Input.Focus { id }, shrike.view.draw, on_cmd)
+    put_caret(mut w, mut app)
+}
+
+/// Puts the caret back in the field that just got the keyboard again.
+priv fn put_caret(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    if app.file().scroll.focus_turns > 0 { return }
+    let is_back = std.mem.replace(mut app.back_to_find, false)
+    let was = if app.headings is .Some(_) && w.focused() == shrike.view.headings_field() { app.headings_caret } else if is_back && is_in_find(w, app) { app.find_caret } else { return }
+    if was.caret is .None { return }
+    w.eph.caret = was.caret
+    w.eph.selection = was.selection
+}
+
+priv fn is_in_find(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool {
+    app.file().find is .Some(find) && w.focused() == shrike.view.find_field(find)
+}
+
+/// Remembers where the caret is in the field over the headings, or else in the find
+/// box, for when something else has had the keyboard. The first keeps it while its
+/// box is open.
+priv fn note_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    let now = shrike.state.FieldCaret { caret: w.eph.caret, selection: w.eph.selection }
+    if app.headings is .Some(_) {
+        if w.focused() == shrike.view.headings_field() { app.headings_caret = now } else if app.file().scroll.focus_turns == 0 && app.leaving is .None { app.files[app.active].scroll.wait_for_focus() }
+    } else if !app.back_to_find && is_in_find(w, app) { app.find_caret = now }
 }
 
 priv fn block_in_sight(w: ui.Scene<shrike.view.Msg>, view: ui.Rect, f: shrike.state.OpenFile) -> Option<ui.Id> {
@@ -287,9 +342,27 @@ priv fn show_caret(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, 
     let is_stuck = w.scroll_of(page) == before && distance_into(view, target, 0.0) != 0.0 && !(dy < 0.0 && before <= 0.0)
     // Far away: be there at once instead of rushing past everything.
     if dy.abs() > view.h { be_there(mut w, page) }
-    // What is around it may turn out taller or shorter once it is drawn.
-    if app.file().caret_block() is .Some(block) { app.files[app.active].page.to_caret = .Some((w.scroll_of(page), block)) }
+    hold_caret(w, mut app)
     !is_stuck
+}
+
+/// Puts the caret's block at the top of the page at once, or as near as the end of
+/// the page lets it. False when that is not laid out yet.
+priv fn show_at_top(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, view: ui.Rect) -> bool {
+    let id = caret_block(app)
+    let .Some(target) = w.rect_of(id) else { return id.is_none() }
+    let page = shrike.view.scroll_id()
+    let most = app.file().page.range(visible(w, app, w.vp())).most
+    scroll_to(mut w, page, std.num.clamp(w.scroll_of(page) + target.y - view.y - covered(w) - shrike.state.HEADING_TOP, 0.0, most))
+    hold_caret(w, mut app)
+    true
+}
+
+/// What is around the caret may turn out taller or shorter once it is drawn: that
+/// should not move the caret, now that the page was scrolled to it.
+priv fn hold_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    if app.file().caret_block() is .Some(block) { app.files[app.active].page.to_caret = .Some((w.scroll_of(shrike.view.scroll_id()), block)) }
+    note_place(w, mut app, w.vp(), true)
 }
 
 /// Scrolls the sidebar to the file being shown.
@@ -313,6 +386,7 @@ priv fn distance_into(view: ui.Rect, target: ui.Rect, margin: f32) -> f32 {
 priv fn correct_offset(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, from: f32, to: f32) {
     scroll_to(mut w, shrike.view.scroll_id(), to)
     app.scrollbar.shift(from, to)
+    app.files[app.active].shift_whereabouts(from, to)
 }
 
 /// Jumps area `id` to scroll offset `y` at once.

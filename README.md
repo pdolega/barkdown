@@ -80,6 +80,7 @@ The prompt comes back at once. When Shrike is running already, its window takes 
 | Ctrl+Tab, Ctrl+Shift+Tab | Next and previous file |
 | Cmd+1 | Show or hide the sidebar |
 | Cmd+P | Search all open files, by name or by what they say |
+| Cmd+Shift+O | List the headings of the file and jump to one; type to narrow them down |
 | Cmd+F, Cmd+G | Find, next match |
 | Cmd+R | Replace: Enter one match, Cmd+Enter all of them |
 | Cmd+B, Cmd+I | Bold, italic |
@@ -131,6 +132,7 @@ zoom_reset = none          # no shortcut
 | `save`, `save_as` | `cmd+s`, `cmd+shift+s` | |
 | `toggle_sidebar` | `cmd+1` | |
 | `search_files` | `cmd+p` | |
+| `jump_to_heading` | `cmd+shift+o` | |
 | `find`, `replace` | `cmd+f`, `cmd+r` | |
 | `toggle_reading` | `cmd+e` | |
 | `toggle_theme`, `toggle_font` | `cmd+shift+l`, `cmd+shift+f` | |

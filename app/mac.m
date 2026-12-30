@@ -275,10 +275,10 @@ uint32_t shrike_scrollbar_wish(void) {
     return wish;
 }
 
-// --- The application menu -----------------------------------------------------
+// --- The menu bar -------------------------------------------------------------
 
 // The items of ours, by their `tag`; `Mac.menu_chosen` has the same numbers.
-enum { ABOUT = 1, SETTINGS = 2, RELOAD = 4 };
+enum { ABOUT = 1, SETTINGS = 2, RELOAD = 4, HEADINGS = 8 };
 static uint32_t menu_chosen;
 
 @interface ShrikeMenu : NSObject <NSMenuItemValidation>
@@ -286,20 +286,21 @@ static uint32_t menu_chosen;
 @implementation ShrikeMenu
 - (void)choose:(NSMenuItem *)item {
     menu_chosen |= (uint32_t)item.tag;
-    // The panel is in the window, which may be in the Dock.
-    if (item.tag == ABOUT) show_window();
+    // The panel and the list are in the window, which may be in the Dock.
+    if (item.tag & (ABOUT | HEADINGS)) show_window();
     wake_loop();
 }
 // While a file dialog is open the loop waits for that.
 - (BOOL)validateMenuItem:(NSMenuItem *)item { return item.tag == ABOUT || !NSApp.modalWindow; }
 @end
 
-static void add_item(NSMenu *menu, NSInteger at, NSString *title, NSString *key, NSInteger tag) {
+static NSMenuItem *add_item(NSMenu *menu, NSInteger at, NSString *title, NSString *key, NSInteger tag) {
     static ShrikeMenu *target;
     if (!target) target = [ShrikeMenu new];
     NSMenuItem *item = [menu insertItemWithTitle:title action:@selector(choose:) keyEquivalent:key atIndex:at];
     item.target = target;
     item.tag = tag;
+    return item;
 }
 
 // The menu next to the name of the app is the one that `ui` makes. About goes
@@ -319,15 +320,61 @@ static void setup_menu(NSMenu *menu) {
     [menu insertItem:NSMenuItem.separatorItem atIndex:1];
 }
 
+static NSMenuItem *headings_item;
+
+// First in the View menu, above what `ui` and macOS put there.
+static void setup_view_menu(NSMenu *view) {
+    headings_item = add_item(view, 0, @"Jump to Heading…", @"", HEADINGS);
+    [view insertItem:NSMenuItem.separatorItem atIndex:1];
+}
+
+// `keys` are as in the config file, "cmd+shift+o", or empty for none.
+static void set_keys(NSMenuItem *item, NSString *keys) {
+    NSDictionary<NSString *, NSNumber *> *held = @{ @"cmd": @(NSEventModifierFlagCommand), @"ctrl": @(NSEventModifierFlagControl), @"opt": @(NSEventModifierFlagOption), @"shift": @(NSEventModifierFlagShift) };
+    NSDictionary<NSString *, NSNumber *> *named = @{
+        @"tab": @(NSTabCharacter), @"enter": @(NSCarriageReturnCharacter), @"escape": @0x1B, @"space": @' ', @"backspace": @(NSBackspaceCharacter), @"plus": @'+',
+        @"delete": @(NSDeleteFunctionKey), @"home": @(NSHomeFunctionKey), @"end": @(NSEndFunctionKey), @"pageup": @(NSPageUpFunctionKey), @"pagedown": @(NSPageDownFunctionKey),
+        @"left": @(NSLeftArrowFunctionKey), @"right": @(NSRightArrowFunctionKey), @"up": @(NSUpArrowFunctionKey), @"down": @(NSDownArrowFunctionKey) };
+    NSArray<NSString *> *parts = [keys componentsSeparatedByString:@"+"];
+    NSString *key = parts.lastObject;
+    NSEventModifierFlags mask = 0;
+    for (NSString *part in parts) mask |= held[part].unsignedIntegerValue;
+    int number = [key hasPrefix:@"f"] ? [key substringFromIndex:1].intValue : 0;
+    unichar special = number > 0 ? (unichar)(NSF1FunctionKey + number - 1) : named[key].unsignedShortValue;
+    item.keyEquivalent = special ? [NSString stringWithCharacters:&special length:1] : key;
+    item.keyEquivalentModifierMask = mask;
+}
+
+void shrike_set_headings_keys(const uint8_t *keys, size_t len) {
+    @autoreleasepool { if (headings_item) set_keys(headings_item, ns_str(keys, len)); }
+}
+
 uint32_t shrike_menu_chosen(void) {
     uint32_t chosen = menu_chosen;
     menu_chosen = 0;
     return chosen;
 }
 
-// For the tests: chooses item `at` of a menu like the one `ui` makes, and writes
-// down its items, one a line: title, action, key.
-size_t shrike_try_menu(uint64_t at, uint8_t *out, size_t cap) {
+// Chooses item `at` of `menu` and writes down its items, one a line: title, action, key.
+static size_t try_menu(NSMenu *menu, uint64_t at, uint8_t *out, size_t cap) {
+    NSMutableArray<NSString *> *titles = [NSMutableArray array];
+    for (NSMenuItem *item in menu.itemArray) {
+        NSEventModifierFlags m = item.keyEquivalentModifierMask;
+        unichar c = item.keyEquivalent.length ? [item.keyEquivalent characterAtIndex:0] : 0;
+        NSString *key = !c ? @"" : [NSString stringWithFormat:@"%@%@%@%@%@", m & NSEventModifierFlagControl ? @"ctrl+" : @"", m & NSEventModifierFlagCommand ? @"cmd+" : @"", m & NSEventModifierFlagOption ? @"opt+" : @"", m & NSEventModifierFlagShift ? @"shift+" : @"", c < 0x20 || c > 0x7E ? [NSString stringWithFormat:@"%04X", c] : item.keyEquivalent];
+        [titles addObject:item.separatorItem ? @"-" : [NSString stringWithFormat:@"%@ %@ %@", item.title, NSStringFromSelector(item.action), key]];
+    }
+    NSMenuItem *chosen = menu.itemArray[at];
+    [NSApp sendAction:chosen.action to:chosen.target from:chosen];
+    NSData *text = [[titles componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
+    size_t n = MIN(text.length, cap);
+    [text getBytes:out length:n];
+    return n;
+}
+
+// For the tests: menus like those that `ui` makes, with our items. The View menu has
+// `keys` as the shortcut.
+size_t shrike_try_app_menu(uint64_t at, uint8_t *out, size_t cap) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         NSMenu *menu = [NSMenu new];
@@ -337,17 +384,18 @@ size_t shrike_try_menu(uint64_t at, uint8_t *out, size_t cap) {
         [menu addItem:NSMenuItem.separatorItem];
         [menu addItemWithTitle:@"Quit a.md" action:@selector(terminate:) keyEquivalent:@"q"];
         setup_menu(menu);
-        NSMutableArray<NSString *> *titles = [NSMutableArray array];
-        for (NSMenuItem *item in menu.itemArray) {
-            bool opt = item.keyEquivalentModifierMask & NSEventModifierFlagOption;
-            [titles addObject:item.separatorItem ? @"-" : [NSString stringWithFormat:@"%@ %@ %@%@", item.title, NSStringFromSelector(item.action), opt ? @"opt+" : @"", item.keyEquivalent]];
-        }
-        NSMenuItem *chosen = menu.itemArray[at];
-        [NSApp sendAction:chosen.action to:chosen.target from:chosen];
-        NSData *text = [[titles componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
-        size_t n = MIN(text.length, cap);
-        [text getBytes:out length:n];
-        return n;
+        return try_menu(menu, at, out, cap);
+    }
+}
+
+size_t shrike_try_view_menu(const uint8_t *keys, size_t len, uint8_t *out, size_t cap) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        NSMenu *menu = [NSMenu new];
+        [menu addItemWithTitle:@"Enter Full Screen" action:@selector(toggleFullScreen:) keyEquivalent:@"f"].keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagControl;
+        setup_view_menu(menu);
+        shrike_set_headings_keys(keys, len);
+        return try_menu(menu, 0, out, cap);
     }
 }
 
@@ -390,6 +438,10 @@ void shrike_setup_window(const uint8_t *name, size_t len) {
     @autoreleasepool {
         NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
         if (menu) setup_menu(menu);
+        // The View menu is the one that has full screen in it.
+        for (NSMenuItem *top in NSApp.mainMenu.itemArray) {
+            if (!headings_item && top.submenu && [top.submenu indexOfItemWithTarget:nil andAction:@selector(toggleFullScreen:)] >= 0) setup_view_menu(top.submenu);
+        }
         // The bundle has its icon from its Info.plist. The bare program, as it is
         // started from a terminal, would show a blank one in the Dock.
         NSImage *icon = NSBundle.mainBundle.bundleIdentifier ? nil : [[NSImage alloc] initWithContentsOfFile:@"assets/Shrike.icns"];

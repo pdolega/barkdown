@@ -20,6 +20,10 @@ struct Turn {
     locale: str = ""
     /// What had the keyboard before the input that is being handled.
     typing: Option<Typing> = .None
+    /// The shortcut that the menu bar shows for the headings.
+    menu_keys: Option<str> = .None
+    /// What a screen reader was last told about the list of headings.
+    told: str = ""
     /// What the pictures were last gathered for: a file, its text and its place.
     pictured: (u64, u64, str) = NOTHING
     /// Those still to load, the next one last.
@@ -46,6 +50,7 @@ priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.Window
             t.has_window = load_fonts(mut r, mut app)
             if t.has_window { Mac.setup_window(name) }
         }
+        if t.has_window { show_keys(app, mut t) }
         let is_gone = pump(mut r, mut app, mut t)
         if !is_gone {
             finish_turn(mut r, mut app, mut t)
@@ -60,7 +65,7 @@ priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.Window
     0
 }
 
-/// Does what was chosen in the app menu, and opens what others handed over.
+/// Does what was chosen in the menu bar, and opens what others handed over.
 fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, std.sys.Fs } {
     let chosen = Mac.menu_chosen()
     if chosen & 1 != 0 { open_about(mut app) }
@@ -68,6 +73,8 @@ fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrik
         app.status = if Mac.edit_text(std.bytes.of_str(app.settings_file.path)) { "Settings opened in a text editor" } else { "Could not open ${app.settings_file.path}" }
     }
     if chosen & 4 != 0 { reload_settings(mut app) }
+    // The menu takes the shortcut before the window sees that: opens the box or closes it.
+    if chosen & 8 != 0 { on(mut app, .Do(.JumpToHeading), mut ui.Cmds.new<shrike.view.Msg>()) }
     if open_handed(mut app) || chosen != 0 {
         t.laid_out = false
         redraw(mut r)
@@ -116,6 +123,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 }
                 r.reconcile_wakes()
                 r.begin_post_route()
+                focus_headings(mut r, mut app)
                 step = r.poll_and_begin_route()
             }
             .Draw { slot } => {
@@ -153,6 +161,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
         t.size = ui.Size { w: info.w, h: info.h }
         r.invalidate(ui.app.MAIN)
     }
+    tell_choice(mut r, app, mut t)
     // Moving on to another app counts as leaving the file.
     let focused = if r.window(ui.app.MAIN) is .Some(info) { info.focused } else { false }
     if t.focused && !focused { app.save_left() }
@@ -245,6 +254,33 @@ priv fn use_clipboard(host: u64, mut app: shrike.state.App, job: shrike.state.Jo
 fn open_about(mut app: shrike.state.App) {
     // What it wants to have the keyboard gets it by `wait_for_focus`.
     if !app.about { on(mut app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>()) }
+}
+
+/// The list of headings was drawn just now, and the keys that wait are for its field
+/// already, also when it was opened in the menu bar.
+priv fn focus_headings(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) {
+    if app.headings is .None || app.file().scroll.focus_turns == 0 { return }
+    if r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
+        defer r.restore_slot(slot, move lease)
+        focus_box(mut lease.session.scene, mut app)
+    }
+}
+
+/// Has a screen reader say which heading is chosen, when that is another one: it
+/// only follows the keyboard, which stays in the field.
+priv fn tell_choice(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App, mut t: Turn) needs { ui.WindowHost } {
+    let says = app.headings_told()
+    if says == t.told { return }
+    if !says.is_empty() { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.a11y_announce(says, false) } } }
+    t.told = move says
+}
+
+/// Has the menu bar show the shortcut as it is now: the config may change it.
+priv fn show_keys(app: shrike.state.App, mut t: Turn) needs { Mac } {
+    let keys = app.config.keys_text(.JumpToHeading)
+    if t.menu_keys is .Some(shown) && shown == keys { return }
+    Mac.set_headings_keys(std.bytes.of_str(keys))
+    t.menu_keys = .Some(move keys)
 }
 
 /// The picture for the About panel, once that is open. True when it is new.
