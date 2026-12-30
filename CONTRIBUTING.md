@@ -67,6 +67,10 @@ What Blood's `ui` package does not offer on macOS is in `app/mac.m`: the added m
   It is pinned to a newer version than Blood 0.0.20, whose own knows only flowcharts. More kinds come with a newer pin.
 - **The icon**: `assets/icon.svg`, and `assets/icon-small.svg` for the 64 px picture in `assets/Shrike.icns`. That file has no 16 and 32 px pictures on purpose: macOS 27 puts those on a grey plate. Without them it scales a larger one down.
 
+## The website
+
+`site/` is [shrike.md](https://shrike.md). It is no part of the app, and a push to `main` that changes it puts it online. [site/README.md](site/README.md) tells how to run, test and set it up. Commit changes to it as `docs`: `feat` or `fix` would make a release of the app.
+
 ## Before you send a change
 
 - A bug fix comes with a test that fails without it. Tests press keys and click in a page without a window (`app/desk_tests.blood`), or write edited text as `on‸e`, with `«…»` for a selection (`document/notation_tests.blood`).
