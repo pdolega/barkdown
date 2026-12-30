@@ -7,7 +7,9 @@ priv const TOP_PAD: f32 = 54.0
 priv const EMPTY: f32 = 0.6
 priv const SIDE_PAD: f32 = 26.0
 
-pub fn scroll_id() -> ui.Id { ui.key("root").child("body").child("page").child("scroll") }
+/// All of the window.
+pub fn root_id() -> ui.Id { ui.key("root") }
+pub fn scroll_id() -> ui.Id { root_id().child("body").child("page").child("scroll") }
 
 /// The column of blocks inside the scroll area.
 pub fn column_id() -> ui.Id { scroll_id().child("blocks") }

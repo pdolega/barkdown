@@ -22,6 +22,8 @@ pub struct App {
     pub work: Vec<Job> = []
     /// How much of the window's height is not the page: the title, bars and tabs.
     pub bars: f32 = 0.0
+    /// How tall the page itself was laid out last.
+    pub page_h: Option<f32> = .None
     /// A word count and how macOS writes it; the loop keeps it up to date.
     pub counted: Option<(u64, str)> = .None
     pub scrollbar: Scrollbar = Scrollbar {}

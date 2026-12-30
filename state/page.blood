@@ -46,9 +46,13 @@ priv fn Edited.has(e: Edited, k: u64) -> bool { k >= e.from && k <= e.last }
 
 /// The visible part of the column, whose first block is `top` below its upper end.
 /// It can be scrolled until its upper edge is `beyond` below the last block, or
-/// above that when negative.
+/// above that when negative. After the window grew, `height` is still the one before,
+/// which the page is scrolled by, and `coming` about what it will be.
 @derive(Copy)
-pub struct Visible { pub top: f32, pub offset: f32, pub height: f32, pub beyond: f32 = 0.0 }
+pub struct Visible { pub top: f32, pub offset: f32, pub height: f32, pub beyond: f32 = 0.0, pub coming: f32 = 0.0 }
+
+/// How tall a part to draw for.
+priv fn Visible.room(at: Visible) -> f64 { std.num.max(at.height, at.coming).to_f64() }
 
 /// A place that stays where it is on screen: `above` from the top of `block` to
 /// the upper edge of the visible part. Block `n` of `n` is the end of the text.
@@ -436,7 +440,7 @@ priv fn Pin.above_in(pin: Pin, h: f64) -> f64 {
 priv fn Page.choose(mut p: Page, doc: shrike.document.Document, at: Visible, editor: Option<Edited>, caret: Option<u64>, held: Option<u64>, least_beyond: f64) {
     p.seen = at
     let n = p.heights.len()
-    let (upper, view_h) = (at.offset.to_f64(), at.height.to_f64())
+    let (upper, view_h) = (at.offset.to_f64(), at.room())
     let (block, y) = p.find(at.top, editor) { _, end => end > upper }
     // Never nothing, even when scrolled past the end.
     if block >= n && n > 0 { block = n - 1 }
@@ -481,6 +485,9 @@ priv fn Page.reach(p: Page, block: u64, room: f64, down: bool, editor: Option<Ed
     i
 }
 
+/// For how tall a visible part the page was picked and scrolled.
+pub fn Page.planned_h(p: Page) -> f32 { p.seen.height }
+
 /// Whether block `i` is drawn. All are as long as nothing was planned.
 pub fn Page.is_drawn(p: Page, i: u64) -> bool { p.version == 0 || p.drawn.any({ r => i >= r.0 && i < r.1 }) }
 
@@ -516,7 +523,7 @@ pub fn Page.part_in_reach(p: Page, e: Edited, height: f32, parts: Vec<Drawn>) ->
         offset = std.num.max(std.num.min(start + above, last), 0.0)
     }
     let upper = offset - start
-    let view_h = p.seen.height.to_f64()
+    let view_h = p.seen.room()
     ((upper - view_h * BEYOND).to_f32(), (upper + view_h * (1.0 + BEYOND)).to_f32())
 }
 
