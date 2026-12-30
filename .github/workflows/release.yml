@@ -62,7 +62,14 @@ jobs:
 
       - name: Build and pack
         id: pack
+        env:
+          TAG: ${{ steps.draft.outputs.tag }}
         run: |
+          version=$(sed -n 's/^ *version: "\(.*\)".*/\1/p' package.blood)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag $TAG is on a commit of version $version."
+            exit 1
+          fi
           log="$RUNNER_TEMP/bundle.log"
           ./bundle.sh zip 2>&1 | tee "$log"
           if grep -q "^Not a released build" "$log"; then
@@ -85,9 +92,16 @@ jobs:
           TAG: ${{ steps.draft.outputs.tag }}
           ZIP: ${{ steps.pack.outputs.zip }}
         run: |
+          # Asked again, as someone may have published it by hand since.
+          id=$(gh release view "$TAG" --json databaseId,isDraft --jq 'select(.isDraft) | .databaseId')
+          if [ -z "$id" ]; then
+            echo "::error::$TAG is published already, so nothing in it is changed."
+            exit 1
+          fi
           # `--clobber` for a second try, after one that stopped half way.
           gh release upload "$TAG" "$ZIP" "$ZIP.sha256" --clobber
-          url=$(gh release edit "$TAG" --draft=false --latest)
+          # "legacy" makes it the latest release only when no higher version is out.
+          url=$(gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f make_latest=legacy --jq .html_url)
           {
             echo "Published [$TAG]($url)"
             echo

@@ -15,5 +15,6 @@ runs:
       shell: bash
     - run: blood lint
       shell: bash
-    - run: blood test
+    # The runner is slower than a Mac on a desk: the longest test needs more than the usual 30 seconds.
+    - run: blood test --timeout 120
       shell: bash

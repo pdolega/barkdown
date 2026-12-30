@@ -79,7 +79,7 @@ What Blood's `ui` package does not offer on macOS is in `app/mac.m`: the added m
 
 Every push to any branch runs `blood check`, `blood lint`, `blood test` and `./bundle.sh` on GitHub's `macos-15` runner (`.github/workflows/ci.yml`). A pull request shows the run of its last push, and its title is checked too. There is no runner to set up: the job installs the Blood that `.github/actions/verify/action.yml` names. With another Blood version, change it there and under [Build and test](#build-and-test).
 
-In a private repository these runs use up the macOS minutes of the plan. A new push to a branch stops its older run.
+In a private repository these runs use up the macOS minutes of the plan. A new push to a branch stops its older run, but on `main` each commit gets a full one.
 
 ## Commit messages
 
@@ -111,6 +111,6 @@ A repository needs this once, for release-please to work:
 - **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** is on.
 - The tag of the version in `.release-please-manifest.json` exists, so that the next changelog starts after it.
 
-Pull requests of release-please get no checks, because GitHub starts none for what its own token does. The push to `main` after the merge gets them, and so does the release.
+The checks of release-please's own pull request wait until you approve them in it, because GitHub holds what its token starts.
 
 By contributing you agree that your work is under the [MIT licence](LICENSE).
