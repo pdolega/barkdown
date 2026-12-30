@@ -8,7 +8,7 @@ pub fn link_at(text: str, at: u64) -> Option<str> {
     let i = start
     while i < end {
         if text.byte(i) == '[' && pair_at(text, start, i, end) is .Some(p) {
-            if at >= i && at < p.end { return .Some(if target_span(text, p.inner_end + 1, end) is .Some((a, b, _)) { text[a..b].clone() } else { text[p.inner_end + 2..p.end - 1].trim() }) }
+            if at >= i && at < p.end { return .Some(if target_span(text, p.inner_end + 1, end) is .Some((a, b, _)) { text[a..b].clone() } else { loose_target(text[p.inner_end + 2..p.end - 1].trim()) }) }
             i = p.end
         } else {
             i += 1
@@ -35,11 +35,14 @@ pub fn target_span(text: str, at: u64, to: u64) -> Option<(u64, u64, u64)> {
         from += 1
         i = past(text, from, to, '>')
         until = i - 1
+        // Another one begins before this one ends.
+        if past(text, from, i, '<') < i { return .None }
     } else {
         let depth: u64 = 0
         while i < to && !is_blank(text.byte(i)) && (text.byte(i) != ')' || depth > 0) {
             if text.byte(i) == '(' { depth += 1 } else if text.byte(i) == ')' { depth -= 1 }
-            i += step_over(text, i)
+            // A backslash does not make a blank part of it.
+            i += if i + 1 < to && is_blank(text.byte(i + 1)) { 1 } else { step_over(text, i) }
         }
         if depth > 0 { return .None }
         until = i
@@ -47,6 +50,15 @@ pub fn target_span(text: str, at: u64, to: u64) -> Option<(u64, u64, u64)> {
     i = past_blanks(text, i)
     if i < to && is_one_of(text.byte(i), "\"'(") { i = past_blanks(text, past(text, i + 1, to, if text.byte(i) == '(' { ')' } else { text.byte(i) })) }
     if i < to && text.byte(i) == ')' { .Some((from, until, i + 1)) } else { .None }
+}
+
+/// The target in `inside`, which is none in Markdown, as for a file name with spaces.
+priv fn loose_target(inside: str) -> str {
+    // Up to the title.
+    let end = std.num.min(1, inside.len())
+    while end < inside.len() && !(is_one_of(inside.byte(end), "\"'(") && inside.byte(end - 1) == ' ') { end += 1 }
+    let target = inside[..end].trim()
+    if target.starts_with("<") && target.ends_with(">") { target[1..target.len() - 1].clone() } else { target }
 }
 
 priv fn past_blanks(text: str, at: u64) -> u64 { std.text.skip_bytes(text, std.num.min(at, text.len())) { b => is_blank(b) } }

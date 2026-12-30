@@ -10,12 +10,14 @@ test "the link around a position is found, its title and brackets understood" {
     assert shrike.source.link_at("[w](http://e.com/a_(b)) x", 2) == .Some("http://e.com/a_(b)")
     assert shrike.source.link_at("[a](b.md 'T')", 2) == .Some("b.md")
     // A bracket in the title or in `<...>` closes nothing.
-    for (t, target) in [("[a](b \"c)d\") e", "b"), ("[a](<b)c>) e", "b)c"), ("[a](b \"c(d\") e", "b"), ("[a](my file.md) e", "my file.md")] {
+    for (t, target) in [("[a](b \"c)d\") e", "b"), ("[a](<b)c>) e", "b)c"), ("[a](b \"c(d\") e", "b"), ("[a](my file.md) e", "my file.md"), ("[a](my file.md \"T\") e", "my file.md"), ("[a](<missing) e", "<missing"), ("[a](dir\\ \"T\") e", "dir\\")] {
         let end = t.len() - 2
         for at in 0..end { assert shrike.source.link_at(t, at) == .Some(target.clone()) }
         assert shrike.source.link_at(t, end) is .None
         assert shrike.source.pairs_in(t, 0, t.len())[0].end == end
     }
+    // One that is not closed does not reach into the next link.
+    assert shrike.source.link_at("[a](<missing) [b](<right.md>)", 15) == .Some("right.md")
     assert shrike.source.link_at("[![p](a.png)](http://e.com)", 9) == .Some("http://e.com")
     assert shrike.source.link_at("x\n![pic](img/a.png)", 6) == .Some("img/a.png")
 }
