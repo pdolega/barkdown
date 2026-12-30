@@ -9,7 +9,8 @@
 /// Whatever is unclear here is left to `parse_blocks`: that is slower, never wrong.
 namespace shrike.blocks
 
-/// How many blocks at the start and at the end an edit left as they were.
+/// How many blocks at the start and at the end an edit left with the text they had.
+/// Links in them may still lead elsewhere, once a definition changed.
 @derive(Copy, Eq, Show)
 pub struct Kept { pub head: u64, pub tail: u64 }
 
@@ -45,8 +46,15 @@ priv fn is_long(bytes: u64, text: str) -> bool { bytes > text.len() / 2 * 3 + 40
 priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Option<(Vec<Piece>, str)> {
     let head = front_matter_end(new)
     let pieces: Vec<Piece> = []
+    // Places before this are in the last piece, with all that they can change.
+    let until: u64 = 0
     for place in places {
         let last = pieces.len()
+        if place.old_to + std.num.max(head, place.new_to) - place.new_to < until {
+            let above = pieces[last - 1].place
+            pieces[last - 1].place = Place { from: above.from, new_from: above.new_from, ..place }
+            continue
+        }
         let (first, next) = around(blocks, old, place, head, if last > 0 { pieces[last - 1].next } else { 0 })
         // Block `next` is read along, so it cannot begin another piece.
         if last > 0 && first <= pieces[last - 1].next {
@@ -54,6 +62,7 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Op
             pieces[last - 1].place = Place { from: above.from, new_from: above.new_from, ..place }
             pieces[last - 1].next = next
         } else { pieces.push(Piece { place, first, next }) }
+        until = if next == blocks.len() { old.len() + 1 } else { starts_anew(blocks[next], old) ?? 0 }
     }
     let bytes: u64 = 0
     let wanted = Names {}
@@ -65,45 +74,50 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Op
     }
     let defs: Option<Defs> = .None
     let changed = ""
-    let i: u64 = 0
-    while i < pieces.len() {
+    // From the last on, so that one that goes takes no others along.
+    pieces.reverse()
+    let out: Vec<Piece> = []
+    while move pieces.try_pop() is .Some(piece) {
         loop {
-            let at = reach(blocks, old, pieces[i])
+            let at = reach(blocks, old, piece)
             let part = new[at.start..at.end]
             if part.contains("[") && defs is .None { defs = .Some(definitions(blocks, old, wanted)?) }
             let known = if defs is .Some(d) { d.lead(part) } else { "" }
             bytes += known.len()
             // A byte order mark means something else behind other text.
             if is_long(bytes, new) || !known.is_empty() && part.contains(BYTE_ORDER_MARK) { return .None }
-            let fresh = parse_from(part, if pieces[i].first == 0 { head } else { 0 }, known)
+            let fresh = parse_from(part, if piece.first == 0 { head } else { 0 }, known)
             for b in mut fresh {
                 b.start += at.start
                 b.end += at.start
             }
-            let next = pieces[i].next
-            let met: Option<u64> = if next == blocks.len() { .Some(fresh.len()) } else { meeting(blocks[next], pieces[i].place, fresh) }
+            let next = piece.next
+            let met: Option<u64> = if next == blocks.len() { .Some(fresh.len()) } else { meeting(blocks[next], piece.place, fresh) }
             if met is .Some(k) {
                 fresh.truncate(k)
-                pieces[i].fresh = move fresh
+                piece.fresh = move fresh
                 break
             }
             // What is below is other blocks now, too: a code fence was opened, say.
-            pieces[i].next = next_anew(blocks, old, next + 1, blocks[next].end + 4 * at.len())
-            while i + 1 < pieces.len() && pieces[i].next >= pieces[i + 1].first {
-                let p = pieces.try_remove(i + 1)?
-                pieces[i].place = Place { from: pieces[i].place.from, new_from: pieces[i].place.new_from, ..p.place }
-                pieces[i].next = std.num.max(pieces[i].next, p.next)
+            piece.next = next_anew(blocks, old, next + 1, blocks[next].end + 4 * at.len())
+            while !pieces.is_empty() && piece.next >= pieces[pieces.len() - 1].first {
+                let p = pieces.try_pop()?
+                piece.place = Place { from: piece.place.from, new_from: piece.place.new_from, ..p.place }
+                piece.next = std.num.max(piece.next, p.next)
             }
-            let more = reach(blocks, old, pieces[i])
-            wanted.add(new[more.start..more.end], "]")
-            defs = .None
-            bytes += more.len()
+            bytes += reach(blocks, old, piece).len()
+            // It may use other definitions. Looking for them takes all blocks, so not
+            // again for each piece that goes on.
+            if !wanted.is_any {
+                wanted.is_any = true
+                defs = .None
+            }
         }
         // Of two with one name the first counts, so one that only moves matters too.
-        changed.push(changed_sources(old, sources(blocks[pieces[i].first..pieces[i].next], old)?, new, sources(pieces[i].fresh, new)?))
-        i += 1
+        changed.push(changed_sources(old, sources(blocks[piece.first..piece.next], old)?, new, sources(piece.fresh, new)?))
+        out.push(move piece)
     }
-    .Some((pieces, changed))
+    .Some((out, changed))
 }
 
 /// The part of the new text to parse for `p`.
@@ -250,7 +264,9 @@ priv fn definitions(blocks: Vec<Block>, text: str, wanted: Names) -> Option<Defs
 priv fn Defs.lead(d: Defs, part: str) -> str {
     let of: Vec<u64> = d.others.clone()
     let is_any = false
-    each_name(part, "]") { name => if name is .Some(s) { for i in d.named.get(s) ?? [] { of.push(i) } } else { is_any = true } }
+    // A name may be there often, and have many definitions.
+    let known = Set.new<str>()
+    each_name(part, "]") { name => if name is .Some(s) { if known.insert(s.clone()) { for i in d.named.get(s) ?? [] { of.push(i) } } } else { is_any = true } }
     if is_any { of = [i for i in 0..d.sources.len()] }
     of.sort()
     of.dedup()

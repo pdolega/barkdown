@@ -34,13 +34,29 @@ fn block_fault(blocks: Vec<shrike.blocks.Block>, now: str) -> str {
     let there = if i < whole.len() { told([whole[i].clone()], now) } else { "nothing" }
     "${here} not ${there} in ${std.text.show(now)}"
 }
+/// Takes the blocks from `old` to `now`, with other text in `places`. "" when they come
+/// out as those of the whole text, and those that are said to be kept have the text they had.
+fn places_fault(mut blocks: Vec<shrike.blocks.Block>, old: str, now: str, places: Vec<shrike.blocks.Place>) -> str {
+    let was = blocks.clone()
+    let kept = shrike.blocks.update_places(mut blocks, old, now, places)
+    let bad = block_fault(blocks, now)
+    if !bad.is_empty() { return bad }
+    if kept.head + kept.tail > std.num.min(blocks.len(), was.len()) { return "${kept.head} and ${kept.tail} kept of ${blocks.len()}" }
+    for i in 0..kept.head + kept.tail {
+        let is_above = i < kept.head
+        let (k, n) = if is_above { (i, i) } else { (was.len() - 1 - (i - kept.head), blocks.len() - 1 - (i - kept.head)) }
+        let (a, b) = (was[k].clone(), blocks[n].clone())
+        let moved = if is_above { a.start == b.start } else { a.start + now.len() == b.start + old.len() }
+        if !moved || a.kind != b.kind || a.hidden != b.hidden || old[a.start..a.end] != now[b.start..b.end] { return "block ${n} not kept in ${std.text.show(now)}" }
+    }
+    ""
+}
 /// Puts `new` in place of `from..to` of `text`. "" when the blocks come out as
 /// those of the whole text.
 fn update_fault(mut blocks: Vec<shrike.blocks.Block>, text: str, from: u64, to: u64, new: str) -> str {
     let now = "${text[0..from]}${new}${text[to..]}"
-    let kept = update_blocks(mut blocks, text, now, from, to, from + new.len())
-    let bad = block_fault(blocks, now)
-    if bad.is_empty() && kept.head + kept.tail <= blocks.len() { "" } else { "${bad} after ${from}..${to} of ${std.text.show(text)}" }
+    let bad = places_fault(mut blocks, text, now, [shrike.blocks.Place { from, old_to: to, new_from: from, new_to: from + new.len() }])
+    if bad.is_empty() { "" } else { "${bad} after ${from}..${to} of ${std.text.show(text)}" }
 }
 /// Puts `new` in place of each `find` in `text`, all at once: the text then, its
 /// blocks, and which stayed.
@@ -82,7 +98,7 @@ test "an edit parses only the blocks around it" {
     assert redone("[r]: /one\n\n${many}[here][r]\n\n${many}", "here", "there") <= 2
 }
 test "blocks without blank lines between them are parsed one by one, too" {
-    for line in ["# a b\n", "***\n", "<!-- a -->\n", "```\na\n```\n", "# a\ntext\n", "a\n===\n", "> a\n- b\n", "a\n\n  b\n"] {
+    for line in ["# a b\n", "# a\r\n", "***\n", "<!-- a -->\n", "```\na\n```\n", "# a\ntext\n", "a\n===\n", "> a\n- b\n", "a\n\n  b\n"] {
         let many = std.text.join([line.clone() for _ in 0..200], "")
         assert redone("${many}# here\n${many}", "here", "there") <= 5
     }
@@ -283,9 +299,8 @@ fn places_run(from: u64, to: u64) -> str {
             }
             now.push(text[at..])
             if places.is_empty() { continue }
-            let kept = shrike.blocks.update_places(mut blocks, text, now, places)
-            let bad = block_fault(blocks, now)
-            if !bad.is_empty() || kept.head + kept.tail > blocks.len() { return "seed ${seed}: ${bad} of ${std.text.show(text)}" }
+            let bad = places_fault(mut blocks, text, now, places)
+            if !bad.is_empty() { return "seed ${seed}: ${bad} of ${std.text.show(text)}" }
             text = move now
         }
     }
@@ -295,6 +310,17 @@ test "random edits in several places leave the blocks of a whole parse" { assert
 test "places far apart are updated on their own" {
     let text = std.text.join(["# a\n\nhere\n\n${lines(20)}" for _ in 0..30], "")
     for new in ["there", "a\n\nb", "", "```"] { let _ = update_all(text, "here", new) }
+}
+
+test "names and places that are many do not take forever" {
+    // Every use of a name that is defined as often. Lines that only a `\r` ends.
+    let used = "here ${"[r] ".repeat(6000)}\n\nend\n\n${"[r]: /target\n".repeat(6000)}"
+    let one_line = "# ${"x".repeat(4000)}here\r".repeat(1500)
+    for text in [used, one_line] {
+        let start = std.perf.now_ns()
+        let _ = update_all(text, "here", "there")
+        assert (std.perf.now_ns() - start) / 1_000_000 < 1500
+    }
 }
 
 /// An edit in one place.
@@ -349,8 +375,7 @@ fn shared_run(from: u64, to: u64) -> str {
         let now = "${text[..a]}${one}${text[a_to..b]}${two}${text[b_to..]}"
         let end = a + one.len()
         let at = end + b - a_to
-        let _ = shrike.blocks.update_places(mut blocks, text, now, [shrike.blocks.Place { from: a, old_to: a_to, new_from: a, new_to: end }, shrike.blocks.Place { from: b, old_to: b_to, new_from: at, new_to: at + two.len() }])
-        let bad = block_fault(blocks, now)
+        let bad = places_fault(mut blocks, text, now, [shrike.blocks.Place { from: a, old_to: a_to, new_from: a, new_to: end }, shrike.blocks.Place { from: b, old_to: b_to, new_from: at, new_to: at + two.len() }])
         if !bad.is_empty() { return "seed ${seed}: ${bad} of ${std.text.show(text)}" }
     }
     ""
