@@ -69,15 +69,23 @@ pub fn Document.extend_into(mut d: Document, block: u64, to: u64) {
     on_editor(mut d) { mut e => if !e.is_gap() && block >= e.block && block <= e.last_block() { e.home = block } }
 }
 
-/// Where the last block ends.
-pub fn Document.text_end(d: Document) -> u64 { if d.blocks.is_empty() { 0 } else { content_end(d, d.blocks.len() - 1) } }
-
-/// Where a selection goes on to below the text: its end, or back to where it began
-/// after that. The fresh line there has nothing to select.
-pub fn Document.far_end(d: Document) -> Option<u64> {
-    let .Some(e) = d.editor else { return .None }
-    if d.blocks.is_empty() || e.is_gap() && e.block + 1 == d.blocks.len() { return .None }
-    .Some(std.num.max(d.text_end(), std.num.min(e.start + e.sel.anchor, d.text.len())))
+/// Shift+click below the text: selects from where the selection began to its end.
+/// When it began after that, on the fresh line, it ends there again: with nothing
+/// selected, and while `looking` only with the text and that place as they are.
+pub fn Document.extend_to_end(mut d: Document, looking: bool) {
+    let .Some(e) = d.editor else { return }
+    if d.blocks.is_empty() { return }
+    let last = d.blocks.len() - 1
+    if e.is_gap() && e.block == last { return }
+    if e.start + e.sel.anchor > edit_range(d, last).1 {
+        d.history.streak = .None
+        if looking { d.set_caret(e.sel.anchor, false) } else { d.enter_end() }
+        return
+    }
+    let end = content_end(d, last)
+    // Half a line end is none.
+    if end > d.blocks[last].start && d.text.byte(end - 1) == '\r' { end -= 1 }
+    if looking { d.look_to(end) } else { d.select_to(end) }
 }
 
 /// Goes on in `e` with `anchor` to `caret`, both in the document, selected.

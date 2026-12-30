@@ -41,8 +41,6 @@ priv fn reading_reply(app: shrike.state.App, pages: Vec<PageBlock>, margin: f32,
         }
         .Move if app.file().dragging => {
             if app.file().pressed is .Some((x, y)) && (ev.x - x).abs() < SHAKE && (ev.y - y).abs() < SHAKE { return .Take }
-            // Below the text there is nothing more to select.
-            if ev.y >= end && doc.selection() is .Some((_, caret)) && caret == doc.text_end() { return .Take }
             .Send(Msg.Read(.To { at: offset_in(doc, page, left, ev.y), x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }))
         }
         .Move => hover_reply(app.hover, link)

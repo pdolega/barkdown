@@ -250,31 +250,27 @@ test "what Shift+click selected over blocks is replaced by typing, and undo brin
         }
     }
 }
-test "a press with Shift below the text drags on into it and past the block it began in" {
+test "Shift+click right under the last line selects to the end, too, and no drag begins below the text" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for reading in [false, true] {
-            // Right under the last line, and far below it.
             for y in [20.0f32, 260.0] {
                 let h = held("ant bee\n\nelk fox\n\nkoi lynx", reading)
                 defer h.r.close()
                 click_on(mut h, "fox")
                 let r = seen_at(mut h.r, shrike.view.block_id(2)).0
-                shift_at(mut h, ui.engine.EV_DOWN, (r.x + 1.0, r.y + r.h + y))
+                let at = (r.x + 1.0, r.y + r.h + y)
+                shift_at(mut h, ui.engine.EV_DOWN, at)
                 assert ends(h) == (13, 26)
-                // An unsteady hand changes nothing.
-                shift_at(mut h, ui.engine.EV_MOVE, (r.x + 9.0, r.y + r.h + y + 6.0))
-                assert ends(h) == (13, 26)
-                for (word, at) in [("lynx", 22u64), ("elk", 9), ("bee", 4), ("koi", 18)] {
-                    for _ in 0..3 {
-                        let (x, y) = spot(mut h, word)
-                        held_at(mut h, ui.engine.EV_MOVE, x, y)
-                    }
-                    assert ends(h) == (13, at)
+                shift_at(mut h, ui.engine.EV_MOVE, (at.0 + 1.0, at.1 + 1.0))
+                for word in ["lynx", "bee"] {
+                    let (x, y) = spot(mut h, word)
+                    held_at(mut h, ui.engine.EV_MOVE, x, y)
                 }
-                held_at(mut h, ui.engine.EV_UP, 400.0, 300.0)
+                assert ends(h) == (13, 26)
+                held_at(mut h, ui.engine.EV_UP, at.0, at.1)
                 let (x, y) = spot(mut h, "ant")
                 held_at(mut h, ui.engine.EV_MOVE, x, y)
-                assert ends(h) == (13, 18) && !h.app.file().dragging
+                assert ends(h) == (13, 26) && !h.app.file().dragging
             }
         }
     }
@@ -294,18 +290,37 @@ test "while reading Shift+click never touches the text, not of empty code either
         }
     }
 }
-test "Shift+click below the text goes back to where it began, though that is after the last line" {
+test "Shift+click below the text goes back to the fresh line that it began on, and changes nothing" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for tail in ["\r\n", "\n", "\n\n\n", ""] {
-            let h = held("ant bee\n\nkoi lynx${tail}")
-            defer h.r.close()
-            for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { held_at(mut h, kind, 400.0, 500.0) }
-            shift_click_on(mut h, "koi")
-            let (anchor, _) = ends(h)
-            assert anchor == h.app.file().doc.text.len()
-            shift_click_at(mut h, (400.0, 500.0))
-            assert ends(h) == (anchor, anchor)
+        for text in ["ant bee\n\nkoi lynx\r\n", "ant bee\n\nkoi lynx\n", "ant bee\n\nkoi lynx\n\n\n", "ant bee\n\n```\n```", "ant bee\n\n```\nkoi\n```", "ant bee\n\n```\nkoi\n```\n"] {
+            for switched in [false, true] {
+                let h = held(text)
+                defer h.r.close()
+                let doc = h.app.file().doc.text.clone()
+                let version = h.app.file().doc.version
+                let below = (400.0f32, 500.0f32)
+                for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { held_at(mut h, kind, below.0, below.1) }
+                let fresh = ends(h)
+                for _ in 0..2 {
+                    shift_click_on(mut h, "bee")
+                    assert ends(h) == (doc.len(), 4)
+                    if switched { key_in(mut h, 101, WITH_CMD) }
+                    shift_click_at(mut h, below)
+                    assert ends(h) == if switched { (doc.len(), doc.len()) } else { fresh }
+                    if switched { key_in(mut h, 101, WITH_CMD) }
+                    assert h.app.file().doc.text == doc && h.app.file().doc.version == version
+                }
+            }
         }
+    }
+}
+test "Shift+click below the text takes no half of a line end" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee\n\nkoi lynx\r\n")
+        defer h.r.close()
+        click_on(mut h, "bee")
+        shift_click_at(mut h, (400.0, 500.0))
+        assert ends(h) == (4, 17)
     }
 }
 test "Shift+click keeps the start of a selection of everything, blank lines and all" {
@@ -393,5 +408,31 @@ test "another mode in the middle of a press with Shift forgets the press" {
         assert h.app.file().pressed is .Some(_)
         key_in(mut h, 101, WITH_CMD)
         assert h.app.is_reading() && h.app.file().pressed is .None && !h.app.file().dragging
+    }
+}
+test "while reading a plain drag below the text still goes along the last line" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee\n\nkoi lynx", true)
+        defer h.r.close()
+        let (from, to) = (spot(mut h, "bee"), spot(mut h, "koi"))
+        held_at(mut h, ui.engine.EV_DOWN, from.0, from.1)
+        for (x, y) in [(450.0f32, to.1), (450.0, to.1 + 100.0)] { held_at(mut h, ui.engine.EV_MOVE, x, y) }
+        assert ends(h) == (4, 17)
+        held_at(mut h, ui.engine.EV_MOVE, to.0, to.1 + 100.0)
+        assert ends(h) == (4, 9)
+    }
+}
+test "after Shift+click the find box does not hide the caret" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("# abcdefghij\n\nkoi lynx")
+        defer h.r.close()
+        click_on(mut h, "koi")
+        key_in(mut h, 102, WITH_CMD)
+        let r = seen_at(mut h.r, shrike.view.block_id(0)).0
+        shift_click_at(mut h, (r.x + 50.0, r.y + r.h / 3.0))
+        hold(mut h, 3)
+        let box = seen_at(mut h.r, shrike.view.find_box()).0
+        let line = seen_at(mut h.r, shrike.view.caret_id(shrike.view.block_id(h.app.file().doc.home() ?? 0))).0
+        assert box.h > 0.0 && line.h > 0.0 && ends(h).0 == 14 && ends(h).1 < 12 && line.y >= box.y + box.h
     }
 }
