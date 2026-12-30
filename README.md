@@ -1,12 +1,14 @@
 <div align="center">
 
-<img src="assets/icon.png" alt="" width="128">
-
 # Shrike
 
-**A one-pane Markdown editor for macOS, written in [Blood](https://blood-lang.org).**
+**Blazingly fast minimalistic Markdown editor for macOS, written in [Blood](https://blood-lang.org).**
 
-https://github.com/user-attachments/assets/ebabb517-d736-4bb4-ab6d-e38f8f473711
+Based on & inspired by [mostr/barkdown](https://github.com/mostr/barkdown)
+
+<img src="assets/painting.jpg" alt="Ink painting of a shrike on a bare, forked branch" width="400">
+
+<sub>Detail of <i>Shrike in a Barren Tree</i> by Miyamoto Musashi, before 1645</sub>
 
 </div>
 
