@@ -198,7 +198,7 @@ priv fn alike_at_end(a: str, b: str, most: u64) -> u64 {
 priv const NEAR: u64 = 8
 /// With more lines than this that went or came the shortest way takes too long.
 priv const MOST_LINES: u64 = 2500
-/// About how often to compare lines, in all; half of it at most to pair them up.
+/// About how often to compare lines, and half as often to pair up those that do not stay.
 priv const MOST_LOOKS: u64 = 6_000_000
 
 /// A place between lines: how many are above it in the old text and in the new one.
@@ -217,59 +217,48 @@ priv fn by_lines(move whole: Patch) -> Vec<Patch> {
     let (x, y) = (numbered(whole.old, a, mut ids), numbered(whole.new, b, mut ids))
     let l = Lines { at: whole.at, x, y, a, b, old: whole.old, new: whole.new, in_old: [0u64 for _ in 0..ids.len()], in_new: [0u64 for _ in 0..ids.len()] }
     let (from, to) = (Spot { i: 0, k: 0 }, Spot { i: l.x.len(), k: l.y.len() })
+    let (olds, news) = l.in_both(from, to)
+    let short = l.shortest(olds, news)
+    if short is .Some(stay) && stay.len() == std.num.min(olds.len(), news.len()) { return l.others(stay) }
+    // The most lines are not always the most text: blank ones may stay for long ones. And
+    // of lines that are there once, one may have moved far, past all that stays. So this
+    // takes what holds less in the end.
+    let ways = [short ?? [], l.by_anchors(from, to), l.in_step(from, to)]
+    let best = l.others(ways[0])
+    for way in ways[1..] {
+        let other = l.others(way)
+        if size(other) < size(best) { best = move other }
+    }
+    best
+}
+
+/// The change when the lines of `stay` do.
+priv fn Lines.others(mut l: Lines, stay: Vec<Spot>) -> Vec<Patch> {
+    let from = Spot { i: 0, k: 0 }
     let out: Vec<Patch> = []
-    let stay = l.staying(from, to)
-    l.looks = std.num.max(l.looks, MOST_LOOKS / 2)
+    l.looks = MOST_LOOKS / 2
     for s in stay {
         l.pair_up(mut out, from, s)
         from = Spot { i: s.i + 1, k: s.k + 1 }
     }
-    l.pair_up(mut out, from, to)
+    l.pair_up(mut out, from, Spot { i: l.x.len(), k: l.y.len() })
     out
 }
 
-/// The lines from `first` on, up to `end`, that stay.
-priv fn Lines.staying(mut l: Lines, first: Spot, end: Spot) -> Vec<Spot> {
-    let (from, to) = (first, end)
+/// The lines between `from` and `to` that stay when those do that are there once.
+priv fn Lines.by_anchors(mut l: Lines, first: Spot, to: Spot) -> Vec<Spot> {
     let out: Vec<Spot> = []
-    while from.i < to.i && from.k < to.k && l.x[from.i] == l.y[from.k] {
-        out.push(from)
-        from = Spot { i: from.i + 1, k: from.k + 1 }
-    }
-    while from.i < to.i && from.k < to.k && l.x[to.i - 1] == l.y[to.k - 1] { to = Spot { i: to.i - 1, k: to.k - 1 } }
-    // What has the most lines may leave out long ones for blank ones.
-    let (olds, news) = l.in_both(from, to)
-    let short = l.shortest(olds, news) ?? []
-    out.append_move(if short.len() == std.num.min(olds.len(), news.len()) { short } else { l.longer(short, l.most_kept(from, to)) })
-    for n in 0..end.i - to.i { out.push(Spot { i: to.i + n, k: to.k + n }) }
-    out
-}
-
-/// The same by lines that are there once, and between those as before. But one of them
-/// may have moved far, and then all that it moved past would go and come: so this also
-/// tries without them.
-priv fn Lines.most_kept(mut l: Lines, first: Spot, to: Spot) -> Vec<Spot> {
-    let quick = l.in_step(first, to)
-    l.looks += to.i - first.i + to.k - first.k
-    if l.looks >= MOST_LOOKS { return quick }
     let from = first
-    let out: Vec<Spot> = []
-    for s in l.anchors(from, to) {
-        out.append_move(l.staying(from, s))
-        out.push(s)
+    let anchors = l.anchors(from, to)
+    if anchors.is_empty() { return out }
+    anchors.push(to)
+    for s in anchors {
+        let (olds, news) = l.in_both(from, s)
+        out.append_move(l.shortest(olds, news) ?? l.in_step(from, s))
+        if s != to { out.push(s) }
         from = Spot { i: s.i + 1, k: s.k + 1 }
     }
-    if out.is_empty() { return quick }
-    out.append_move(l.staying(from, to))
-    l.longer(move out, move quick)
-}
-
-/// The one whose lines are more text.
-priv fn Lines.longer(l: Lines, move one: Vec<Spot>, move other: Vec<Spot>) -> Vec<Spot> {
-    let more: i64 = 0
-    for s in one { more += (l.a[s.i + 1] - l.a[s.i]).to_i64() }
-    for s in other { more -= (l.a[s.i + 1] - l.a[s.i]).to_i64() }
-    if more < 0 { other } else { one }
+    out
 }
 
 /// Adds what makes the lines from `from` on, up to `to`, those of the new text. None
