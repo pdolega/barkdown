@@ -409,8 +409,8 @@ priv fn Page.pinned(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: 
     let .Some(pin) = p.pin else { return at.offset.to_f64() }
     let y: f64 = 0.0
     if editor is .Some((e, _)) && p.is_pinned_in(e) {
-        y = p.start_of(at.top, e.from, editor)
         for d in parts { if d.ix < pin.block { y += d.height.to_f64() } else if d.ix == pin.block { y += pin.above_in(d.height.to_f64()) } }
+        y += p.start_of(at.top, e.from, editor)
     } else {
         let h = if editor is .Some((e, tall)) && e.from == pin.block { tall } else if pin.block < p.heights.len() { p.heights[pin.block].to_f64() } else { 0.0 }
         y = p.start_of(at.top, pin.block, editor) + pin.above_in(h)
