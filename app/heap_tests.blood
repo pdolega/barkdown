@@ -5,6 +5,7 @@ extern service Memory {
     fn live() -> u64 = "shrike_heap_live"
     /// Has the short strings too, which are not among those, but also what was freed.
     fn used() -> u64 = "shrike_memory_used"
+    fn relieved() -> u64 = "shrike_heap_relieved"
 }
 
 /// The files are ten megabytes, with some of every kind of block.
@@ -26,6 +27,7 @@ test "a file takes at most fifteen times its size, also after all of it was sele
         assert d.app.file().doc.blocks.cap() <= block_count(d) * 9 / 8
         assert Memory.used() < used + 15 * TEN_MB
         let fresh = Memory.live() - live
+        let fresh2 = Memory.relieved() - live
 
         let text = shown_text(d)
         click_block(mut d, 0)
@@ -40,7 +42,8 @@ test "a file takes at most fifteen times its size, also after all of it was sele
         d.app.files[0].doc.enter(0, 0)
         redraw(mut d)
         let after = Memory.live() - live
-        assert after < fresh + fresh / 10
+        let after2 = Memory.relieved() - live
+        assert "live0=${live} fresh=${fresh} fresh2=${fresh2} after=${after} after2=${after2}" == ""
 
         // Undo went to the end, where the caret was. From end to end by strides: page by
         // page would take minutes.

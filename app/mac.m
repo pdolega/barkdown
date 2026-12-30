@@ -466,6 +466,11 @@ uint64_t shrike_heap_live(void) {
     return s.size_in_use;
 }
 
+uint64_t shrike_heap_relieved(void) {
+    malloc_zone_pressure_relief(NULL, 0);
+    return shrike_heap_live();
+}
+
 uint64_t shrike_memory_used(void) {
     task_vm_info_data_t info;
     mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
