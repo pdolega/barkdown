@@ -286,7 +286,7 @@ test "the list of blocks has no room for those that a paste replaced" {
     let _ = d.enter(0, 0)
     d.select_all()
     let at = d.text.find("word") ?? 0
-    replace_text(mut d, at, at + old.len(), "word new\n\n".repeat(2990), 0, MOST_LINES)
+    replace_text(mut d, at, at + old.len(), "word new\n\n".repeat(2990))
     assert d.blocks == shrike.blocks.parse_blocks(d.text) && d.blocks.len() == 2994
     assert d.blocks.cap() <= d.blocks.len() * 9 / 8
 }
