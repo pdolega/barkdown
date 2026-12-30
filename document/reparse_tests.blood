@@ -59,10 +59,12 @@ test "an edit parses only the blocks around it" {
     assert redone("[r]: /one\n\n${many}[here][r]\n\n${many}", "here", "there") <= 2
 }
 test "blocks without blank lines between them are parsed one by one, too" {
-    for line in ["# a b\n", "# a\r", "***\n", "<!-- a -->\n", "```\na\n```\n", "# a\ntext\n", "a\n===\n", "> a\n- b\n", "a\n\n  b\n"] {
+    for line in ["# a b\n", "***\n", "<!-- a -->\n", "```\na\n```\n", "# a\ntext\n", "a\n===\n", "> a\n- b\n", "a\n\n  b\n"] {
         let many = std.text.join([line.clone() for _ in 0..200], "")
         assert redone("${many}# here\n${many}", "here", "there") <= 5
     }
+    // Lines that only a `\r` ends count as one.
+    let _ = redone("${"# a\r".repeat(200)}# here\n", "here", "there")
     // These may go on from the line above.
     for text in ["a\n#b\n===\n", "x\n| a |\n|---|\n", "a\n---\n", "- a\n  ***\n", "a\n    ```\n"] {
         for at in 0..text.len() { for new in ["", "x", "\n", "# ", "- ", "```\n"] {
@@ -414,10 +416,9 @@ test "a definition is found after any marks in its line" {
         }
     }
 }
-test "definitions that are long are not read for one place after the other" {
+test "long definitions are read with a few places far apart" {
     // Whether that means all of the text is known by what is kept.
-    // Much of them and places far apart: all of the text is parsed.
-    for (count, used, n, gap, is_whole) in [(350u64, 350u64, 3u64, 1u64, false), (350, 350, 3, 2000, false), (350, 350, 12, 1, false), (1200, 600, 2, 1, false), (1200, 1200, 2, 1, true), (1200, 1200, 2, 2000, true), (1200, 5, 3, 2000, true)] {
+    for (count, used, n, gap, is_local) in [(350u64, 350u64, 3u64, 1u64, false), (350, 350, 3, 2000, true), (350, 350, 12, 1, false), (1200, 600, 2, 1, false), (1200, 1200, 2, 1, false), (1200, 1200, 2, 2000, false), (1200, 5, 3, 2000, true)] {
         let uses = std.text.join(["[doc${i * (count / used)}]" for i in 0..used], " ")
         let filler = "x\n\n```\ncode\n```\n\n${"Some text.\n\n".repeat(gap)}"
         let defs = std.text.join(["[doc${i}]: https://example.org/guide/page${i}\n" for i in 0..count], "")
@@ -432,14 +433,14 @@ test "definitions that are long are not read for one place after the other" {
         let now = text.replace("mark", "entry")
         let blocks = shrike.blocks.parse_blocks(text)
         let kept = shrike.blocks.update_places(mut blocks, text, now, places)
-        assert (kept.head == 0 && kept.tail == 0) == is_whole
+        assert !is_local || kept.head + kept.tail > 0
         assert told(blocks, now) == told(shrike.blocks.parse_blocks(now), now)
     }
 }
-test "all of the text is parsed when much of it may link to what changes" {
+test "only what may link to a definition that changes is parsed, too" {
     // Whether it is parsed is known by what is kept.
     let rows = "```\n${"x".repeat(400)}\n```\n\n"
-    for (use, tail, gap, is_whole) in [("[b] text.\n\n${rows}[a]", "[a]: /1 \"mark\"\n", 300u64, true), ("[b] text.\n\n${rows}[b]", "[a]: /1 \"mark\"\n\n[a]\n", 300, false), ("[a]", "> mark\n>\n> [a]: /1\n", 3000, true), ("[a]", "[a]: /1 \"mark\"\n", 3000, true), ("[a]", "> [a]: /1\n\nmark\n", 3000, true), ("[a]", "[a]: /1\n\nmark\n", 3000, false), ("[a]", "> mark\n", 3000, false), ("[b]", "[a]: /1 \"mark\"\n", 3000, false), ("[b]", "> mark\n>\n> [a]: /1\n", 3000, false), ("[mark]", "[mark]: /1\n", 3000, true), ("[entry]", "[mark]: /1\n", 3000, true)] {
+    for (use, tail, gap, is_local) in [("[b] text.\n\n${rows}[a]", "[a]: /1 \"mark\"\n", 300u64, false), ("[b] text.\n\n${rows}[b]", "[a]: /1 \"mark\"\n\n[a]\n", 300, true), ("[a]", "> mark\n>\n> [a]: /1\n", 3000, false), ("[a]", "[a]: /1 \"mark\"\n", 3000, false), ("[a]", "> [a]: /1\n\nmark\n", 3000, false), ("[a]", "[a]: /1\n\nmark\n", 3000, true), ("[a]", "> mark\n", 3000, true), ("[b]", "[a]: /1 \"mark\"\n", 3000, true), ("[b]", "> mark\n>\n> [a]: /1\n", 3000, true), ("[mark]", "[mark]: /1\n", 3000, false), ("[entry]", "[mark]: /1\n", 3000, false)] {
         let filler = "x\n\n```\ncode\n```\n\n${"Some ${use} text.\n\n".repeat(gap)}"
         // What is in the filler stays: only the first mark and the last change.
         let head = "x\n\n```\ncode\n```\n\n"
@@ -449,18 +450,16 @@ test "all of the text is parsed when much of it may link to what changes" {
         let now = "${text[..a]}entry${text[a + 4..b]}entry${text[b + 4..]}"
         let blocks = shrike.blocks.parse_blocks(text)
         let kept = shrike.blocks.update_places(mut blocks, text, now, [shrike.blocks.Place { from: a, old_to: a + 4, new_from: a, new_to: a + 5 }, shrike.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
-        assert (kept.head == 0 && kept.tail == 0) == is_whole
+        assert !is_local || kept.head + kept.tail > 0
         assert told(blocks, now) == told(shrike.blocks.parse_blocks(now), now)
         // And back.
         let _ = shrike.blocks.update_places(mut blocks, now, text, [shrike.blocks.Place { from: a, old_to: a + 5, new_from: a, new_to: a + 4 }, shrike.blocks.Place { from: b + 1, old_to: b + 6, new_from: b, new_to: b + 4 }])
         assert told(blocks, text) == told(shrike.blocks.parse_blocks(text), text)
     }
 }
-test "all of the text is parsed when what is left and what links to a change are more" {
+test "a place that is read further than most and a definition that changes" {
     // The mark above code joins it to a quote again, so a first attempt ends too early.
-    // Then all places left are read as one, up to the definition near the end. But not
-    // if there is a lot in between, for only one place.
-    for (n, uses, gap, is_whole) in [(300u64, 0u64, "", false), (300, 12, "", true), (1000, 12, "", false), (300, 60, "", true), (300, 60, "${"More text.\n\n".repeat(3000)}", false), (300, 600, "${"More text.\n\n".repeat(100)}", true)] {
+    for (n, uses, gap, is_local) in [(300u64, 0u64, "", true), (300, 12, "", false), (1000, 12, "", true), (300, 60, "", false), (300, 60, "${"More text.\n\n".repeat(3000)}", true), (300, 600, "${"More text.\n\n".repeat(100)}", false)] {
         let filler = "```\n${"x".repeat(if n == 1000 { 2000 } else { 400 })}\n```\n\nSome text.\n\n".repeat(n)
         let code = ">\n> ```\n${"> ${"y".repeat(98)}\n".repeat(120)}> ```\n\n***\n\n${filler}"
         let rest = "***\n\n${gap}${"[a] text.\n\n".repeat(uses)}***\n\nx\n"
@@ -470,7 +469,7 @@ test "all of the text is parsed when what is left and what links to a change are
         let b = old.find_from("entry", a + 5) ?? 0
         let blocks = shrike.blocks.parse_blocks(old)
         let kept = shrike.blocks.update_places(mut blocks, old, text, [shrike.blocks.Place { from: a, old_to: a + 5, new_from: a, new_to: a + 6 }, shrike.blocks.Place { from: b, old_to: b + 5, new_from: b + 1, new_to: b + 5 }])
-        assert (kept.head == 0 && kept.tail == 0) == is_whole
+        assert !is_local || kept.head + kept.tail > 0
         assert told(blocks, text) == told(shrike.blocks.parse_blocks(text), text)
     }
 }

@@ -101,9 +101,6 @@ pub struct Block {
     pub end: u64
     pub kind: Kind
     packed: str
-    /// About how much there is to parse in it: see `parts` and `code_len`.
-    parts: u32
-    code: u32
     /// Source that the parser said nothing about, see `push_hidden`.
     hidden: bool = false
     /// It may hold link definitions, which links anywhere can use.
@@ -120,7 +117,7 @@ fn Block.new(text: str, start: u64, end: u64, node: Node, mut room: std.bytes.By
     put_node(mut room, Origin { text, block: start, end }, node)
     let packed = std.text.from_utf8_slice(room.view_of()) ?? ""
     room.clear()
-    Block { start, end, kind: node.kind(), packed, parts: parts(node).to_u32(), code: code_len(node).to_u32() }
+    Block { start, end, kind: node.kind(), packed }
 }
 
 /// What to draw of the block, made anew each time. `text` is what it was parsed from,
