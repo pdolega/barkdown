@@ -32,3 +32,37 @@ priv fn slug_of(runs: Vec<Run>) -> str {
     }
     out
 }
+
+/// A heading as a list of them shows it.
+@derive(Eq)
+pub struct Heading {
+    /// Which block it is.
+    pub block: u64
+    pub level: u64
+    /// Its text on one line, without any marks; empty when it has none.
+    pub title: str
+}
+
+/// Every heading of the document, in order. Those in quotes and lists are part of
+/// those, as they are for links.
+pub fn headings(blocks: Vec<Block>, text: str) -> Vec<Heading> {
+    let out: Vec<Heading> = []
+    for i in 0..blocks.len() {
+        if !(blocks[i].kind is .Heading { .. }) { continue }
+        let .Heading { level, runs } = blocks[i].node(text) else { continue }
+        let title = ""
+        for r in runs { title.push(r.text) }
+        out.push(Heading { block: i, level, title: title.replace("\n", " ").trim().clone() })
+    }
+    out
+}
+
+/// Where the text of the heading `source` starts, past its marks.
+pub fn title_start(source: str) -> u64 {
+    let spans = prose(source)
+    if !spans.is_empty() && spans[0].end > spans[0].start { return spans[0].start }
+    // Without a text, where one would go.
+    let at = shrike.source.skip_spaces(source, 0, source.len())
+    while at < source.len() && source.byte(at) == '#' { at += 1 }
+    if at < source.len() && source.byte(at) == ' ' { at + 1 } else { at }
+}

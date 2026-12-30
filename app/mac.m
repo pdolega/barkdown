@@ -401,6 +401,93 @@ size_t shrike_try_menu(uint64_t at, uint8_t *out, size_t cap) {
     }
 }
 
+// --- Headings in the View menu --------------------------------------------------
+
+static bool headings_chosen;
+static NSMenuItem *headings_item;
+
+@interface ShrikeHeadings : NSObject <NSMenuItemValidation>
+@end
+@implementation ShrikeHeadings
+- (void)chooseHeadings:(id)sender {
+    (void)sender;
+    headings_chosen = true;
+    // The list is in the window, which may be in the Dock.
+    show_window();
+    wake_loop();
+}
+// While a file dialog is open the loop waits for that.
+- (BOOL)validateMenuItem:(NSMenuItem *)item { (void)item; return !NSApp.modalWindow; }
+@end
+
+// First in the View menu, above what `ui` and macOS put there.
+static NSMenuItem *add_headings(NSMenu *view) {
+    static ShrikeHeadings *target;
+    if (!target) target = [ShrikeHeadings new];
+    NSMenuItem *item = [view insertItemWithTitle:@"Jump to Heading…" action:@selector(chooseHeadings:) keyEquivalent:@"" atIndex:0];
+    item.target = target;
+    [view insertItem:NSMenuItem.separatorItem atIndex:1];
+    return item;
+}
+
+// `keys` are as in the config file, "cmd+shift+o", or empty for none.
+static void set_keys(NSMenuItem *item, NSString *keys) {
+    NSDictionary<NSString *, NSNumber *> *held = @{ @"cmd": @(NSEventModifierFlagCommand), @"ctrl": @(NSEventModifierFlagControl), @"opt": @(NSEventModifierFlagOption), @"shift": @(NSEventModifierFlagShift) };
+    NSDictionary<NSString *, NSNumber *> *named = @{
+        @"tab": @(NSTabCharacter), @"enter": @(NSCarriageReturnCharacter), @"escape": @0x1B, @"space": @' ', @"backspace": @(NSBackspaceCharacter), @"plus": @'+',
+        @"delete": @(NSDeleteFunctionKey), @"home": @(NSHomeFunctionKey), @"end": @(NSEndFunctionKey), @"pageup": @(NSPageUpFunctionKey), @"pagedown": @(NSPageDownFunctionKey),
+        @"left": @(NSLeftArrowFunctionKey), @"right": @(NSRightArrowFunctionKey), @"up": @(NSUpArrowFunctionKey), @"down": @(NSDownArrowFunctionKey) };
+    NSArray<NSString *> *parts = [keys componentsSeparatedByString:@"+"];
+    NSString *key = parts.lastObject;
+    NSEventModifierFlags mask = 0;
+    for (NSString *part in parts) mask |= held[part].unsignedIntegerValue;
+    int number = [key hasPrefix:@"f"] ? [key substringFromIndex:1].intValue : 0;
+    unichar special = number > 0 ? (unichar)(NSF1FunctionKey + number - 1) : named[key].unsignedShortValue;
+    item.keyEquivalent = special ? [NSString stringWithCharacters:&special length:1] : key;
+    item.keyEquivalentModifierMask = mask;
+}
+
+void shrike_add_headings(void) {
+    if (headings_item) return;
+    for (NSMenuItem *top in NSApp.mainMenu.itemArray) {
+        if ([top.submenu indexOfItemWithTarget:nil andAction:@selector(toggleFullScreen:)] >= 0) headings_item = add_headings(top.submenu);
+        if (headings_item) return;
+    }
+}
+
+void shrike_set_headings_keys(const uint8_t *keys, size_t len) {
+    @autoreleasepool { if (headings_item) set_keys(headings_item, port_name(keys, len)); }
+}
+
+bool shrike_headings_chosen(void) {
+    bool chosen = headings_chosen;
+    headings_chosen = false;
+    return chosen;
+}
+
+size_t shrike_try_view_menu(const uint8_t *keys, size_t len, uint8_t *out, size_t cap) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        NSMenu *menu = [NSMenu new];
+        [menu addItemWithTitle:@"Enter Full Screen" action:@selector(toggleFullScreen:) keyEquivalent:@"f"].keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagControl;
+        NSMenuItem *added = add_headings(menu);
+        set_keys(added, port_name(keys, len));
+        NSMutableArray<NSString *> *titles = [NSMutableArray array];
+        for (NSMenuItem *item in menu.itemArray) {
+            NSEventModifierFlags m = item.keyEquivalentModifierMask;
+            NSString *held = [NSString stringWithFormat:@"%@%@%@%@", m & NSEventModifierFlagControl ? @"ctrl+" : @"", m & NSEventModifierFlagCommand ? @"cmd+" : @"", m & NSEventModifierFlagOption ? @"opt+" : @"", m & NSEventModifierFlagShift ? @"shift+" : @""];
+            unichar c = item.keyEquivalent.length ? [item.keyEquivalent characterAtIndex:0] : 0;
+            NSString *key = c < 0x20 || c > 0x7E ? [NSString stringWithFormat:@"%04X", c] : item.keyEquivalent;
+            [titles addObject:item.separatorItem ? @"-" : [NSString stringWithFormat:@"%@ %@ %@%@", item.title, NSStringFromSelector(item.action), held, key]];
+        }
+        [NSApp sendAction:added.action to:added.target from:added];
+        NSData *text = [[titles componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
+        size_t n = MIN(text.length, cap);
+        [text getBytes:out length:n];
+        return n;
+    }
+}
+
 // --- Where the window is ------------------------------------------------------
 
 // Half of the screen, but wide enough for the text next to the sidebar on a

@@ -1,0 +1,212 @@
+/// The box that goes to a heading of the file being shown: a table of contents,
+/// or what is left of it once something is typed.
+namespace shrike.state
+
+pub struct Headings {
+    pub query: str = ""
+    /// Every heading of the file, and which of them have the query in them.
+    pub all: Vec<shrike.blocks.Heading> = []
+    pub hits: Vec<u64> = []
+    /// The chosen one of `hits`.
+    pub at: u64 = 0
+    /// The one of `all` that the user is at; none above the first.
+    pub current: Option<u64> = .None
+    /// How many of `hits` are above the visible part of the list, once that was
+    /// scrolled; until then it goes along with the choice.
+    pub top: Option<f32> = .None
+    /// The text they are from, and how many blocks that had.
+    version: u64
+    blocks: u64
+}
+
+/// What a heading without a text is called.
+pub const NO_TITLE: str = "Untitled heading"
+
+/// Where in the file the user is: at the caret, or after scrolling away from that,
+/// and always while reading, at the upper edge of the page.
+@derive(Copy)
+pub struct Whereabouts {
+    at_caret: bool = false
+    caret: Option<u64> = .None
+    view: Visible = Visible { top: 0.0, offset: 0.0, height: 0.0 }
+    /// How much of the visible part a box covers, from its upper edge.
+    covered: f32 = 0.0
+}
+
+/// How far below the upper edge of the page a heading is put.
+pub const HEADING_TOP: f32 = 24.0
+/// A heading this far down still counts as the one being read.
+priv const READING_LINE: f32 = 36.0
+
+// --- Where the user is --------------------------------------------------------
+
+/// Takes note of the visible part. When only that is another one, the user has
+/// scrolled, unless the app did it for the caret (`by_app`).
+pub fn OpenFile.note_whereabouts(mut f: OpenFile, view: Visible, covered: f32, by_app: bool = false) {
+    let caret = f.caret()
+    let w = f.whereabouts
+    let at_caret = caret != w.caret || w.at_caret && (by_app || view.offset == w.view.offset)
+    f.whereabouts = Whereabouts { at_caret, caret, view, covered }
+}
+
+/// The page went from offset `from` to `to` without anything on screen moving.
+pub fn OpenFile.shift_whereabouts(mut f: OpenFile, from: f32, to: f32) { if f.whereabouts.view.offset == from { f.whereabouts.view.offset = to } }
+
+/// The caret is elsewhere, but the user did not move it.
+pub fn OpenFile.keep_whereabouts(mut f: OpenFile) { f.whereabouts.caret = f.caret() }
+
+priv fn OpenFile.caret(f: OpenFile) -> Option<u64> { if f.doc.selection() is .Some((_, caret)) { .Some(caret) } else { .None } }
+
+/// The block that the user is in; none on an empty page.
+priv fn OpenFile.block_here(f: OpenFile) -> Option<u64> {
+    let w = f.whereabouts
+    // The caret may have moved since.
+    if !f.reading && (w.at_caret || f.caret() != w.caret) && f.caret_block() is .Some(block) { return .Some(block) }
+    if f.page.heights.is_empty() { return .None }
+    let line = (w.view.offset + w.covered + READING_LINE).to_f64()
+    .Some(f.page.find(w.view.top, f.page.drawn_editor(), { _, end => end > line }).0)
+}
+
+/// Which of `all` the user is at: the last that starts there or above.
+priv fn OpenFile.heading_here(f: OpenFile, all: Vec<shrike.blocks.Heading>) -> Option<u64> {
+    let here = f.block_here()?
+    let below = all.find_index({ h => h.block > here }) ?? all.len()
+    if below == 0 { .None } else { .Some(below - 1) }
+}
+
+// --- The box ------------------------------------------------------------------
+
+/// Opens the box with every heading in it, the one that the user is at chosen.
+pub fn App.open_headings(mut app: App) {
+    app.switcher = .None
+    app.about = false
+    let ix = app.active
+    app.headings_caret = FieldCaret {}
+    app.files[ix].dragging = false
+    app.files[ix].pressed = .None
+    app.files[ix].doc.compose("", 0)
+    let all = shrike.blocks.headings(app.files[ix].doc.blocks, app.files[ix].doc.text)
+    let current = app.files[ix].heading_here(all)
+    app.headings = .Some(Headings { hits: [i for i in 0..all.len()], at: current ?? 0, current, version: app.files[ix].doc.version, blocks: app.files[ix].doc.blocks.len(), all })
+}
+
+/// Closes it and changes nothing; the keyboard goes back to where it was.
+pub fn App.close_headings(mut app: App) {
+    app.headings = .None
+    app.back_to_find = true
+    app.files[app.active].scroll.wait_for_focus()
+}
+
+/// Leaves the headings with `query` in them.
+pub fn App.search_headings(mut app: App, query: str) {
+    app.refresh_headings()
+    let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
+    h.query = query.clone()
+    h.filter()
+    h.at = if query.is_empty() { h.current ?? 0 } else { 0 }
+    h.top = .None
+    app.headings = .Some(move h)
+}
+
+priv fn Headings.filter(mut h: Headings) {
+    h.hits = [i for i in 0..h.all.len() if h.query.is_empty() || !shrike.document.matches(h.all[i].title, h.query, 1).is_empty()]
+}
+
+/// Moves the choice, around the ends. The page stays.
+pub fn App.step_headings(mut app: App, down: bool) {
+    app.refresh_headings()
+    let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
+    let n = h.hits.len()
+    if n > 0 { h.at = (h.at + (if down { 1 } else { n - 1 })) % n }
+    h.top = .None
+    app.headings = .Some(move h)
+}
+
+/// Scrolls the list so that `top` of them are above its visible part. The choice
+/// stays.
+pub fn App.roll_headings(mut app: App, top: f32) {
+    let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
+    h.top = .Some(top)
+    app.headings = .Some(move h)
+}
+
+/// Goes to the chosen heading, or number `at` in the list, and closes the box.
+/// Without any it stays open.
+pub fn App.go_to_choice(mut app: App, at: Option<u64>) {
+    if at is .Some(k) && std.mem.replace(mut app.headings, .None) is .Some(h) {
+        // As it was in the list that was clicked: the text may be another by now.
+        h.at = k
+        app.headings = .Some(move h)
+    }
+    app.refresh_headings()
+    let .Some(h) = app.headings else { return }
+    if h.at >= h.hits.len() { return }
+    let block = h.all[h.hits[h.at]].block
+    app.headings = .None
+    app.files[app.active].jump_to(block)
+}
+
+/// Puts the caret at the start of what heading `block` says and that at the top of
+/// the page, which is still read or edited as before.
+priv fn OpenFile.jump_to(mut f: OpenFile, block: u64) {
+    f.doc.point_at(f.doc.blocks[block].start + shrike.blocks.title_start(f.doc.text[f.doc.blocks[block].start..f.doc.blocks[block].end]))
+    f.close_language()
+    f.in_find = false
+    f.goal_x = .None
+    f.scroll.to_caret = true
+    f.scroll.to_top = true
+    f.scroll.wait_for_focus()
+    // Also where the page ends too soon to put it at the top.
+    f.keep_whereabouts()
+    f.whereabouts.at_caret = true
+}
+
+/// What a screen reader says about number `i` of the list.
+pub fn Headings.spoken(h: Headings, i: u64) -> str {
+    let heading = h.all[h.hits[i]]
+    "${if heading.title.is_empty() { NO_TITLE } else { heading.title }}, level ${heading.level}${if h.current == .Some(h.hits[i]) { ", current heading" } else { "" }}"
+}
+
+/// What there is instead of a list.
+pub fn Headings.empty_text(h: Headings) -> str { if h.all.is_empty() { "No headings in this file" } else { "No matching headings" } }
+
+/// What Enter goes to, to be said aloud each time that changes, as the keyboard
+/// stays in the field; "" while the box is closed.
+pub fn App.headings_told(app: App) -> str {
+    let .Some(h) = app.headings else { return "" }
+    if h.hits.is_empty() { h.empty_text() } else { "${h.spoken(h.at)}, ${h.at + 1} of ${h.hits.len()}" }
+}
+
+// --- When the text changes meanwhile ------------------------------------------
+
+/// Brings the box up to date with the text and with where the user is. The choice
+/// stays on its heading. Comes before the page takes over a new text, as that knows
+/// the one before.
+pub fn App.refresh_headings(mut app: App) {
+    let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
+    let ix = app.active
+    if h.version != app.files[ix].doc.version {
+        h.take(app.files[ix])
+        h.version = app.files[ix].doc.version
+        h.blocks = app.files[ix].doc.blocks.len()
+    }
+    h.current = app.files[ix].heading_here(h.all)
+    app.headings = .Some(move h)
+}
+
+/// Goes on with the headings that `f` has now.
+priv fn Headings.take(mut h: Headings, f: OpenFile) {
+    let (hits, at) = (std.mem.take(mut h.hits), h.at)
+    let old = std.mem.replace(mut h.all, shrike.blocks.headings(f.doc.blocks, f.doc.text))
+    let to = f.follow(h.version, h.blocks, old, h.all)
+    h.filter()
+    h.at = 0
+    if at >= hits.len() || h.hits.is_empty() { return }
+    let is_hit = [false for _ in h.all]
+    for k in h.hits { is_hit[k] = true }
+    let goal = nearest(old, to, hits, at, is_hit)
+    let place = if goal is .Some(k) { h.hits.find_index({ i => i == k }) ?? 0 } else { std.num.min(at, h.hits.len() - 1) }
+    h.at = place
+    // A scrolled list goes along, so a choice in sight stays there.
+    if h.top is .Some(top) { h.top = .Some(std.num.max(top + place.to_f32() - at.to_f32(), 0.0)) }
+}

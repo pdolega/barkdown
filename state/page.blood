@@ -192,7 +192,7 @@ priv fn Page.set_height(mut p: Page, i: u64, h: f32) {
 }
 
 /// How many blocks at the start and at the end of `doc` are as they were.
-priv fn Page.unchanged(p: Page, doc: shrike.document.Document) -> (u64, u64) {
+fn Page.unchanged(p: Page, doc: shrike.document.Document) -> (u64, u64) {
     let (n, old) = (doc.blocks.len(), p.spans.len())
     let most = std.num.min(n, old)
     let kept = doc.kept_since(p.version)
@@ -207,7 +207,7 @@ priv fn Page.unchanged(p: Page, doc: shrike.document.Document) -> (u64, u64) {
 priv fn Page.source(p: Page, i: u64) -> str { std.text.from_utf8_slice(p.text[p.spans[i].0..p.spans[i].1]) ?? "" }
 
 /// Whether what was block `i` is block `k` of `doc`.
-priv fn Page.is_same(p: Page, doc: shrike.document.Document, i: u64, k: u64) -> bool {
+fn Page.is_same(p: Page, doc: shrike.document.Document, i: u64, k: u64) -> bool {
     let (a, b) = p.spans[i]
     let (from, to) = (doc.blocks[k].start, doc.blocks[k].end)
     let now: [u8] = doc.text
@@ -332,7 +332,7 @@ fn Page.top_of(p: Page, top: f32, k: u64, editor: Option<Edited>) -> (u64, f64) 
 // --- What stays where it is ---------------------------------------------------
 
 /// The editor that was drawn last: places on screen are to be found with that.
-priv fn Page.drawn_editor(p: Page) -> Option<Edited> { if p.edited is .Some((e, _)) { .Some(e) } else { .None } }
+fn Page.drawn_editor(p: Page) -> Option<Edited> { if p.edited is .Some((e, _)) { .Some(e) } else { .None } }
 
 /// With the same text as before: the block with the caret if it is visible, or
 /// else the first that is.

@@ -56,6 +56,14 @@ extern service Mac {
     /// Whether the item was chosen since the last time.
     fn settings_chosen() -> bool = "shrike_settings_chosen"
     fn reload_chosen() -> bool = "shrike_reload_chosen"
+    /// Puts Jump to Heading… into the View menu, and shows `keys` with it, written
+    /// as in the config file.
+    fn add_headings() = "shrike_add_headings"
+    fn set_headings_keys(keys: [u8]) = "shrike_set_headings_keys"
+    fn headings_chosen() -> bool = "shrike_headings_chosen"
+    /// For the tests: chooses it in a menu like the one `ui` makes, and writes down
+    /// that menu as `try_menu` does.
+    fn try_view_menu(keys: [u8], mut out: [u8]) -> u64 = "shrike_try_view_menu"
     fn act_on_double_click() = "shrike_title_bar_double_click"
     /// Writes `n` into `out` as `locale` does, without one as the user has it
     /// set in macOS. Gives the length; 0 when it does not fit.

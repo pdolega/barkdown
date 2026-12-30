@@ -38,6 +38,13 @@ pub struct App {
     overruled_at: Option<u64> = .None
     /// The search box over the page.
     pub switcher: Option<Switcher> = .None
+    /// The one over the headings of the file being shown.
+    pub headings: Option<Headings> = .None
+    /// Where the caret was in the field over the headings, and in that of the find
+    /// box, which gets it back when the headings are closed.
+    pub headings_caret: FieldCaret = FieldCaret {}
+    pub find_caret: FieldCaret = FieldCaret {}
+    pub back_to_find: bool = false
     /// The panel that tells which build this is, and what it tells.
     pub about: bool = false
     pub build: Build = Build {}
@@ -183,6 +190,8 @@ priv const FOCUS_TURNS: u64 = 8
 pub struct Scroll {
     /// Bring the caret into view.
     pub to_caret: bool = false
+    /// Not just into view: its block to the top of the page.
+    pub to_top: bool = false
     /// Only when its line is out of sight.
     pub if_hidden: bool = false
     /// Turns that has waited for the caret's block to be on screen.
@@ -222,3 +231,11 @@ pub fn Scroll.reveal_caret(mut s: Scroll) {
 
 /// The keyboard should go to the block with the caret once that is drawn.
 pub fn Scroll.wait_for_focus(mut s: Scroll) { s.focus_turns = FOCUS_TURNS }
+
+/// The caret and selection in a field: `ui` only knows those of the one with the
+/// keyboard.
+@derive(Copy)
+pub struct FieldCaret {
+    pub caret: Option<ui.engine.Caret> = .None
+    pub selection: Option<ui.engine.Selection> = .None
+}

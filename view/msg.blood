@@ -31,6 +31,13 @@ pub enum Msg {
     SwitcherQuery { text: str }
     SwitcherStep { down: bool }
     SwitcherGo { at: Option<u64> }
+    /// The box over the headings of the file, in the same way.
+    HeadingsQuery { text: str }
+    HeadingsStep { down: bool }
+    HeadingsGo { at: Option<u64> }
+    /// The wheel over the list, and a press on what is no heading.
+    HeadingsRoll { top: f32 }
+    HeadingsStay
     /// Not closing after all.
     StayOpen
     /// The user has read the first problem with the config.
