@@ -18,8 +18,14 @@ pub fn draw_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     if w.draft.is_probe { return shrike.view.draw(app, mut w.draft) }
     turn_page(mut w, mut app)
     let drawn = shrike.view.draw_noting(app, mut w.draft)
-    learn_page(mut w, mut app, drawn, !w.draft.measure_miss)
+    // `ui` may ask for the same page again, once it has measured words that are new
+    // to it, and does not say so. So no draw is the last one before `settle_page`.
+    learn_page(mut w, mut app, drawn, false)
 }
+
+/// No other widths will come for the text of the page that was drawn last. Whatever
+/// changes the app calls it before that, as the next draw is of something else.
+pub fn settle_page(mut app: shrike.state.App) { app.files[app.active].page.unsettled = .None }
 
 /// How tall the bars around the page are on screen. The window may have another size
 /// by now, so both heights are from what was laid out.
@@ -39,7 +45,7 @@ priv fn view_height(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, window_
 /// be drawn again for keys to go where they should, or because it came out taller
 /// or lower than it was scrolled for.
 pub fn note_shown(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
-    app.files[app.active].page.unsettled = .None
+    settle_page(mut app)
     if bars_shown(w) is .Some(bars) { app.bars = bars }
     let is_off = false
     if w.rect_of(shrike.view.scroll_id()) is .Some(area) {

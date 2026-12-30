@@ -99,7 +99,7 @@ pub fn show_thumb(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, n
     let from = w.motion.opacity(id, 1.0, at)
     let (to, how): (f32, ui.Transition) = match app.scrollbar.showing {
         .Shown => (1.0, .Snap)
-        .Fading { .. } => (0.0, .Curve(ui.motion.Spring { duration: shrike.state.FADE_NS.to_f32() / 1_000_000_000.0, bounce: 0.0 }))
+        .Fading { .. } => (0.0, .Curve(motion.Spring { duration: shrike.state.FADE_NS.to_f32() / 1_000_000_000.0, bounce: 0.0 }))
         .Hidden => (0.0, .Snap)
     }
     w.motion.animate(id, .Alpha, from, to, at, how)

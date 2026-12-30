@@ -142,6 +142,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
             .On { slot, msg } => {
                 let cmds = r.begin_on_any(slot)
                 let is_press = msg is .Scrollbar(.Press { .. } | .Other)
+                settle_page(mut app)
                 on(mut app, move msg, mut cmds)
                 if is_press && t.typing is .Some(typing) && slot is .Some(ix) && move r.take_slot(ix) is .Some(lease) {
                     defer r.restore_slot(ix, move lease)

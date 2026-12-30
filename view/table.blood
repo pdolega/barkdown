@@ -12,13 +12,13 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<shrike.blocks.Cell>>, aligns: Vec<
     let line_h = shrike.layout.line_height(shrike.layout.BODY_PT * look.scale, look.scale)
     let widths = p.column_widths(rows, at.width, mut v)
     let y = at.y
-    v.col("tbl", ui.Box { w: .Fixed(at.width), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+    noting(v.open_col("tbl", ui.Box { w: .Fixed(at.width), style: v.style(ui.Style { clip_children: true }) }), mut v) { mut v =>
         for ri in 0..rows.len() {
             let tallest = line_h
-            v.row_ix(ri, ui.Box { w: .Fill, align: .Start }) { mut v =>
+            noting(v.open_row_ix(ri, ui.Box { w: .Fill, align: .Start }), mut v) { mut v =>
                 let x = at.x
                 for ci in 0..widths.len() {
-                    v.col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: shrike.layout.CELL_PAD_Y, right: CELL_PAD_X, bottom: shrike.layout.CELL_PAD_Y, specified: true } }) { mut v =>
+                    noting(v.open_col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: shrike.layout.CELL_PAD_Y, right: CELL_PAD_X, bottom: shrike.layout.CELL_PAD_Y, specified: true } }), mut v) { mut v =>
                         if ci < rows[ri].len() && !rows[ri][ci].runs.is_empty() {
                             let spot = Spot { x: x + cell_left(ci), y: y + shrike.layout.CELL_PAD_Y, width: widths[ci] - cell_left(ci) - CELL_PAD_X, align: aligns.get(ci) ?? .None, ..at }
                             // The header row is bold.
