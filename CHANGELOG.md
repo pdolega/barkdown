@@ -9,15 +9,13 @@
 
 ### Features
 
-* add a scrollbar to long documents ([b9c3fb5](https://github.com/pdolega/shrike/commit/b9c3fb5a4f7d071e162e5d4d64b5cc82cc6e02ac))
 * add a scrollbar to long documents ([65bcd0b](https://github.com/pdolega/shrike/commit/65bcd0b252aff9de105a5b9f2f4d94a3110a0b2f))
-* add About Barkdown to the application menu, with build details ([#6](https://github.com/pdolega/shrike/issues/6)) ([96cb510](https://github.com/pdolega/shrike/commit/96cb51081a46c091f2370a7cf0170ad88f76fabc))
+* add About Shrike to the application menu, with build details ([#6](https://github.com/pdolega/shrike/issues/6)) ([96cb510](https://github.com/pdolega/shrike/commit/96cb51081a46c091f2370a7cf0170ad88f76fabc))
 * colour Swift, Kotlin, TOML and YAML, with Blood 0.0.25 ([#22](https://github.com/pdolega/shrike/issues/22)) ([bc3922f](https://github.com/pdolega/shrike/commit/bc3922fa0d9c28bbc0d93a1f332277ceaf90bf29))
 * format word counts with system number separators ([#7](https://github.com/pdolega/shrike/issues/7)) ([08d6445](https://github.com/pdolega/shrike/commit/08d6445c13e97910c9f0b32fbb2538bfd4263e40))
 * hide the scrollbar while the page is at rest ([f7a53ff](https://github.com/pdolega/shrike/commit/f7a53ff19626548dd3efeba14ebd58068f2cfd61))
 * jump to a heading of the file with Cmd+Shift+O ([#17](https://github.com/pdolega/shrike/issues/17)) ([52b2fac](https://github.com/pdolega/shrike/commit/52b2fac81214df199611b784fd7559f84499199c))
 * open and reload the config file from the app menu ([#8](https://github.com/pdolega/shrike/issues/8)) ([f0114d9](https://github.com/pdolega/shrike/commit/f0114d90c4b2d95b92caf9676ad802d384369254))
-* rename Barkdown to Shrike, with a new icon ([#11](https://github.com/pdolega/shrike/issues/11)) ([2969e0a](https://github.com/pdolega/shrike/commit/2969e0a5cf5f1e084dc4717a537296ec73f99f26))
 * select up to a Shift+click, from the last click or where the selection began ([#14](https://github.com/pdolega/shrike/issues/14)) ([16b11bc](https://github.com/pdolega/shrike/commit/16b11bc437693178d8c70f1847b12cbda409522a))
 * show the painting behind the icon in About ([#16](https://github.com/pdolega/shrike/issues/16)) ([65e415d](https://github.com/pdolega/shrike/commit/65e415dd308413fb28e03174d37cd1da0e20d747))
 
