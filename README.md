@@ -8,6 +8,10 @@
 
 Based on & inspired by [mostr/barkdown](https://github.com/mostr/barkdown)
 
+<img src="assets/painting.jpg" alt="Ink painting of a shrike on a bare, forked branch" width="400">
+
+<sub>Detail of <i>Shrike in a Barren Tree</i> by Miyamoto Musashi, before 1645</sub>
+
 </div>
 
 There is no preview beside the text: the text is the preview. The block you are in shows its Markdown, everything else looks finished.
