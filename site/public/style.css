@@ -64,10 +64,10 @@ h1 em { display: block; }
 .details { display: flex; flex-wrap: wrap; column-gap: 38px; margin-top: 27px; }
 #date { white-space: nowrap; }
 
-/* No release to offer: the button leads to GitHub, and says why. */
+/* No release to offer: the button leads to GitHub, and says why. The link beside it would only repeat it. */
 .elsewhere #status { margin-bottom: 14px; }
 .elsewhere .button { height: 56px; padding: 0 24px; font-weight: 400; font-size: 16px; }
-.elsewhere .button .arrow, .elsewhere .details { display: none; }
+.elsewhere .button .arrow, .elsewhere .source, .elsewhere .details { display: none; }
 .elsewhere .button .external { display: block; }
 
 /* Clear of the branch. */

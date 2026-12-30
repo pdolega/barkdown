@@ -26,7 +26,7 @@ test("a release without a checksum is offered without one", () => {
 });
 
 test("no release yet leads to the repository", () => {
-  assert.deepEqual(offer(404, null), { status: "No stable release yet", label: "Follow on GitHub", href: "https://github.com/pdolega/shrike" });
+  assert.deepEqual(offer(404, null), { status: "No stable release yet", label: "View on GitHub", href: "https://github.com/pdolega/shrike" });
 });
 
 test("a release without the zip that /download gives is not offered", () => {

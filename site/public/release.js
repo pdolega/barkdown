@@ -1,7 +1,7 @@
 const REPO = "https://github.com/pdolega/shrike";
 const API = "https://api.github.com/repos/pdolega/shrike/releases/latest";
 
-const NONE = { status: "No stable release yet", label: "Follow on GitHub", href: REPO };
+const NONE = { status: "No stable release yet", label: "View on GitHub", href: REPO };
 const UNAVAILABLE = { status: "Release data unavailable", label: "Latest on GitHub", href: `${REPO}/releases/latest` };
 
 // What to offer, from GitHub's answer about the latest release. That one is

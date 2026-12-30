@@ -49,7 +49,7 @@ test("without a release the button leads to GitHub and says why", async (t) => {
   const page = await open(t, new Response("{}", { status: 404 }), { dark: true });
   assert.deepEqual(page.get.classes, ["elsewhere"]);
   assert.equal(page.status.textContent, "No stable release yet");
-  assert.equal(page.label.textContent, "Follow on GitHub");
+  assert.equal(page.label.textContent, "View on GitHub");
   assert.equal(page.button.href, "https://github.com/pdolega/shrike");
   assert.equal(page.dark.checked, true);
 });
@@ -120,6 +120,12 @@ test("every file that the page names is there", () => {
 
 test("nothing in the page needs what the security policy forbids", () => {
   assert.doesNotMatch(html, /<style|\sstyle=|<script(?![^>]*\ssrc=)|\son\w+=/);
+});
+
+test("without a release there is one link to GitHub by the headline, not two", () => {
+  const css = readFileSync(new URL("style.css", site), "utf8");
+  assert.match(html, /<a class="source"/);
+  assert.match(css, /^\.elsewhere [^{\n]*\.elsewhere \.source[^{\n]*\{ display: none; \}$/m);
 });
 
 test("without JavaScript the button downloads too", () => {
