@@ -19,7 +19,6 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<shrike.blocks.Cell>>, aligns: Vec<
                 let x = at.x
                 for ci in 0..widths.len() {
                     v.col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: shrike.layout.CELL_PAD_Y, right: CELL_PAD_X, bottom: shrike.layout.CELL_PAD_Y, specified: true } }) { mut v =>
-                        let from = p.rows.len()
                         if ci < rows[ri].len() && !rows[ri][ci].runs.is_empty() {
                             let spot = Spot { x: x + cell_left(ci), y: y + shrike.layout.CELL_PAD_Y, width: widths[ci] - cell_left(ci) - CELL_PAD_X, align: aligns.get(ci) ?? .None, ..at }
                             // The header row is bold.
@@ -27,9 +26,7 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<shrike.blocks.Cell>>, aligns: Vec<
                             tallest = std.num.max(tallest, p.render_runs(runs, shrike.layout.BODY_PT * look.scale, spot, mut v))
                         } else {
                             v.spacer("e", .Fill, .Fixed(line_h))
-                            p.rows.push(shrike.layout.RenderedRow { x: x + cell_left(ci), y: y + shrike.layout.CELL_PAD_Y, w: widths[ci] - cell_left(ci) - CELL_PAD_X, h: line_h, at: p.block_start() + rows[ri][std.num.min(ci, rows[ri].len() - 1)].start, is_void: true })
                         }
-                        if ci > 0 { p.rows[from].follows = .Cell }
                     }
                     x += widths[ci]
                 }
@@ -42,6 +39,8 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<shrike.blocks.Cell>>, aligns: Vec<
             }
         }
     }
+    // A click on a table with nothing in it goes to the first cell.
+    if p.rows.is_empty() { p.rows.push(shrike.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h: y - at.y, at: p.block_start() + rows[0][0].start }) }
     y - at.y
 }
 

@@ -32,8 +32,7 @@ fn click(mut d: Desk, id: ui.Id) {
     let r = rect(d, id)
     assert r.w > 0.0
     send(mut d, ui.Input.Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
-    send(mut d, ui.Input.Down { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
-    send(mut d, ui.Input.Up { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    click_xy(mut d, r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
 
 fn title(d: Desk) -> str { text_of(d, ui.key("root").child("titlebar").child("name")) }

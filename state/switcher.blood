@@ -57,6 +57,7 @@ pub fn App.search_files(mut app: App, query: str) {
             if !is_in(f.name(), query) && f.doc.file.path is .Some(p) && is_in(shrike.paths.short_folder(p, app.home), query) { hits.push(Hit { file: f.id }) }
         }
         for f in app.files {
+            if hits.len() >= MOST { break }
             for (start, end) in shrike.document.matches(f.doc.text, query, PER_FILE) {
                 if hits.len() < MOST { hits.push(Hit { file: f.id, place: .Some(place_in(f.doc, start, end)) }) }
             }

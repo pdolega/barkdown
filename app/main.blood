@@ -36,35 +36,18 @@ extern service Mac {
     fn come_forward() = "shrike_come_forward"
     /// What `build.sh` wrote down about this build; answers its length.
     fn build_info(mut out: [u8]) -> u64 = "shrike_build_info"
-    /// Puts About Shrike first in the application menu, once there is a window.
-    fn add_about() = "shrike_add_about"
-    /// It was chosen since the last time.
-    fn about_chosen() -> bool = "shrike_about_chosen"
-    /// For the tests: chooses item `at` of a menu like the one `ui` makes, and
-    /// writes down its items, one a line: title, action, key. Gives the length.
-    fn try_menu(at: u64, mut out: [u8]) -> u64 = "shrike_try_menu"
     fn find_assets() = "shrike_find_assets"
-    fn show_icon() = "shrike_show_icon"
-    /// Where it was the last time, or half of the screen; remembered as `name`.
-    fn place_window(name: [u8]) = "shrike_place_window"
-    /// Files dropped on the window come in like those of another launch.
-    fn accept_drops() = "shrike_accept_drops"
+    /// Once there is a window: puts it where it was the last time, or on half of the
+    /// screen, remembered as `name`. Files dropped on it come in like those of
+    /// another launch. Adds our items to the menu bar, too.
+    fn setup_window(name: [u8]) = "shrike_setup_window"
+    /// What was chosen there since the last time: 1 for About, 2 for Settings…, 4 for
+    /// Reload Configuration, 8 for Jump to Heading….
+    fn menu_chosen() -> u32 = "shrike_menu_chosen"
     /// Opens the file at `path` in the user's text editor. False when there is none.
     fn edit_text(path: [u8]) -> bool = "shrike_edit_text"
-    /// Puts the two items for the config file into the app menu.
-    fn add_settings_menu() = "shrike_add_settings_menu"
-    /// Whether the item was chosen since the last time.
-    fn settings_chosen() -> bool = "shrike_settings_chosen"
-    fn reload_chosen() -> bool = "shrike_reload_chosen"
-    /// Puts Jump to Heading… into the View menu, and shows `keys` with it, written
-    /// as in the config file.
-    fn add_headings() = "shrike_add_headings"
+    /// Shows `keys` with Jump to Heading…, written as in the config file.
     fn set_headings_keys(keys: [u8]) = "shrike_set_headings_keys"
-    fn headings_chosen() -> bool = "shrike_headings_chosen"
-    /// For the tests: chooses it in a menu like the one `ui` makes, and writes down
-    /// that menu as `try_menu` does.
-    fn try_view_menu(keys: [u8], mut out: [u8]) -> u64 = "shrike_try_view_menu"
-    fn act_on_double_click() = "shrike_title_bar_double_click"
     /// Writes `n` into `out` as `locale` does, without one as the user has it
     /// set in macOS. Gives the length; 0 when it does not fit.
     fn format_count(n: u64, locale: [u8], mut out: [u8]) -> u64 = "shrike_format_count"

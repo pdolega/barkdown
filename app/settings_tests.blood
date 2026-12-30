@@ -18,8 +18,7 @@ fn write_config(text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 /// Presses a button of the footer.
 fn foot(mut d: Desk, key: str) {
     let r = rect(d, ui.key("root").child("footer").child(key))
-    send(mut d, ui.Input.Down { x: r.x + 6.0, y: r.y + 8.0 })
-    send(mut d, ui.Input.Up { x: r.x + 6.0, y: r.y + 8.0 })
+    click_xy(mut d, r.x + 6.0, r.y + 8.0)
 }
 fn footer_says(d: Desk) -> str { std.text.join([text_of(d, ui.key("root").child("footer").child(k)) for k in ["mode", "theme", "font", "measure", "zoom"]], " ") }
 
@@ -156,19 +155,23 @@ test "a line added to a file with Windows line ends has one too" {
     assert shrike.config.with_setting("a = 1\r\ntabs = on", ("zoom", "85"), "100") == "a = 1\r\ntabs = on\r\nzoom = 85\r\n"
     assert shrike.config.with_setting("# theme = dark\nfontx = 1\nfont=", ("font", "serif"), "mono") == "# theme = dark\nfontx = 1\nfont= serif"
 }
-/// Does what the loop does for an item of the app menu.
-fn choose(mut d: Desk, move work: shrike.state.Work) needs { std.sys.Fs, ui.desktop.Host } {
-    d.app.queue(move work)
-    for job in move std.mem.take(mut d.app.work) { shrike.app.perform(mut d.app, job) }
+/// Does what the loop does for the two items of the app menu. Whether there is a
+/// config file to open now.
+fn edit_config(mut d: Desk) -> bool needs { std.sys.Fs } {
+    let ready = shrike.app.ready_settings(mut d.app)
+    settle(mut d)
+    ready
+}
+fn reload_config(mut d: Desk) needs { std.sys.Fs } {
+    shrike.app.reload_settings(mut d.app)
     settle(mut d)
 }
 fn footer_status(d: Desk) -> str { text_of(d, ui.key("root").child("footer").child("status")) }
 
 test "Settings… makes a config file that changes nothing, once" {
-    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { std.sys.MemFs } {
         let d = next_session()
-        choose(mut d, .EditSettings)
-        assert d.app.edit_settings
+        assert edit_config(mut d)
         let made = config_text()
         assert made.contains("\n#   theme: dark or light\n") && made.contains("\n#   autosave: on or off\n")
         let e = next_session()
@@ -176,41 +179,39 @@ test "Settings… makes a config file that changes nothing, once" {
         // What the user has in it stays, and so does a file that is no text.
         for text in ["", "theme = light\n# mine\n"] {
             write_config(text)?
-            choose(mut next_session(), .EditSettings)
+            assert edit_config(mut next_session())
             assert config_text() == text
         }
         std.sys.Fs.write(CONFIG, [0xffu8, 0xfe, 0x00])?
         let f = next_session()
         foot(mut f, "theme")
-        choose(mut f, .EditSettings)
-        assert f.app.edit_settings && std.sys.Fs.read(CONFIG)?.len() == 3
+        assert edit_config(mut f) && std.sys.Fs.read(CONFIG)?.len() == 3
     }
 }
 test "Settings… shows what was just changed in the window" {
-    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { std.sys.MemFs } {
         write_config("theme = dark\n")?
         let d = next_session()
         foot(mut d, "theme")
-        choose(mut d, .EditSettings)
+        assert edit_config(mut d)
         assert config_text() == "theme = light\n"
     }
 }
 test "Settings… says when there can be no config file" {
-    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { std.sys.MemFs } {
         let d = open_in(showing("text"), 1000.0, 700.0)
         for edit in [true, false] {
-            choose(mut d, if edit { .EditSettings } else { .ReloadSettings })
-            assert !d.app.edit_settings && footer_status(d).contains("No home folder")
+            if edit { assert !edit_config(mut d) } else { reload_config(mut d) }
+            assert footer_status(d).contains("No home folder")
         }
         // Where its folder should be is a file.
         std.sys.write_text("/h", "x")?
         let e = next_session()
-        choose(mut e, .EditSettings)
-        assert !e.app.edit_settings && e.app.status.contains("Could not create")
+        assert !edit_config(mut e) && e.app.status.contains("Could not create")
     }
 }
 test "Reload Configuration applies the file and leaves the open texts alone" {
-    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { std.sys.MemFs } {
         write_config("theme = dark\n")?
         write("/d/a.md", "on disk")?
         let d = next_session()
@@ -222,7 +223,7 @@ test "Reload Configuration applies the file and leaves the open texts alone" {
         say(mut d, "my ")
         let before = (d.app.file().doc.text.clone(), d.app.file().doc.selection(), d.app.active)
         write_config("theme = light\nfont = serif\nwidth = narrow\nzoom = 130\nmode = read\nsidebar = on\nsidebar_width = 312\ntabs = on\nautosave = off\ntoggle_theme = cmd+t\n")?
-        choose(mut d, .ReloadSettings)
+        reload_config(mut d)
         assert footer_says(d) == "edit light serif narrow 130%" && footer_status(d) == "Reloaded"
         let c = d.app.config
         assert c.tabs && !c.autosave && c.reading && c.sidebar == .Some(true) && c.sidebar_width == .Some(312)
@@ -245,40 +246,40 @@ test "Reload Configuration applies the file and leaves the open texts alone" {
 }
 test "Reload Configuration names what is wrong until that is fixed" {
     let bar = ui.key("root").child("problem")
-    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { std.sys.MemFs } {
         write_config("theme = dark\n")?
         let d = next_session()
         write_config("theme = light\nzoom = 900\nnonsense\n")?
-        choose(mut d, .ReloadSettings)
+        reload_config(mut d)
         assert footer_says(d) == "edit light mono auto 100%" && footer_status(d) == "Reloaded, but 2 lines are wrong"
         assert text_of(d, bar.child("what")).contains("line 2")
         write_config("theme = light\nzoom = 85\n")?
-        choose(mut d, .ReloadSettings)
+        reload_config(mut d)
         assert footer_says(d) == "edit light mono auto 85%" && footer_status(d) == "Reloaded" && !is_drawn(d, bar)
     }
 }
 test "Reload Configuration keeps the settings when there is no usable file" {
     let bar = ui.key("root").child("problem")
-    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { std.sys.MemFs } {
         write_config("theme = light\nzoom = 130\n")?
         let d = next_session()
         std.sys.Fs.write(CONFIG, [0xffu8, 0xfe, 0x00])?
-        choose(mut d, .ReloadSettings)
+        reload_config(mut d)
         assert footer_says(d) == "edit light mono auto 130%" && footer_status(d) == "Not reloaded"
         assert text_of(d, bar.child("what")).contains("not text")
         std.sys.Fs.remove(CONFIG)?
-        choose(mut d, .ReloadSettings)
+        reload_config(mut d)
         assert footer_says(d) == "edit light mono auto 130%" && footer_status(d).contains("No config file")
         assert config_text() == "none"
     }
 }
 test "Reload Configuration keeps what was just changed in the window" {
-    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { std.sys.MemFs } {
         write_config("theme = dark\n")?
         let d = next_session()
         foot(mut d, "font")
         write_config("theme = light\n")?
-        choose(mut d, .ReloadSettings)
+        reload_config(mut d)
         assert footer_says(d) == "edit light serif auto 100%" && config_text() == "theme = light\nfont = serif\n"
     }
 }
@@ -307,10 +308,9 @@ layer Rival: std.sys.Fs needs { std.sys.Fs } {
     ..
 }
 test "Settings… opens a config file that another program makes in the same moment" {
-    provide { std.sys.MemFs, Rival, ui.desktop.Host.Memory } {
+    provide { std.sys.MemFs, Rival } {
         let d = next_session()
-        choose(mut d, .EditSettings)
-        assert d.app.edit_settings && config_text() == "# theirs\n"
+        assert edit_config(mut d) && config_text() == "# theirs\n"
     }
 }
 /// A disk that is full after a few characters.
@@ -330,46 +330,44 @@ layer RivalWhenFull: std.sys.Fs needs { std.sys.Fs } {
     ..
 }
 test "Settings… leaves no half of a config file on a full disk" {
-    provide { std.sys.MemFs, Full, ui.desktop.Host.Memory } {
+    provide { std.sys.MemFs, Full } {
         let d = next_session()
-        choose(mut d, .EditSettings)
-        assert !d.app.edit_settings && d.app.status.contains("Could not create") && config_text() == "none"
+        assert !edit_config(mut d) && d.app.status.contains("Could not create") && config_text() == "none"
         assert std.sys.Fs.list("/h/.config/shrike")?.is_empty()
     }
     // Nor does it take away one that another program makes meanwhile.
-    provide { std.sys.MemFs, RivalWhenFull, ui.desktop.Host.Memory } {
+    provide { std.sys.MemFs, RivalWhenFull } {
         let d = next_session()
-        choose(mut d, .EditSettings)
-        assert !d.app.edit_settings && config_text() == "zoom = 150\n"
+        assert !edit_config(mut d) && config_text() == "zoom = 150\n"
     }
 }
 test "Reload Configuration resets nothing when the file was deleted, whoever is faster" {
     // The window loop saves about once a second: before the click, or after it.
     for saved_first in [true, false] {
-        provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        provide { std.sys.MemFs } {
             write_config("theme = light\nzoom = 130\nautosave = off\nnonsense\n")?
             let d = next_session()
             foot(mut d, "measure")
             std.sys.Fs.remove(CONFIG)?
             if saved_first { let _ = shrike.app.save_settings(mut d.app) }
-            choose(mut d, .ReloadSettings)
+            reload_config(mut d)
             assert (footer_status(d) == "Reloaded") == saved_first && d.app.config.problems.is_empty()
             let _ = shrike.app.save_settings(mut d.app)
-            choose(mut d, .ReloadSettings)
+            reload_config(mut d)
             assert footer_status(d) == "Reloaded"
             for app in [d, next_session()] { assert footer_says(app) == "edit light mono narrow 130%" && !app.app.config.autosave }
         }
     }
 }
 test "Settings… makes the whole file also after a change, with the settings as they are" {
-    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+    provide { std.sys.MemFs } {
         let d = next_session()
         foot(mut d, "theme")
-        choose(mut d, .EditSettings)
+        assert edit_config(mut d)
         assert config_text().contains("\n#   zoom: a number") && config_text().ends_with("\n\ntheme = light\n")
         std.sys.Fs.remove(CONFIG)?
-        choose(mut d, .EditSettings)
-        choose(mut d, .ReloadSettings)
+        assert edit_config(mut d)
+        reload_config(mut d)
         assert footer_says(d) == "edit light mono auto 100%"
     }
 }
@@ -386,13 +384,13 @@ test "Reload Configuration says when a change made in the window is lost" {
         write_config("theme = dark\n")?
         // The loop may have tried to save before the click.
         for tried in [true, false] {
-            provide { ReadOnly, ui.desktop.Host.Memory } {
+            provide { ReadOnly } {
                 let app = showing("text")
                 app.configure(shrike.config.load(CONFIG), CONFIG)
                 let d = open_in(move app, 740.0, 700.0)
                 foot(mut d, "theme")
                 if tried { assert shrike.app.save_settings(mut d.app) }
-                choose(mut d, .ReloadSettings)
+                reload_config(mut d)
                 assert footer_says(d) == "edit dark mono auto 100%" && footer_status(d) == "Reloaded"
                 assert text_of(d, ui.key("root").child("problem").child("what")).contains("last change was undone")
                 assert config_text() == "theme = dark\n"

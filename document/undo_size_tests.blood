@@ -192,6 +192,18 @@ test "a new line among changed ones leaves the others in pairs" {
         assert sum <= most
     }
 }
+test "long parts that come among lines that are all there twice hold nothing else" {
+    let part = std.text.join(["- item ${i}\n" for i in 0..3000], "")
+    let more = std.text.join(["1. step ${i}\n" for i in 0..1500], "")
+    let (short, long) = ("${part}same\n${part}", "${more}${part}same\n${more}${part}")
+    for (old, new) in [(short.clone(), long.clone()), (long.clone(), short.clone())] {
+        let patches = by_lines(Patch { at: 0, old: old.clone(), new: new.clone() })
+        assert patches.len() == 2 && size(patches) == 2 * more.len()
+        let d = Document.new(old)
+        apply(mut d, patches)
+        assert d.text == new
+    }
+}
 test "a section in a paste with many other lines leaves those below as they are" {
     let heads = std.text.join(["## Endpoint ${i} v1\n" for i in 0..200], "")
     let part = "Use command ${"word ".repeat(20)} for it. ${"text ".repeat(40)}end.\n\n"
@@ -277,4 +289,59 @@ test "the list of blocks has no room for those that a paste replaced" {
     replace_text(mut d, at, at + old.len(), "word new\n\n".repeat(2990), 0, MOST_LINES)
     assert d.blocks == shrike.blocks.parse_blocks(d.text) && d.blocks.len() == 2994
     assert d.blocks.cap() <= d.blocks.len() * 9 / 8
+}
+/// `entry` with each number from 0 to 799 for `@`.
+priv fn each_of_800(entry: str) -> str { std.text.join([entry.replace("@", "${i}") for i in 0..800], "") }
+/// 3000 events, ten a day, as they are listed on day `today`.
+priv fn schedule(today: u64) -> str {
+    let out = "## Past\n\n"
+    for i in 0..3000u64 {
+        if i == today * 10 { out.push("\n## Upcoming\n\n") }
+        out.push("- [Session ${i}](sessions/${i}.md), ${if i / 10 < today { "${today - i / 10} days ago" } else { "in ${i / 10 - today} days" }}\n")
+    }
+    out
+}
+priv fn links(version: str, note: str) -> str { std.text.join(["- <https://docs.example.com/reference/${version}/methods/request-${i}.html>${if i == 1500 { note } else { "" }}\n" for i in 0..3000u64], "") }
+priv fn report(state: str, total: str, time: str) -> str {
+    let rows = std.text.join(["${1000 + i} ${state}${" ".repeat(75 - state.len())}\n" for i in 0..500u64], "")
+    "~~~\n${rows}\nTimings\n${total}${std.text.join(["${1000 + i} the test that has number ${i}  ${time} ms\n" for i in 0..500u64], "")}~~~\n"
+}
+/// What the ways to compare lines in `by_lines` are there for: simpler ones that were
+/// tried held 5 to 800 times as much for one or another of these.
+test "a reload holds little of long texts whose lines repeat or move" {
+    let same = "${"x".repeat(999)}\n".repeat(2000)
+    let steps = std.text.join(["- item ${i % 50}\n\n" for i in 0..5000], "")
+    let section = std.text.join(["1. step ${i}\n" for i in 0..1500], "")
+    let cut = steps.find_from("- item 0\n", steps.len() / 2) ?? 0
+    let (x, y) = ("${"x".repeat(999)}\n", "${"y".repeat(999)}\n")
+    let (twos, turns) = ("${"${x}${x}${y}${y}".repeat(500)}B\nB\n", "${"${x}${y}".repeat(1000)}B\nA\nB\n")
+    let more = "z\n".repeat(2501)
+    let gaps = "${"x".repeat(998)}\n\n".repeat(2000)
+    let note = "All of them need a key, which the first page tells how to get.\n\n"
+    for (old, now, most) in [
+        ("${same}B", "${more}${same}Y", 6000u64)
+        ("A\n${same}B\nA\nB\n", "B\n${same}B\nA\nB\n${more}", 6000)
+        ("A\n${twos}", "B\n${twos}${more}", 6000)
+        ("A\n${turns}", "B\nC\n${turns}${more}", 6000)
+        ("Notes\n${gaps}", "# Notes\n${gaps}Notes\n${"\n".repeat(2501)}Y", 6000)
+        // A note that moves past links that all change.
+        ("${note}${each_of_800("- [Order @](/v1/orders/@)\n")}FAQ\n\nEnd 1", "${each_of_800("- [Order @](/v2/orders/@)\n")}FAQ\n\n${note}End 2", 6000)
+        // A day later one heading is further down and each line has another number.
+        (schedule(150), schedule(151), 7500)
+        // Links that all change, and a note at one of them.
+        (links("v1", ""), links("v2", " **Deprecated. Use the batch endpoint for new integrations.**"), 6500)
+        // Each line of a list with spaces up to an edge changes, and what follows moves on.
+        (report("waiting", "", "---"), report("passed", "Total: 30 s\n", "007"), 10_500)
+        (steps.clone(), "${section}${steps[..cut]}${section}${steps[cut..]}", 2 * section.len() + 100)
+    ] {
+        provide { std.sys.MemFs } {
+            std.sys.write_text("/a.md", old)?
+            let d = Document.load("/a.md")?
+            std.sys.write_text("/a.md", now)?
+            let _ = d.check_file()
+            assert d.text == now && held(d) <= most
+            let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+            assert d.text == old
+        }
+    }
 }

@@ -168,7 +168,7 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<shrike.blocks.Run>, size: f32, at: Spot
         v.row_ix(i, ui.Box { h: .Fixed(h), align: if h > text_h { .End } else { .Start } }) { mut v =>
             render_line(lines[i], ui.Rect.new(inset, h - text_h, at.width, text_h), size, at.quiet, look, mut v)
         }
-        p.rows.push(shrike.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: look.serif, follows: if i == 0 || shrike.layout.is_broken(lines[i - 1]) { .Line } else { .Space } })
+        p.rows.push(shrike.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: look.serif })
         y += h
     }
     y - at.y
@@ -214,9 +214,14 @@ priv fn render_piece(piece: shrike.layout.Piece, line_h: f32, style: ui.StyleId,
     }
 }
 
+/// Source laid out in the page's fonts.
+priv fn text_rows(text: str, width: f32, tight: f32, code: bool, look: shrike.state.Look, mut v: ui.View<Msg>) -> Vec<shrike.layout.SourceRow> {
+    shrike.layout.source_rows(text, width, look.scale, tight, code) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+}
+
 /// Code laid out and in colours, the same for the page and the editor.
 priv fn code_rows(code: str, language: str, width: f32, look: shrike.state.Look, mut v: ui.View<Msg>) -> Vec<shrike.layout.SourceRow> {
-    let rows = shrike.layout.source_rows(code, width, look.scale, tight(look), true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+    let rows = text_rows(code, width, tight(look), true, look, mut v)
     shrike.layout.tint(mut rows, shrike.layout.tones(code, language)) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
     rows
 }
@@ -252,7 +257,7 @@ fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, language: str, note: 
 /// and out of the way.
 priv fn Pen.render_raw(mut p: Pen, text: str, lines: Vec<u64>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
-    let rows = shrike.layout.source_rows(text.trim_end(), at.width, look.scale, shrike.layout.TIGHT, true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+    let rows = text_rows(text.trim_end(), at.width, shrike.layout.TIGHT, true, look, mut v)
     let h: f32 = 0.0
     v.col("raw", ui.Box { w: .Fixed(at.width) }) { mut v => h = p.render_rows(rows, lines, muted(look.light), at, mut v) }
     h
@@ -266,13 +271,13 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<shrike.layout.SourceRow>, lin
     let line: u64 = 0
     let from: u64 = 0
     for i in 0..rows.len() {
-        let wraps = shrike.layout.is_soft_wrap(rows, i)
-        if !wraps {
+        if !shrike.layout.is_soft_wrap(rows, i) {
             from = p.line_at(lines, line)
             line += 1
         }
         let r = rows[i].placed_at(from)
         from += r.end - r.start
+        end = r.y + r.h
         let style = v.style(ui.Style { color: .Some(ink), font: bar_font(p.app.look(), r.size) })
         v.row_ix(i, ui.Box { h: .Fixed(r.h), align: .Center }) { mut v =>
             if r.pieces.any({ piece => piece.ink is .Emoji }) {
@@ -286,8 +291,7 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<shrike.layout.SourceRow>, lin
                 v.text("t", if r.pieces.is_empty() { " " } else { shrike.layout.text_of(r.pieces) }, style)
             }
         }
-        p.rows.push(shrike.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: r.pieces.clone(), at: from, follows: if wraps { .Direct } else { .Line } })
-        end = r.y + r.h
+        p.rows.push(shrike.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: move r.pieces, at: from })
     }
     end
 }

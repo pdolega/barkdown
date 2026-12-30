@@ -46,8 +46,7 @@ test "the conflict bar offers both versions" {
     let d = open_in(move app, 800.0, 600.0)
     for (key, work) in [("theirs", shrike.state.Work.LoadTheirs), ("mine", shrike.state.Work.KeepMine)] {
         let r = rect(d, ui.key(ROOT).child("conflict").child(key))
-        send(mut d, ui.Input.Down { x: r.x + 3.0, y: r.y + 3.0 })
-        send(mut d, ui.Input.Up { x: r.x + 3.0, y: r.y + 3.0 })
+        click_xy(mut d, r.x + 3.0, r.y + 3.0)
         assert std.mem.take(mut d.app.work) == [shrike.state.Job { file: 0, work: work.clone() }]
     }
 }
@@ -60,8 +59,7 @@ test "the column is centered and steps through its widths" {
         let r = rect(d, shrike.view.column_id())
         assert (r.x - (1600.0 - r.x - r.w)).abs() < 2.0
         widths.push(r.w)
-        send(mut d, ui.Input.Down { x: toggle.x + 5.0, y: toggle.y + 5.0 })
-        send(mut d, ui.Input.Up { x: toggle.x + 5.0, y: toggle.y + 5.0 })
+        click_xy(mut d, toggle.x + 5.0, toggle.y + 5.0)
     }
     // Auto, narrow, wide, full, and auto again.
     assert widths[1] < widths[0] && widths[1] < widths[2] && widths[2] < widths[3] && widths[3] < 1600.0

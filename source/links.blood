@@ -8,7 +8,7 @@ pub fn link_at(text: str, at: u64) -> Option<str> {
     let i = start
     while i < end {
         if text.byte(i) == '[' && pair_at(text, start, i, end) is .Some(p) {
-            if at >= i && at < p.end { return .Some(bare_target(text[p.inner_end + 2..p.end - 1])) }
+            if at >= i && at < p.end { return .Some(if target_span(text, p.inner_end + 1, end) is .Some((a, b, _)) { text[a..b].clone() } else { loose_target(text[p.inner_end + 2..p.end - 1].trim()) }) }
             i = p.end
         } else {
             i += 1
@@ -24,46 +24,53 @@ pub fn link_at(text: str, at: u64) -> Option<str> {
     .Some(if text[a..b].starts_with("www.") { "http://${text[a..b]}" } else { text[a..b].clone() })
 }
 
-/// Where the `(target "title")` at `at` ends, by the rules of Markdown; `at` when
-/// it is none.
-pub fn target_end(text: str, at: u64) -> u64 {
-    let i = past_blanks(text, at + 1)
-    if i < text.len() && text.byte(i) == '<' {
-        i = past(text, i + 1, '>')
-    } else {
-        let depth: u64 = 0
-        while i < text.len() && !is_blank(text.byte(i)) && (text.byte(i) != ')' || depth > 0) {
-            if text.byte(i) == '(' { depth += 1 } else if text.byte(i) == ')' { depth -= 1 }
+/// Where in the `(target "title")` at `at` the target is, without its `<...>`, and
+/// where all of that ends, by the rules of Markdown. `.None` when it is none, or goes
+/// on past `to`.
+pub fn target_span(text: str, at: u64, to: u64) -> Option<(u64, u64, u64)> {
+    let from = past_blanks(text, at + 1)
+    let i = from
+    let until = from
+    if i < to && text.byte(i) == '<' {
+        from += 1
+        i = from
+        while i < to && text.byte(i) != '>' {
+            if text.byte(i) == '<' { return .None }
             i += step_over(text, i)
         }
+        until = i
+        i += 1
+    } else {
+        let depth: u64 = 0
+        while i < to && !is_blank(text.byte(i)) && (text.byte(i) != ')' || depth > 0) {
+            if text.byte(i) == '(' { depth += 1 } else if text.byte(i) == ')' { depth -= 1 }
+            // A backslash does not make a blank part of it.
+            i += if i + 1 < to && is_blank(text.byte(i + 1)) { 1 } else { step_over(text, i) }
+        }
+        if depth > 0 { return .None }
+        until = i
     }
     i = past_blanks(text, i)
-    if i < text.len() && is_one_of(text.byte(i), "\"'(") { i = past_blanks(text, past(text, i + 1, if text.byte(i) == '(' { ')' } else { text.byte(i) })) }
-    if i < text.len() && text.byte(i) == ')' { i + 1 } else { at }
+    if i < to && is_one_of(text.byte(i), "\"'(") { i = past_blanks(text, past(text, i + 1, to, if text.byte(i) == '(' { ')' } else { text.byte(i) })) }
+    if i < to && text.byte(i) == ')' { .Some((from, until, i + 1)) } else { .None }
+}
+
+/// The target in `inside`, which is none in Markdown, as for a file name with spaces.
+priv fn loose_target(inside: str) -> str {
+    // Up to the title.
+    let end = std.num.min(1, inside.len())
+    while end < inside.len() && !(is_one_of(inside.byte(end), "\"'(") && inside.byte(end - 1) == ' ') { end += 1 }
+    let target = inside[..end].trim()
+    if target.starts_with("<") && target.ends_with(">") { target[1..target.len() - 1].clone() } else { target }
 }
 
 priv fn past_blanks(text: str, at: u64) -> u64 { std.text.skip_bytes(text, std.num.min(at, text.len())) { b => is_blank(b) } }
 
-/// Behind the next `end` that is not escaped.
-priv fn past(text: str, at: u64, end: u8) -> u64 {
+/// Behind the next `end` before `to` that is not escaped.
+priv fn past(text: str, at: u64, to: u64, end: u8) -> u64 {
     let i = at
-    while i < text.len() && text.byte(i) != end { i += step_over(text, i) }
-    std.num.min(i + 1, text.len())
-}
-
-/// The target between a link's brackets without its title and its `<...>`.
-priv fn bare_target(inside: str) -> str {
-    let s = inside.trim()
-    let end = s.len()
-    for k in 1..s.len() {
-        let q = s.byte(k)
-        if (q == '"' || q == '\'' || q == '(') && s.byte(k - 1) == ' ' {
-            end = k
-            break
-        }
-    }
-    let target = s[0..end].trim()
-    if target.starts_with("<") && target.ends_with(">") { target[1..target.len() - 1].clone() } else { target }
+    while i < to && text.byte(i) != end { i += step_over(text, i) }
+    std.num.min(i + 1, to)
 }
 
 priv fn is_bare_address(word: str) -> bool {

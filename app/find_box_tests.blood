@@ -106,8 +106,7 @@ test "after a click elsewhere Enter first shows a match before it replaces one" 
     replace_it(mut d, "cat", "dog")
     let _ = click_word(mut d, "mid")
     let field = rect(d, shrike.view.replace_id())
-    send(mut d, ui.Input.Down { x: field.x + 5.0, y: field.y + 5.0 })
-    send(mut d, ui.Input.Up { x: field.x + 5.0, y: field.y + 5.0 })
+    click_xy(mut d, field.x + 5.0, field.y + 5.0)
     hit(mut d, .Enter, PLAIN)
     assert d.app.file().doc.text == "cat\n\nmid\n\ncat"
     hit(mut d, .Enter, PLAIN)

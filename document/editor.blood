@@ -45,9 +45,9 @@ pub enum Outcome {
     Paste
 }
 
-pub fn Editor.new(block: u64, start: u64, text: str, caret: u64, area: Area = .Blocks { more: 0 }) -> Editor {
+pub fn Editor.new(block: u64, start: u64, move text: str, caret: u64, area: Area = .Blocks { more: 0 }) -> Editor {
     let at = text.floor_char_boundary(caret)
-    Editor { block, start, end: start + text.len(), text: text.clone(), sel: ui.doc.Selection { anchor: at, caret: at }, area, home: block }
+    Editor { block, start, end: start + text.len(), text: move text, sel: ui.doc.Selection { anchor: at, caret: at }, area, home: block }
 }
 
 pub fn Editor.is_code(e: Editor) -> bool { e.area is .Code }

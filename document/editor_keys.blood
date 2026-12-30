@@ -10,10 +10,6 @@ pub fn Editor.apply_key(mut e: Editor, key: ui.KeyIn, mods: ui.Mods) -> Outcome 
             false
         }
         .Delete { unit, right } => delete(mut e, unit, right)
-        .SelectAll => {
-            e.select_all()
-            false
-        }
         .Copy | .Cut if !e.has_selection() => return .None
         .Copy => return .Copied(e.selected())
         .Cut => {
@@ -22,8 +18,8 @@ pub fn Editor.apply_key(mut e: Editor, key: ui.KeyIn, mods: ui.Mods) -> Outcome 
             return .Copied(taken)
         }
         .Paste => return .Paste
-        // Undo spans blocks, so the document handles it.
-        .Undo | .Redo => false
+        // These span blocks, so the document handles them.
+        .Undo | .Redo | .SelectAll => false
         .Pass => plain_key(mut e, key, mods)
     }
     if edited || e.sel != before { .Changed } else { .None }
@@ -37,8 +33,6 @@ priv fn plain_key(mut e: Editor, key: ui.KeyIn, mods: ui.Mods) -> bool {
         .Enter => return break_line(mut e)
         .Tab => return if mods.shift { shift_lines(mut e, false) } else { tab(mut e) }
         .Up | .Down => move_line(mut e, key is .Down, mods.shift)
-        .Home => e.set_caret(shrike.source.line_start(e.text, e.sel.caret), mods.shift)
-        .End => e.set_caret(shrike.source.line_end(e.text, e.sel.caret), mods.shift)
         _ => ()
     }
     false

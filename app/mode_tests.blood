@@ -248,3 +248,8 @@ test "the pointer is a text bar over a page that is edited, else an arrow" {
     hit(mut d, .Char { ch: 'f' }, CMD)
     assert pointer_at(mut d, rect(d, shrike.view.find_id())) == .Default
 }
+test "a double click on a page of blank lines while reading starts writing" {
+    let d = reading("\n\n")
+    double_click(mut d, "Nothing to read yet")
+    assert !d.app.is_reading()
+}

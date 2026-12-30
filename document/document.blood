@@ -98,8 +98,9 @@ pub fn Document.enter_end(mut d: Document) {
     let start = content_end(d, last)
     let tail = d.text[start..].clone()
     // One blank line apart, whatever the file ends with.
-    while shrike.source.line_count(tail) < 3 { tail.push("\n") }
-    d.editor = .Some(Editor { end: d.text.len(), ..Editor.new(last, start, tail, tail.len(), .Gap) })
+    while std.text.count(tail, "\n") < 2 { tail.push("\n") }
+    let caret = tail.len()
+    d.editor = .Some(Editor { end: d.text.len(), ..Editor.new(last, start, move tail, caret, .Gap) })
 }
 
 pub fn Document.set_caret(mut d: Document, at: u64, extend: bool) {
@@ -119,11 +120,9 @@ pub fn Document.toggle_task(mut d: Document, block: u64, task: u64) {
     let (start, end) = (d.blocks[block].start, d.blocks[block].end)
     let new = shrike.blocks.toggle_task(d.text[start..end].clone(), task)
     if new == d.text[start..end] { return }
-    begin(mut d)
-    splice(mut d, start, end, new)
+    as_step(mut d, .None) { mut d => splice(mut d, start, end, new) }
     // A box keeps its length, so every offset still holds.
     if d.editor is .Some(e) { d.editor = .Some(editor_again(d, e)) }
-    record(mut d, .None)
 }
 
 /// Editor `e` over the same stretch of the text as it is now.

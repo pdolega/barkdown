@@ -96,9 +96,10 @@ priv fn strike_pair(text: str, at: u64, to: u64) -> Option<Pair> {
 priv fn link_pair(text: str, at: u64, to: u64) -> Option<Pair> {
     let label_end = closing_bracket(text, at, to)
     if label_end + 1 >= to || label_end == at + 1 || text.byte(label_end + 1) != '(' { return .None }
-    let end = closing_bracket(text, label_end + 1, to)
-    if end >= to { return .None }
-    .Some(Pair { open: at, inner: at + 1, inner_end: label_end, end: end + 1, kind: .Link })
+    // A target with spaces is none in Markdown, but still meant as one.
+    let end = if shrike.source.target_span(text, label_end + 1, to) is .Some((_, _, end)) { end } else { closing_bracket(text, label_end + 1, to) + 1 }
+    if end > to { return .None }
+    .Some(Pair { open: at, inner: at + 1, inner_end: label_end, end, kind: .Link })
 }
 
 /// Bold for a run of two or more marks, else italic.
