@@ -117,10 +117,13 @@ pub fn Document.line_beside(d: Document, down: bool) -> Option<(u64, u64)> {
         let next = e.last_block() + 1
         return if next < d.blocks.len() { .Some(edge_line(d, next, true)) } else { .None }
     }
-    // The gap comes after its block.
-    if d.blocks.is_empty() || !e.is_gap() && e.block == 0 { return .None }
-    .Some(edge_line(d, if e.is_gap() { e.block } else { e.block - 1 }, false))
+    if d.blocks.is_empty() { return .None }
+    let .Some(ix) = block_above(e) else { return .None }
+    .Some(edge_line(d, ix, false))
 }
+
+/// The block above the editor. A gap comes after its block.
+priv fn block_above(e: Editor) -> Option<u64> { if e.is_gap() { .Some(e.block) } else if e.block > 0 { .Some(e.block - 1) } else { .None } }
 
 /// The first or last line of block `ix`.
 priv fn edge_line(d: Document, ix: u64, first: bool) -> (u64, u64) {
@@ -317,7 +320,7 @@ priv fn leave_sideways(mut d: Document, right: bool) -> bool {
     if e.has_selection() || d.blocks.is_empty() { return false }
     if !e.is_gap() && e.sel.caret != (if right { e.text.len() } else { 0 }) { return false }
     if right { return d.enter(e.last_block() + 1, 0) }
-    if !e.is_gap() && e.block == 0 { return false }
-    enter_from_below(mut d, if e.is_gap() { e.block } else { e.block - 1 })
+    let .Some(ix) = block_above(e) else { return false }
+    enter_from_below(mut d, ix)
     true
 }

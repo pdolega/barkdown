@@ -169,10 +169,10 @@ priv fn enter(mut d: Document) -> Option<Outcome> {
         return .Some(.Changed)
     }
     let (text, back) = if opens_fence(e) { ("\n\n```", 4u64) } else if ends_block(d, e) { ("\n\n", 0u64) } else { return .None }
-    let .Some(open) = std.mem.replace(mut d.editor, .None) else { return .None }
-    let _ = open.insert(text)
-    open.set_caret(open.sel.caret - back, false)
-    d.editor = .Some(move open)
+    on_editor(mut d) { mut e =>
+        let _ = e.insert(text)
+        e.set_caret(e.sel.caret - back, false)
+    }
     sync(mut d)
     .Some(.Changed)
 }

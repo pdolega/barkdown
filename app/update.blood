@@ -2,16 +2,15 @@
 namespace shrike.app
 
 pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
-    // Writing and finding go on where they are seen.
-    if msg is .Edit(_) | .Find(_) && app.about { app.show_about(false) }
-    if msg is .Find(_) && app.switcher is .Some(_) { app.close_switcher() }
+    // Writing and finding go on where they are seen, and so does a question about
+    // unsaved text.
+    if msg is .Edit(_) | .Find(_) | .Queue(.Quit) && app.about { app.show_about(false) }
+    if msg is .Find(_) | .Queue(.Quit) && app.switcher is .Some(_) { app.close_switcher() }
     match move msg {
         .Do(command) => run_command(mut app, command, mut cmds)
         .Queue(work) => {
             // The press that asked for it is over.
             let_go(mut app.files[app.active])
-            if work is .Quit && app.switcher is .Some(_) { app.close_switcher() }
-            if work is .Quit && app.about { app.show_about(false) }
             app.queue(move work)
         }
         .Language(language) => if !app.is_reading() { on_language(mut app.files[app.active], language, mut cmds) }
@@ -21,8 +20,7 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
         .Read(read) => on_read(mut app.files[app.active], read)
         .Write { block, at } => if app.is_reading() {
             run_command(mut app, .ToggleReading, mut cmds)
-            let start = app.file().doc.source_start(block)
-            let _ = on_edit(mut app.files[app.active], .Open { block, at: std.num.max(at, start) }, mut cmds)
+            let _ = on_edit(mut app.files[app.active], .Open { block, at }, mut cmds)
         }
         // Replacing, and taking that back, changes the text.
         .Find(find) => if !app.is_reading() || find is .Query { .. } | .Step { .. } | .Close { on_find(mut app.files[app.active], move find, mut cmds) }
@@ -105,18 +103,22 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
         }
         .Compose { text, caret } => f.doc.compose(text, caret)
         .Focus { block, at } => {
-            // A press in the block being edited just moves the caret.
-            let here = f.doc.editor is .Some(e) && e.block == block && !e.is_gap() && !f.doc.blocks.is_empty()
-            // After selecting, the editor may start with the fence of a code block.
-            let start = if here && f.doc.editor is .Some(e) { e.start } else { f.doc.source_start(block) }
-            if here { f.doc.set_caret(std.num.max(at, start) - start, false) } else { let _ = f.doc.enter(block, std.num.max(at, start) - start) }
+            if f.doc.editor is .Some(e) && e.block == block && !e.is_gap() && !f.doc.blocks.is_empty() {
+                // A press in the block being edited just moves the caret. After selecting,
+                // the editor may start with the fence of a code block.
+                f.doc.set_caret(std.num.max(at, e.start) - e.start, false)
+            } else {
+                let start = f.doc.source_start(block)
+                let _ = f.doc.enter(block, std.num.max(at, start) - start)
+            }
             focus_doc(mut f, mut cmds)
             // It also starts a possible drag-selection.
             f.dragging = true
             return work
         }
         .Open { block, at } => {
-            let _ = f.doc.enter(block, at - f.doc.source_start(block))
+            let start = f.doc.source_start(block)
+            let _ = f.doc.enter(block, std.num.max(at, start) - start)
             f.dragging = false
             f.scroll.to_caret = true
             focus_doc(mut f, mut cmds)
@@ -169,7 +171,7 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
     work
 }
 
-priv fn is_in_code(d: shrike.document.Document) -> bool { if d.editor is .Some(e) { e.is_code() } else { false } }
+priv fn is_in_code(d: shrike.document.Document) -> bool { d.editor is .Some(e) && e.is_code() }
 
 /// What the open language field does with typing and keys. False for what is not
 /// its business: that closes it.

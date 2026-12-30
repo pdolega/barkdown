@@ -231,7 +231,7 @@ pub fn pointer_over(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> ui.P
         return if w.rect_of(shrike.view.scroll_id()) is .Some(r) && r.contains(w.eph.pointer_x, w.eph.pointer_y) { .Text } else { .Default }
     }
     // An empty page has nothing drawn, but its first block is there to click.
-    let is_text = over == shrike.view.scroll_id() || over == shrike.view.gap_editor_id() || over == shrike.view.block_id(0) || app.file().page.drawn_one({ ix => shrike.view.block_id(ix) == over }) is .Some(_)
+    let is_text = over == shrike.view.scroll_id() || over == shrike.view.gap_editor_id() || over == shrike.view.block_id(0) || drawn_block(app, over) is .Some(_)
     if is_text { .Text } else { .Default }
 }
 

@@ -124,7 +124,7 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
     let held_by = if editor is .Some(e) && was is .Some(w) && e.from < w.from && e.last >= w.from { Option.Some(w.from) } else if f.reading || is_sent { caret } else { f.doc.focus() }
     let shown: Option<u64> = if is_sent || editor is .Some(_) && editor != was { held_by } else { .None }
     let resized = page.setting != .Some(setting)
-    if is_new || resized || page.version != f.doc.version {
+    if resized || page.version != f.doc.version {
         let (head, tail) = page.unchanged(f.doc)
         if !is_new { page.pin = .Some(if head == page.spans.len() && head == f.doc.blocks.len() { page.pin_visible(at, editor, shown, resized) } else { page.pin_unchanged(at, f.doc, head, tail) }) }
         page.put_back(.None)
@@ -142,7 +142,7 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
     // At the very top the page starts with what comes first, new or not.
     if at.offset <= 0.0 { page.pin = .None }
     page.put_back(editor)
-    let offset = page.pinned(at, editor)
+    let offset = page.pinned(at, page.with_height(editor), [])
     page.choose(f.doc, Visible { offset, ..at }, editor, caret, held, if is_dragged { DRAG_BEYOND } else { 0.0 })
     f.page = move page
     offset
@@ -237,7 +237,7 @@ priv fn Page.fit(mut p: Page, doc: shrike.document.Document, setting: Setting, k
     let measured: Vec<bool> = []
     let spaces: Vec<f32> = []
     for i in from..to {
-        let text = doc.text[doc.blocks[i].start..doc.blocks[i].end]
+        let text: view str = doc.text[doc.blocks[i].start..doc.blocks[i].end]
         let was: Option<u64> = if kept is .None || redefined && text.contains("[") { .None } else if i < head { .Some(i) } else if i >= n - tail { .Some(i + old - n) } else { between.lookup(text) }
         let space = if i + 1 < n { shrike.layout.space_between(doc.blocks[i].kind, doc.blocks[i + 1].kind, setting.scale) } else { shrike.layout.SPACE * setting.scale }
         heights.push(if was is .Some(k) { p.heights[k] + (space - p.spaces[k]) } else { shrike.layout.estimate(doc.node(i), setting.width, setting.scale, setting.char_w, !setting.reading && doc.takes_language(i)) + space })
@@ -363,9 +363,8 @@ priv fn Page.pin_unchanged(p: Page, at: Visible, doc: shrike.document.Document, 
     let offset = at.offset.to_f64()
     let (n, old) = (doc.blocks.len(), p.heights.len())
     let (first, y) = p.find(at.top, was) { _, end => end > offset }
-    if first < head { return Pin { block: first, above: offset - y } }
-    // The one being typed in.
-    if first == head && first < n && p.edited is .Some((e, _)) && e == (Edited { from: first, last: first }) { return Pin { block: first, above: offset - y } }
+    // The one being typed in keeps its place, too.
+    if first < head || first == head && first < n && was == .Some(Edited { from: first, last: first }) { return Pin { block: first, above: offset - y } }
     let (i, start) = (first, y)
     while i < old && start < offset + at.height.to_f64() {
         if p.now_at(doc, i, head, tail) is .Some(block) { return Pin { block, above: offset - start } }
@@ -399,16 +398,14 @@ priv fn Page.start_of(p: Page, top: f32, k: u64, editor: Option<(Edited, f64)>) 
     top.to_f64() + p.sum(0, k)
 }
 
-/// How far the page has to be scrolled now for the pinned place to stay.
-priv fn Page.pinned(p: Page, at: Visible, editor: Option<Edited>) -> f32 { p.pinned_with(at, p.with_height(editor), []) }
-
 /// The editor and how tall it is, as far as that is known.
 priv fn Page.with_height(p: Page, editor: Option<Edited>) -> Option<(Edited, f64)> {
     if editor is .Some(e) && e.is_single() && e.from < p.heights.len() { .Some((e, p.height_of(e.from, editor))) } else { .None }
 }
 
-/// The same with the editor so tall. One over several blocks drew those `parts`.
-priv fn Page.pinned_with(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: Vec<Drawn>) -> f32 {
+/// How far the page has to be scrolled for the pinned place to stay, with the editor so
+/// tall. One over several blocks drew those `parts`.
+priv fn Page.pinned(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: Vec<Drawn>) -> f32 {
     let .Some(pin) = p.pin else { return at.offset }
     let y: f64 = 0.0
     if editor is .Some((e, _)) && !e.is_single() && e.has(pin.block) {
@@ -468,7 +465,7 @@ priv fn Page.reach(p: Page, block: u64, room: f64, down: bool, editor: Option<Ed
         let k = if down { i } else { i - 1 }
         // The source of a block may be far shorter than the block was.
         let is_source = editor is .Some(e) && e.has(k)
-        let is_drawn = if !is_source { p.measured[k] } else if editor is .Some(e) && e.is_single() { p.edited is .Some((was, _)) && was == e } else { p.sources.contains(k) }
+        let is_drawn = if !is_source { p.measured[k] } else if editor is .Some(e) && e.is_single() { p.drawn_editor() == editor } else { p.sources.contains(k) }
         let h = if is_source && !is_drawn { line.to_f64() } else { p.height_of(k, editor) }
         likely += h
         least += if is_drawn { h } else { std.num.min(h, line.to_f64()) }
@@ -493,7 +490,7 @@ pub fn Page.gap(p: Page, from: u64, to: u64) -> f32 { p.sum(from, to).to_f32() }
 priv fn Page.offset_with(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: Vec<Drawn>) -> f32 {
     // The page may have turned out too short to be scrolled that far.
     let last = p.start_of(at.top, p.heights.len(), editor) + at.beyond.to_f64()
-    std.num.min(p.pinned_with(at, editor, parts), std.num.max(last.to_f32(), 0.0))
+    std.num.min(p.pinned(at, editor, parts), std.num.max(last.to_f32(), 0.0))
 }
 
 /// Which part of the editor to draw, from its upper end, now that it is laid out

@@ -256,11 +256,12 @@ priv fn draw_edited(app: shrike.state.App, e: shrike.document.Editor, width: f32
     // A selection may be the whole of a long document.
     let part = if e.is_gap() || !layout.gaps.is_empty() { (0.0f32, layout.height) } else { app.file().page.part_in_reach(shrike.state.Edited { from: e.block, last }, layout.height + h + pictures.fold(0.0f32) { sum, p => sum + p.1.h }, layout.parts) }
     drawn.append_move(std.mem.take(mut layout.parts))
+    h += layout.height
     if e.is_gap() {
-        v.col("gap", area) { mut v => h += paint_editor(e, layout, part, language, .None, look, width, mut v) }
+        v.col("gap", area) { mut v => paint_editor(e, layout, part, language, .None, look, width, mut v) }
     } else {
         v.col_ix(e.home, area) { mut v =>
-            h += paint_editor(e, layout, part, language, field, look, width, mut v)
+            paint_editor(e, layout, part, language, field, look, width, mut v)
             for (i, size, id) in pictures {
                 v.image("pic${i}", size, id)
                 h += size.h

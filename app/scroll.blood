@@ -46,7 +46,7 @@ priv fn note_field(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> b
     let .Some(find) = std.mem.replace(mut app.files[f].find, .None) else { return false }
     let at = w.focused()
     let was = app.files[f].in_find
-    let on_page = at == shrike.view.gap_editor_id() || at == shrike.view.column_id() || app.files[f].page.drawn_one({ ix => shrike.view.block_id(ix) == at }) is .Some(_)
+    let on_page = at == shrike.view.gap_editor_id() || at == shrike.view.column_id() || drawn_block(app, at) is .Some(_)
     if on_page { app.files[f].in_find = false }
     if at == shrike.view.find_id() || find.replacing && at == shrike.view.replace_id() {
         app.files[f].in_find = true
@@ -55,6 +55,9 @@ priv fn note_field(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> b
     app.files[f].find = .Some(move find)
     app.files[f].in_find != was
 }
+
+/// The drawn block that is node `id`.
+priv fn drawn_block(app: shrike.state.App, id: ui.Id) -> Option<u64> { app.file().page.drawn_one { ix => shrike.view.block_id(ix) == id } }
 
 /// The visible part of the page, in a window `size` big.
 priv fn visible(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, size: ui.Size) -> shrike.state.Visible {
@@ -66,7 +69,7 @@ priv fn visible(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, size: ui.Si
 priv fn plan_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     let size = w.draft.vp()
     let at = visible(w, app, size)
-    let held: Option<u64> = if w.focused().is_none() { .None } else { app.file().page.drawn_one { ix => shrike.view.block_id(ix) == w.focused() } }
+    let held: Option<u64> = if w.focused().is_none() { .None } else { drawn_block(app, w.focused()) }
     let offset = app.files[app.active].plan_page(shrike.view.page_setting(app, size.w), shrike.view.edited_blocks(app.file()), held, at)
     if offset != at.offset { correct_offset(mut w, mut app, at.offset, offset) }
     app.scrollbar.resize(app.file().page.range(shrike.state.Visible { offset, ..at }).thumb())
@@ -150,7 +153,7 @@ pub fn after_input(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) 
         let clear = if w.rect_of(shrike.view.find_box()) is .Some(box) { box.y + box.h - view.y } else { 0.0 }
         // Its block may be drawn only since the last input, and not be on screen yet. And
         // a box that is just closing may still take the scrolling: try again then.
-        let is_shown = is_caret_laid_out(w, app) && show_caret(mut w, mut app, ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear))
+        let is_shown = show_caret(mut w, mut app, ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear))
         if !is_shown && asked.waited < MAX_WAIT {
             app.files[app.active].scroll.to_caret = true
             app.files[app.active].scroll.waited = asked.waited + 1
@@ -241,15 +244,12 @@ priv fn caret_block(app: shrike.state.App) -> ui.Id {
     if app.is_reading() { shrike.view.block_id(e.block) } else { shrike.view.editor_id(e) }
 }
 
-priv fn is_caret_laid_out(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool {
-    app.file().doc.editor is .None || w.rect_of(caret_block(app)) is .Some(_)
-}
-
 /// Scrolls just enough to show the caret's line, and its whole block if that
-/// fits the window. False when that is out of sight and the page did not move.
+/// fits the window. False when that is out of sight and the page did not move, or when
+/// the block is not laid out yet.
 priv fn show_caret(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, view: ui.Rect) -> bool {
     let id = caret_block(app)
-    let .Some(target) = w.rect_of(id) else { return true }
+    let .Some(target) = w.rect_of(id) else { return id.is_none() }
     if app.file().language_field() is .Some(_) && app.file().doc.focus() is .Some(block) && w.rect_of(shrike.view.strip_id(block)) is .Some(strip) {
         // The list hangs below the strip, over what follows.
         target = strip

@@ -60,7 +60,7 @@ priv fn reading_reply(app: shrike.state.App, pages: Vec<PageBlock>, margin: f32,
     }
 }
 
-priv fn has_selection(doc: shrike.document.Document) -> bool { if doc.selection() is .Some((a, b)) { a != b } else { false } }
+priv fn has_selection(doc: shrike.document.Document) -> bool { doc.editor is .Some(e) && e.has_selection() }
 
 /// The document offset of what is drawn at a point of the column.
 priv fn offset_in(doc: shrike.document.Document, page: PageBlock, x: f32, y: f32) -> u64 {
