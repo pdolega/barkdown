@@ -2,103 +2,134 @@
 // system sends them.
 namespace shrike.tests
 
+/// A window and the app that it shows.
+struct Held { app: shrike.state.App, r: ui.app.Runner<ui.app.Main, shrike.view.Msg> }
+
 /// A window showing `app`, drawn once.
-fn windowed(mut app: shrike.state.App) -> ui.app.Runner<ui.app.Main, shrike.view.Msg> needs { shrike.app.Mac, ui.WindowHost } {
-    let r = ui.app.Runner.open_headless<ui.app.Main, shrike.view.Msg>()
-    r.set_idle_wait_ms(1)
-    shrike.app.show_window(mut r, app)
-    pump(mut r, mut app)
-    r
+fn windowed(move app: shrike.state.App) -> Held needs { shrike.app.Mac, ui.WindowHost } {
+    let h = Held { r: ui.app.Runner.open_headless<ui.app.Main, shrike.view.Msg>(), app }
+    h.r.set_idle_wait_ms(1)
+    shrike.app.show_window(mut h.r, h.app)
+    pump(mut h)
+    h
 }
-fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) needs { shrike.app.Mac, ui.WindowHost } {
+/// The same after a few turns of the loop.
+fn running(move app: shrike.state.App) -> Held needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let h = windowed(move app)
+    run_turns(mut h)
+    h
+}
+fn held(text: str, reading: bool = false) -> Held needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let app = showing(text)
+    app.files[0].reading = reading
+    running(move app)
+}
+fn pump(mut h: Held) needs { shrike.app.Mac, ui.WindowHost } {
     let t = shrike.app.Turn {}
-    let _ = shrike.app.pump(mut r, mut app, mut t)
+    let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
 }
-/// Posts one event to the window and runs the turn that handles it.
-fn post(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, kind: u32, a: i32, b: i32, mods: u32 = 0) needs { shrike.app.Mac, ui.WindowHost } {
-    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(kind, mods, a, b) } }
-    pump(mut r, mut app)
+/// Turns of one loop that goes on, as in the app: a new one draws again by itself.
+fn turns(mut h: Held, mut t: shrike.app.Turn, n: u64 = 8) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    for _ in 0..n {
+        shrike.app.show_window(mut h.r, h.app)
+        let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+        shrike.app.finish_turn(mut h.r, mut h.app, mut t)
+    }
 }
-/// A few turns of the whole loop.
-fn run_turns(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+/// A few turns of a new loop.
+fn run_turns(mut h: Held) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let t = shrike.app.Turn {}
-    turns(mut r, mut app, mut t)
+    turns(mut h, mut t)
 }
-fn turns(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: shrike.app.Turn) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
-    for _ in 0..8 {
-        shrike.app.show_window(mut r, app)
-        let _ = shrike.app.pump(mut r, mut app, mut t)
-        shrike.app.finish_turn(mut r, mut app, mut t)
+
+/// Sends the window one event, for its next turn.
+fn put(mut h: Held, kind: u32, a: i32, b: i32, mods: u32 = 0) needs { ui.WindowHost } { let _ = h.r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(kind, mods, a, b) } } }
+/// The same with the turn that handles it.
+fn post(mut h: Held, kind: u32, a: i32, b: i32, mods: u32 = 0) needs { shrike.app.Mac, ui.WindowHost } {
+    put(mut h, kind, a, b, mods)
+    pump(mut h)
+}
+/// The same with what is left of that turn of loop `t`, and the next one.
+fn step(mut h: Held, mut t: shrike.app.Turn, kind: u32, a: i32, b: i32) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    post(mut h, kind, a, b)
+    shrike.app.finish_turn(mut h.r, mut h.app, mut t)
+    let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+}
+/// The same with a few turns.
+fn act(mut h: Held, kind: u32, a: i32, b: i32, mods: u32 = 0) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    post(mut h, kind, a, b, mods)
+    run_turns(mut h)
+}
+/// Several events that come in one go, each with its kind, `mods`, `a` and `b`.
+fn batch(mut h: Held, events: [(u32, u32, i32, i32)]) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    for (kind, mods, a, b) in events { put(mut h, kind, a, b, mods) }
+    run_turns(mut h)
+}
+fn held_at(mut h: Held, kind: u32, x: f32, y: f32) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } { act(mut h, kind, (x * 16.0).to_i32(), (y * 16.0).to_i32()) }
+/// Presses and lets go in the window at a point.
+fn tap(mut h: Held, x: f32, y: f32) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    post(mut h, ui.engine.EV_DOWN, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    held_at(mut h, ui.engine.EV_UP, x, y)
+}
+fn key_in(mut h: Held, key: i32, mods: u32 = 0) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } { act(mut h, ui.engine.EV_KEY, key, 0, mods) }
+
+/// Has `read` look at what the window shows.
+fn with_session(mut h: Held, read: |ui.Session<shrike.view.Msg>| -> ()) {
+    let .Some(slot) = h.r.find_slot(ui.app.MAIN) else { return }
+    if move h.r.take_slot(slot) is .Some(lease) {
+        defer h.r.restore_slot(slot, move lease)
+        read(lease.session)
     }
 }
 /// What has the keyboard.
-fn focused_in(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>) -> ui.Id {
+fn focused_in(mut h: Held) -> ui.Id {
     let out = ui.key("nothing")
-    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
-    if move r.take_slot(slot) is .Some(lease) {
-        defer r.restore_slot(slot, move lease)
-        out = lease.session.scene.focused()
-    }
+    with_session(mut h) { s => out = s.scene.focused() }
     out
 }
 /// The word count at the end of the footer.
-fn count_in(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>) -> str {
+fn count_in(mut h: Held) -> str {
     let out = ""
-    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
-    if move r.take_slot(slot) is .Some(lease) {
-        defer r.restore_slot(slot, move lease)
-        let v = lease.session.scene.slab.v.decl
-        for i in 0..v.id.len() {
-            let at = v.text_at[i].to_u64()
-            if v.id[i] == ui.key("root").child("footer").child("words") { out = std.text.from_utf8_slice(v.bytes[at..at + v.text_len[i].to_u64()]) ?? "" }
-        }
-    }
+    with_session(mut h) { s => out = text_in(s.scene, ui.key("root").child("footer").child("words")) }
     out
 }
 /// Where `id` is in the window, and how far the page is scrolled.
-fn seen_at(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, id: ui.Id) -> (ui.Rect, f32) {
+fn seen_at(mut h: Held, id: ui.Id) -> (ui.Rect, f32) {
     let out = (ui.Rect.new(-1.0, -1.0, 0.0, 0.0), 0.0f32)
-    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
-    if move r.take_slot(slot) is .Some(lease) {
-        defer r.restore_slot(slot, move lease)
-        out = (lease.session.scene.rect_of(id) ?? out.0, lease.session.scene.scroll_of(shrike.view.scroll_id()))
-    }
+    with_session(mut h) { s => out = (s.scene.rect_of(id) ?? out.0, s.scene.scroll_of(shrike.view.scroll_id())) }
     out
 }
 
 test "a click and keys reach the document through the window runner" {
     provide { shrike.app.Mac, ui.WindowHost } {
-        let app = showing("- first")
-        let r = windowed(mut app)
-        defer r.close()
-        post(mut r, mut app, ui.engine.EV_DOWN, 400 * 16, 95 * 16)
-        assert app.files[0].doc.focus() == .Some(0)
+        let h = windowed(showing("- first"))
+        defer h.r.close()
+        post(mut h, ui.engine.EV_DOWN, 400 * 16, 95 * 16)
+        assert h.app.files[0].doc.focus() == .Some(0)
         // The End key, then Enter.
-        post(mut r, mut app, ui.engine.EV_KEY, 63275, 0)
-        post(mut r, mut app, ui.engine.EV_KEY, 13, 0)
-        assert app.files[0].doc.text == "- first\n- "
+        post(mut h, ui.engine.EV_KEY, 63275, 0)
+        post(mut h, ui.engine.EV_KEY, 13, 0)
+        assert h.app.files[0].doc.text == "- first\n- "
     }
 }
 test "the start page has the keyboard as soon as the window is there" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = shrike.app.start_page()
-        let r = windowed(mut app)
-        defer r.close()
-        run_turns(mut r, mut app)
-        assert app.file().doc.focus() is .Some(_)
-        assert focused_in(mut r) == shrike.view.focus_target(app)
+        let h = running(move app)
+        defer h.r.close()
+        assert h.app.file().doc.focus() is .Some(_)
+        assert focused_in(mut h) == shrike.view.focus_target(h.app)
     }
 }
 test "the window's close button asks about unsaved text and the window stays" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing("one")
-        let r = windowed(mut app)
-        defer r.close()
-        app.add(shrike.document.Document.new("two"))
-        app.files[0].doc.file.dirty = true
-        post(mut r, mut app, ui.engine.EV_QUIT, 0, 0)
-        for job in move std.mem.take(mut app.work) { shrike.app.perform(mut app, job) }
-        assert r.is_open(ui.app.MAIN) && !r.should_exit() && !app.quit && app.leaving is .Some(_)
+        let h = windowed(showing("one"))
+        defer h.r.close()
+        h.app.add(shrike.document.Document.new("two"))
+        h.app.files[0].doc.file.dirty = true
+        post(mut h, ui.engine.EV_QUIT, 0, 0)
+        for job in move std.mem.take(mut h.app.work) { shrike.app.perform(mut h.app, job) }
+        assert h.r.is_open(ui.app.MAIN) && !h.r.should_exit() && !h.app.quit && h.app.leaving is .Some(_)
     }
 }
 test "Ctrl+Tab as the system sends it switches files" {
@@ -106,13 +137,13 @@ test "Ctrl+Tab as the system sends it switches files" {
         let app = showing("one")
         app.files[0].doc.file.dirty = true
         app.add(shrike.document.Document.new("two"))
-        let r = windowed(mut app)
-        defer r.close()
+        let h = windowed(move app)
+        defer h.r.close()
         // Control is bit 3, Shift bit 1.
-        post(mut r, mut app, ui.engine.EV_KEY, 9, 0, 8)
-        assert app.file().doc.text == "one"
-        post(mut r, mut app, ui.engine.EV_KEY, 9, 0, 10)
-        assert app.file().doc.text == "two"
+        post(mut h, ui.engine.EV_KEY, 9, 0, 8)
+        assert h.app.file().doc.text == "one"
+        post(mut h, ui.engine.EV_KEY, 9, 0, 10)
+        assert h.app.file().doc.text == "two"
     }
 }
 test "a search result in a file not shown yet is scrolled to by the window loop" {
@@ -121,30 +152,25 @@ test "a search result in a file not shown yet is scrolled to by the window loop"
         app.files[0].doc.file.path = .Some("/a.md")
         app.add(shrike.document.Document.new("${lines(80)}needle"))
         app.switch_to(0)
-        let r = windowed(mut app)
-        defer r.close()
-        run_turns(mut r, mut app)
+        let h = running(move app)
+        defer h.r.close()
         // Cmd+P, the word, Enter.
-        post(mut r, mut app, ui.engine.EV_KEY, 112, 0, 1)
-        run_turns(mut r, mut app)
-        app.search_files("needle")
-        post(mut r, mut app, ui.engine.EV_KEY, 13, 0)
-        run_turns(mut r, mut app)
-        assert app.active == 1 && seen_at(mut r, shrike.view.scroll_id()).1 > 1000.0
+        key_in(mut h, 112, 1)
+        h.app.search_files("needle")
+        key_in(mut h, 13)
+        assert h.app.active == 1 && seen_at(mut h, shrike.view.scroll_id()).1 > 1000.0
     }
 }
 test "text selected at the top is moved out from under the box by the window loop" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = showing("needle\n\n${lines(80)}")
         app.files[0].doc.select(0, 6)
-        let r = windowed(mut app)
-        defer r.close()
-        run_turns(mut r, mut app)
+        let h = running(move app)
+        defer h.r.close()
         // Cmd+R.
-        post(mut r, mut app, ui.engine.EV_KEY, 114, 0, 1)
-        run_turns(mut r, mut app)
-        let (box, _) = seen_at(mut r, shrike.view.find_box())
-        assert box.h > 0.0 && seen_at(mut r, shrike.view.block_id(0)).0.y >= box.y + box.h
+        key_in(mut h, 114, 1)
+        let (box, _) = seen_at(mut h, shrike.view.find_box())
+        assert box.h > 0.0 && seen_at(mut h, shrike.view.block_id(0)).0.y >= box.y + box.h
     }
 }
 test "a count is written the way each locale writes numbers" {
@@ -166,32 +192,30 @@ test "a count is written the way each locale writes numbers" {
 }
 test "the window shows the word count as the user has numbers set in macOS" {
     provide { shrike.app.Mac, ui.WindowHost } {
-        let app = showing("word ".repeat(12345).trim_end())
-        let r = windowed(mut app)
-        defer r.close()
-        assert count_in(mut r) == "${shrike.app.format_count(12345, "")} words"
+        let h = windowed(showing("word ".repeat(12345).trim_end()))
+        defer h.r.close()
+        assert count_in(mut h) == "${shrike.app.format_count(12345, "")} words"
     }
 }
 test "an idle window takes up another number format, also when the pointer moved in between" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for moves in [false, true] {
-            let app = showing("word ".repeat(1607).trim_end())
-            let r = windowed(mut app)
-            defer r.close()
+            let h = windowed(showing("word ".repeat(1607).trim_end()))
+            defer h.r.close()
             let t = shrike.app.Turn { locale: "en_US" }
-            turns(mut r, mut app, mut t)
-            assert count_in(mut r) == "1,607 words"
+            turns(mut h, mut t)
+            assert count_in(mut h) == "1,607 words"
             t.locale = "de_DE"
             if moves {
                 for x in 400i32..404 {
-                    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_MOVE, 0, x * 16, 95 * 16) } }
-                    let _ = shrike.app.pump(mut r, mut app, mut t)
+                    put(mut h, ui.engine.EV_MOVE, x * 16, 95 * 16)
+                    let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
                 }
             }
             // A second later.
             t.looked_at = 0
-            turns(mut r, mut app, mut t)
-            assert count_in(mut r) == "1.607 words" && app.file().doc.words() == 1607
+            turns(mut h, mut t)
+            assert count_in(mut h) == "1.607 words" && h.app.file().doc.words() == 1607
         }
     }
 }

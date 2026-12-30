@@ -18,8 +18,7 @@ fn write_config(text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 /// Presses a button of the footer.
 fn foot(mut d: Desk, key: str) {
     let r = rect(d, ui.key("root").child("footer").child(key))
-    send(mut d, ui.Input.Down { x: r.x + 6.0, y: r.y + 8.0 })
-    send(mut d, ui.Input.Up { x: r.x + 6.0, y: r.y + 8.0 })
+    click_xy(mut d, r.x + 6.0, r.y + 8.0)
 }
 fn footer_says(d: Desk) -> str { std.text.join([text_of(d, ui.key("root").child("footer").child(k)) for k in ["mode", "theme", "font", "measure", "zoom"]], " ") }
 

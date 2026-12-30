@@ -64,8 +64,7 @@ test "the box opens over a text being edited, takes the typing and gives the key
             if key == "again" { hit(mut d, .Char { ch: 'p' }, CMD) }
             if key == "outside" {
                 let page = rect(d, shrike.view.scroll_id())
-                send(mut d, ui.Input.Down { x: page.x + 5.0, y: page.y + page.h - 5.0 })
-                send(mut d, ui.Input.Up { x: page.x + 5.0, y: page.y + page.h - 5.0 })
+                click_xy(mut d, page.x + 5.0, page.y + page.h - 5.0)
             }
             assert results(d) == "closed" && shown_text(d) == "one"
         }

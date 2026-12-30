@@ -93,9 +93,7 @@ test "rows laid out block by block are those of the whole text" {
 }
 fn told_rows(rows: Vec<shrike.layout.SourceRow>) -> str { std.text.join(["${r.start}-${r.end} ${r.x} ${r.y} ${r.h}" for r in rows], "\n") }
 test "blocks are as tall as before once a selection over them is gone" {
-    let d = open_in(in_folder("${lines(10)}![pic](p.png)\n\n![pic](p.png)\n\n${lines(60)}"), 800.0, 600.0)
-    d.app.files[0].pictures.push(picture(500))
-    settle(mut d)
+    let d = open_with_picture("${lines(10)}![pic](p.png)\n\n![pic](p.png)\n\n${lines(60)}", 500)
     let before = column_height(d)
     d.app.files[0].doc.select_all()
     settle(mut d)
@@ -321,9 +319,7 @@ test "a selection that gets shorter and longer again next to a shared line does 
     assert was > 0.0 && scrolled(d) == was
 }
 test "reading mode shows a picture that shared its line in a selection" {
-    let d = open_in(in_folder("![pic](p.png)\r# Next\n\n${lines(30)}"), 800.0, 600.0)
-    d.app.files[0].pictures.push(picture(1200))
-    settle(mut d)
+    let d = open_with_picture("![pic](p.png)\r# Next\n\n${lines(30)}", 1200)
     click_block(mut d, 0)
     select_everything(mut d)
     wheel(mut d, -1000000.0)
@@ -399,8 +395,7 @@ test "a click into a selection that starts with code puts the caret there" {
         let r = rect(d, shrike.view.block_id(0))
         let caret = rect(d, shrike.view.caret_id(shrike.view.block_id(0)))
         let y = if at == 0 { r.y + 4.0 } else { caret.y + 4.0 }
-        send(mut d, ui.Input.Down { x: r.x + 0.5, y })
-        send(mut d, ui.Input.Up { x: r.x + 0.5, y })
+        click_xy(mut d, r.x + 0.5, y)
         assert d.app.file().doc.selection() == .Some((at, at))
         say(mut d, "Y")
         assert d.app.file().doc.text == want
@@ -420,8 +415,7 @@ test "a click into code that was selected with its fence puts the caret there" {
         if text.ends_with("next") { d.app.files[0].doc.select_to(text.find("next") ?? 0); hit(mut d, .Up, SHIFT) }
         settle(mut d)
         let r = rect(d, shrike.view.block_id(0))
-        send(mut d, ui.Input.Down { x: r.x + 1.0, y: r.y + 32.0 })
-        send(mut d, ui.Input.Up { x: r.x + 1.0, y: r.y + 32.0 })
+        click_xy(mut d, r.x + 1.0, r.y + 32.0)
         say(mut d, "X")
         assert d.app.file().doc.text == text.replace("\na\n", "\nXa\n")
     }
@@ -439,8 +433,7 @@ test "a byte order mark is on the first line of a selection" {
     click_block(mut d, 1)
     select_everything(mut d)
     let r = rect(d, shrike.view.block_id(0))
-    send(mut d, ui.Input.Down { x: r.x + 180.0, y: r.y + 8.0 })
-    send(mut d, ui.Input.Up { x: r.x + 180.0, y: r.y + 8.0 })
+    click_xy(mut d, r.x + 180.0, r.y + 8.0)
     say(mut d, "!")
     assert d.app.file().doc.text == "\u{feff}hello!\n\nx"
 }
@@ -463,9 +456,7 @@ test "copying many diagrams while reading does not draw them" {
 }
 test "reading mode stays where it is when blocks shared the first visible line in a selection" {
     for text in ["a\r# Next\n\n", "\u{feff}# Head\n\n", "![pic](p.png)\r# Next\n\n", "word\n\n"] {
-        let d = open_in(in_folder("${text}${lines(390)}"), 800.0, 600.0)
-        d.app.files[0].pictures.push(picture(1200))
-        settle(mut d)
+        let d = open_with_picture("${text}${lines(390)}", 1200)
         click_block(mut d, 0)
         select_everything(mut d)
         wheel(mut d, -1000000.0)
@@ -476,34 +467,27 @@ test "reading mode stays where it is when blocks shared the first visible line i
 }
 test "a long selection is painted at once when the window gets narrower or wider" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let app = showing("a\n\n${"word ".repeat(3100)}\n\n${lines(50)}")
-        let r = windowed(mut app)
-        defer r.close()
-        run_turns(mut r, mut app)
-        app.files[0].doc.select_all()
-        r.invalidate(ui.app.MAIN)
-        run_turns(mut r, mut app)
-        post(mut r, mut app, ui.engine.EV_MOVE, 200 * 16, 300 * 16)
-        post(mut r, mut app, ui.engine.EV_SCROLL, 0, -3200 * 16)
-        run_turns(mut r, mut app)
+        let h = held("a\n\n${"word ".repeat(3100)}\n\n${lines(50)}")
+        defer h.r.close()
+        h.app.files[0].doc.select_all()
+        h.r.invalidate(ui.app.MAIN)
+        run_turns(mut h)
+        post(mut h, ui.engine.EV_MOVE, 200 * 16, 300 * 16)
+        act(mut h, ui.engine.EV_SCROLL, 0, -3200 * 16)
         let t = shrike.app.Turn {}
         for w in [380i32, 820] {
-            post(mut r, mut app, ui.engine.EV_RESIZE, w * 16, 640 * 16)
-            shrike.app.finish_turn(mut r, mut app, mut t)
-            let _ = shrike.app.pump(mut r, mut app, mut t)
-            let page = seen_at(mut r, shrike.view.scroll_id()).0
+            step(mut h, mut t, ui.engine.EV_RESIZE, w * 16, 640 * 16)
+            let page = seen_at(mut h, shrike.view.scroll_id()).0
             let around = shrike.view.block_id(0)
-            let above = seen_at(mut r, shrike.view.row_gap_id(around, false)).0
-            let below = seen_at(mut r, shrike.view.row_gap_id(around, true)).0
+            let above = seen_at(mut h, shrike.view.row_gap_id(around, false)).0
+            let below = seen_at(mut h, shrike.view.row_gap_id(around, true)).0
             assert above.h > 0.0 && above.y + above.h <= page.y && below.h > 0.0 && below.y >= page.y + page.h
-            run_turns(mut r, mut app)
+            run_turns(mut h)
         }
     }
 }
 test "selecting everything paints what is visible in the first draw, also below a tall picture" {
-    let d = open_in(in_folder("${lines(40)}![pic](p.png)\n\n${lines(60)}"), 800.0, 600.0)
-    d.app.files[0].pictures.push(picture(3000))
-    settle(mut d)
+    let d = open_with_picture("${lines(40)}![pic](p.png)\n\n${lines(60)}", 3000)
     click_block(mut d, 1)
     wheel(mut d, 2200.0)
     wheel(mut d, 1700.0)

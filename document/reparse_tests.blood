@@ -24,18 +24,41 @@ fn told_runs(runs: Vec<shrike.blocks.Run>) -> str {
     std.text.join(["[${r.text}|${r.src.start}-${r.src.end}|${std.text.show(r.style)}|${r.dest ?? "-"}|${r.image ?? "-"}|${r.hard}|${told_runs(r.alt)}]" for r in runs], "")
 }
 
+/// "" when `blocks` are those of the whole of `now`, else the first that is not.
+fn block_fault(blocks: Vec<shrike.blocks.Block>, now: str) -> str {
+    let whole = shrike.blocks.parse_blocks(now)
+    if blocks == whole { return "" }
+    let i: u64 = 0
+    while i < blocks.len() && i < whole.len() && blocks[i] == whole[i] { i += 1 }
+    let here = if i < blocks.len() { told([blocks[i].clone()], now) } else { "nothing" }
+    let there = if i < whole.len() { told([whole[i].clone()], now) } else { "nothing" }
+    "${here} not ${there} in ${std.text.show(now)}"
+}
 /// Puts `new` in place of `from..to` of `text`. "" when the blocks come out as
 /// those of the whole text.
 fn update_fault(mut blocks: Vec<shrike.blocks.Block>, text: str, from: u64, to: u64, new: str) -> str {
     let now = "${text[0..from]}${new}${text[to..]}"
     let kept = update_blocks(mut blocks, text, now, from, to, from + new.len())
-    let whole = shrike.blocks.parse_blocks(now)
-    if told(blocks, now) == told(whole, now) && kept.head + kept.tail <= whole.len() { return "" }
-    let i: u64 = 0
-    while i < blocks.len() && i < whole.len() && told([blocks[i].clone()], now) == told([whole[i].clone()], now) { i += 1 }
-    let here = if i < blocks.len() { told([blocks[i].clone()], now) } else { "nothing" }
-    let there = if i < whole.len() { told([whole[i].clone()], now) } else { "nothing" }
-    "${here} not ${there} after ${from}..${to} -> ${std.text.show(new)} of ${std.text.show(text)}"
+    let bad = block_fault(blocks, now)
+    if bad.is_empty() && kept.head + kept.tail <= blocks.len() { "" } else { "${bad} after ${from}..${to} of ${std.text.show(text)}" }
+}
+/// Puts `new` in place of each `find` in `text`, all at once: the text then, its
+/// blocks, and which stayed.
+fn update_all(text: str, find: str, new: str) -> (str, Vec<shrike.blocks.Block>, shrike.blocks.Kept) {
+    let places: Vec<shrike.blocks.Place> = []
+    let now = ""
+    let at: u64 = 0
+    for (from, old_to) in shrike.document.matches(text, find, 10_000) {
+        now.push(text[at..from])
+        places.push(shrike.blocks.Place { from, old_to, new_from: now.len(), new_to: now.len() + new.len() })
+        now.push(new)
+        at = old_to
+    }
+    now.push(text[at..])
+    let blocks = shrike.blocks.parse_blocks(text)
+    let kept = shrike.blocks.update_places(mut blocks, text, now, places)
+    assert block_fault(blocks, now) == ""
+    (now, blocks, kept)
 }
 
 /// Puts `new` in place of the first `find` in `text`, checks the blocks and
@@ -261,8 +284,8 @@ fn places_run(from: u64, to: u64) -> str {
             now.push(text[at..])
             if places.is_empty() { continue }
             let kept = shrike.blocks.update_places(mut blocks, text, now, places)
-            let whole = shrike.blocks.parse_blocks(now)
-            if told(blocks, now) != told(whole, now) || kept.head + kept.tail > whole.len() { return "seed ${seed}: ${told(blocks, now)} not ${told(whole, now)} for ${std.text.show(now)} of ${std.text.show(text)}" }
+            let bad = block_fault(blocks, now)
+            if !bad.is_empty() || kept.head + kept.tail > blocks.len() { return "seed ${seed}: ${bad} of ${std.text.show(text)}" }
             text = move now
         }
     }
@@ -271,15 +294,7 @@ fn places_run(from: u64, to: u64) -> str {
 test "random edits in several places leave the blocks of a whole parse" { assert places_run(0, 3000) == "" }
 test "places far apart are updated on their own" {
     let text = std.text.join(["# a\n\nhere\n\n${lines(20)}" for _ in 0..30], "")
-    let blocks = shrike.blocks.parse_blocks(text)
-    let len = text.len() / 30
-    for new in ["there", "a\n\nb", "", "```"] {
-        let places: Vec<shrike.blocks.Place> = [shrike.blocks.Place { from: i * len + 5, old_to: i * len + 9, new_from: i * (len - 4 + new.len()) + 5, new_to: i * (len - 4 + new.len()) + 5 + new.len() } for i in 0..30]
-        let now = text.replace("here", new)
-        let many = blocks.clone()
-        let _ = shrike.blocks.update_places(mut many, text, now, places)
-        assert told(many, now) == told(shrike.blocks.parse_blocks(now), now)
-    }
+    for new in ["there", "a\n\nb", "", "```"] { let _ = update_all(text, "here", new) }
 }
 
 /// An edit in one place.
@@ -305,7 +320,7 @@ test "places next to links far from their definitions" {
         }
         let blocks = shrike.blocks.parse_blocks(text)
         let _ = shrike.blocks.update_places(mut blocks, text, now, places)
-        assert told(blocks, now) == told(shrike.blocks.parse_blocks(now), now)
+        assert block_fault(blocks, now) == ""
     }
 }
 test "a definition behind a byte order mark is looked up more than once" {
@@ -335,8 +350,8 @@ fn shared_run(from: u64, to: u64) -> str {
         let end = a + one.len()
         let at = end + b - a_to
         let _ = shrike.blocks.update_places(mut blocks, text, now, [shrike.blocks.Place { from: a, old_to: a_to, new_from: a, new_to: end }, shrike.blocks.Place { from: b, old_to: b_to, new_from: at, new_to: at + two.len() }])
-        let whole = shrike.blocks.parse_blocks(now)
-        if told(blocks, now) != told(whole, now) { return "seed ${seed}: ${told(blocks, now)} not ${told(whole, now)} for ${std.text.show(now)} of ${std.text.show(text)}" }
+        let bad = block_fault(blocks, now)
+        if !bad.is_empty() { return "seed ${seed}: ${bad} of ${std.text.show(text)}" }
     }
     ""
 }
@@ -346,7 +361,7 @@ test "a hidden block reaches up into what the edit above left blank" {
     let now = "a\n\n   \r[x]:\n-a\n\n"
     let blocks = shrike.blocks.parse_blocks(text)
     let _ = shrike.blocks.update_places(mut blocks, text, now, [shrike.blocks.Place { from: 3, old_to: 5, new_from: 3, new_to: 6 }, shrike.blocks.Place { from: 11, old_to: 15, new_from: 12, new_to: 13 }])
-    assert told(blocks, now) == told(shrike.blocks.parse_blocks(now), now)
+    assert block_fault(blocks, now) == ""
 }
 test "a place that is read further than most takes the next one along" { assert places_run(2100322154, 2100322155) == "" }
 test "a definition below a list that is read with it counts as one below" {
@@ -360,12 +375,7 @@ test "definitions of one name in and below what is read, for several places" {
     for middle in ["[a]: /1\n\n[b]: /2\n\n", "[a]: </1>\n[b]: </2>\n\n", "[a]: /3\n\n"] { for below in ["[a]: /3\n", "[a]: </3>\n[c]: </4>\n", "[c]: /4\n", "[a]: /1\n"] { for new in ["entry", "[a]: /9\n", ""] {
         let part = "mark [a] [b] [c]\n\n${middle}[a] [c] end\n\n"
         let text = "${part}${filler}${part}${filler}${below}"
-        let now = text.replace("mark", new)
-        let b = text.find_from("mark", 4) ?? 0
-        let shift = b - 4 + new.len()
-        let blocks = shrike.blocks.parse_blocks(text)
-        let _ = shrike.blocks.update_places(mut blocks, text, now, [shrike.blocks.Place { from: 0, old_to: 4, new_from: 0, new_to: new.len() }, shrike.blocks.Place { from: b, old_to: b + 4, new_from: shift, new_to: shift + new.len() }])
-        assert told(blocks, now) == told(shrike.blocks.parse_blocks(now), now)
+        let _ = update_all(text, "mark", new)
     } } }
 }
 test "a source with more than one name does not bring another one in front" {
@@ -377,29 +387,15 @@ test "names that come along with one defined in and below what is read" {
     let sources = ["[a]: /1\n[b]: /2\n\n", "[a]: </1>\n[b]: </2>\n\n", "> [b]: /3\n> [c]: /4\n\n", "[c]: </5>\n[a]: </6>\n\n", "[c]: /7\n\n"]
     for x in sources { for y in sources { for z in sources {
         let text = "mark [a] [b] [c]\n\n${x}mid\n\n${y}${filler}mark [a] [b] [c]\n\n${filler}${z}"
-        let b = text.find_from("mark", 4) ?? 0
-        let now = text.replace("mark", "entry")
-        let blocks = shrike.blocks.parse_blocks(text)
-        let _ = shrike.blocks.update_places(mut blocks, text, now, [shrike.blocks.Place { from: 0, old_to: 4, new_from: 0, new_to: 5 }, shrike.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
-        assert told(blocks, now) == told(shrike.blocks.parse_blocks(now), now)
+        let _ = update_all(text, "mark", "entry")
     } } }
 }
 test "a list with definitions and an indented one below it are two sources" { assert places_run(3400458714, 3400458715) == "" && places_run(3400841433, 3400841434) == "" }
 test "all of the text is parsed when a part and the definitions for it are longer" {
     let list = std.text.join(["- ${if j == 11 { "[id]: /id\n  " } else { "" }}Option ${j}. ${"word ".repeat(36)}text.\n" for j in 10..20], "")
     let text = "${std.text.join(["## mark\n\n- Item [r${i}]\n${list}\n" for i in 0..100], "")}[id]: /id\n"
-    let blocks = shrike.blocks.parse_blocks(text)
-    let now = text.replace("mark", "entry")
-    let places: Vec<shrike.blocks.Place> = []
-    let at = text.find_from("mark", 0) ?? text.len()
-    while at < text.len() {
-        let to = at + places.len()
-        places.push(shrike.blocks.Place { from: at, old_to: at + 4, new_from: to, new_to: to + 5 })
-        at = text.find_from("mark", at + 4) ?? text.len()
-    }
-    let kept = shrike.blocks.update_places(mut blocks, text, now, places)
+    let (_, _, kept) = update_all(text, "mark", "entry")
     assert kept.head == 0 && kept.tail == 0
-    assert told(blocks, now) == told(shrike.blocks.parse_blocks(now), now)
 }
 
 test "a definition is found after any marks in its line" {
@@ -407,12 +403,7 @@ test "a definition is found after any marks in its line" {
     for d in ["[a]: /1", "   [a]: /1", "- [a]: /1", "> - 12) [a]: /1", "- [ ] [a]: /1", "- [x] [a]: /1", "\u{feff}[a]: /1", "> [a\n> ]: /1", "[z]: /z\n[a]: /1", "- text\n\n  [a]: /1", "+ * [a]: /1", "text [a]: /1", "- text\n  [a]: /1", "[\\[a]: /1", "[z\\]: a]: /1", "\\[a]: /1", "[a]:/1", "[a]:\t/1 \t", "[a]:\n/1 (t)", "[a]:\n/1 x", "[a]: </1 2>", "[a]: /1 \"t u\"", "[a]: /1 't\nu'", "[a]: /1 (t)", "[a]: /1\n\"t\" u", "[a]: /1 x", "- [a]: One two", "[a]: /1\\ x"] {
         let text = "mark [a] [z\\]: a] [\\[a]\n\n${filler}mark [a]\n\n${filler}${d}\n"
         for t in [text.clone(), "${d}\n\n${text}", text.replace("\n", "\r\n"), text.replace("\n", "\r")] {
-            let a = t.find_from("mark", 0) ?? 0
-            let b = t.find_from("mark", a + 4) ?? 0
-            let now = t.replace("mark", "entry")
-            let blocks = shrike.blocks.parse_blocks(t)
-            let _ = shrike.blocks.update_places(mut blocks, t, now, [shrike.blocks.Place { from: a, old_to: a + 4, new_from: a, new_to: a + 5 }, shrike.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
-            assert told(blocks, now) == told(shrike.blocks.parse_blocks(now), now)
+            let _ = update_all(t, "mark", "entry")
         }
     }
 }
@@ -423,18 +414,8 @@ test "long definitions are read with a few places far apart" {
         let filler = "x\n\n```\ncode\n```\n\n${"Some text.\n\n".repeat(gap)}"
         let defs = std.text.join(["[doc${i}]: https://example.org/guide/page${i}\n" for i in 0..count], "")
         let text = "${filler}${"mark ${uses}\n\n${filler}".repeat(n)}${defs}\n${filler}"
-        let places: Vec<shrike.blocks.Place> = []
-        let at = text.find_from("mark", 0) ?? text.len()
-        while at < text.len() {
-            let to = at + places.len()
-            places.push(shrike.blocks.Place { from: at, old_to: at + 4, new_from: to, new_to: to + 5 })
-            at = text.find_from("mark", at + 4) ?? text.len()
-        }
-        let now = text.replace("mark", "entry")
-        let blocks = shrike.blocks.parse_blocks(text)
-        let kept = shrike.blocks.update_places(mut blocks, text, now, places)
+        let (_, _, kept) = update_all(text, "mark", "entry")
         assert !is_local || kept.head + kept.tail > 0
-        assert told(blocks, now) == told(shrike.blocks.parse_blocks(now), now)
     }
 }
 test "only what may link to a definition that changes is parsed, too" {
@@ -451,10 +432,10 @@ test "only what may link to a definition that changes is parsed, too" {
         let blocks = shrike.blocks.parse_blocks(text)
         let kept = shrike.blocks.update_places(mut blocks, text, now, [shrike.blocks.Place { from: a, old_to: a + 4, new_from: a, new_to: a + 5 }, shrike.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
         assert !is_local || kept.head + kept.tail > 0
-        assert told(blocks, now) == told(shrike.blocks.parse_blocks(now), now)
+        assert block_fault(blocks, now) == ""
         // And back.
         let _ = shrike.blocks.update_places(mut blocks, now, text, [shrike.blocks.Place { from: a, old_to: a + 5, new_from: a, new_to: a + 4 }, shrike.blocks.Place { from: b + 1, old_to: b + 6, new_from: b, new_to: b + 4 }])
-        assert told(blocks, text) == told(shrike.blocks.parse_blocks(text), text)
+        assert block_fault(blocks, text) == ""
     }
 }
 test "a place that is read further than most and a definition that changes" {
@@ -470,7 +451,7 @@ test "a place that is read further than most and a definition that changes" {
         let blocks = shrike.blocks.parse_blocks(old)
         let kept = shrike.blocks.update_places(mut blocks, old, text, [shrike.blocks.Place { from: a, old_to: a + 5, new_from: a, new_to: a + 6 }, shrike.blocks.Place { from: b, old_to: b + 5, new_from: b + 1, new_to: b + 5 }])
         assert !is_local || kept.head + kept.tail > 0
-        assert told(blocks, text) == told(shrike.blocks.parse_blocks(text), text)
+        assert block_fault(blocks, text) == ""
     }
 }
 
@@ -481,14 +462,6 @@ test "many small places are read one by one after code that takes two attempts" 
     let table = "> |a|b|c|\n> |-|-|-|\n${"> |a|`b`|c|\n".repeat(150)}\n***\n\n"
     let filler = "- one\n- [two](/2)\n\nSome text.\n\n".repeat(20)
     let old = "x\n\n***\n\n${"entry\n\n${table}${filler}".repeat(3)}entry\n${code}[a]: /1 \"entry\"\n\n[a] text.\n\n${"```\n${"z".repeat(2000)}\n```\n\n".repeat(30)}${"entry\n\n${filler}".repeat(300)}x\n"
-    let text = old.replace("entry", "> mark")
-    let places: Vec<shrike.blocks.Place> = []
-    for h in shrike.document.matches(old, "entry", 1000) {
-        let new = h.0 + places.len()
-        places.push(shrike.blocks.Place { from: h.0, old_to: h.1, new_from: new, new_to: new + 6 })
-    }
-    let blocks = shrike.blocks.parse_blocks(old)
-    let kept = shrike.blocks.update_places(mut blocks, old, text, places)
+    let (_, _, kept) = update_all(old, "entry", "> mark")
     assert kept.head > 0 && kept.tail > 0
-    assert told(blocks, text) == told(shrike.blocks.parse_blocks(text), text)
 }

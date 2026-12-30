@@ -8,25 +8,21 @@ const WITH_SHIFT: u32 = 2
 
 /// A pointer event, with Shift held, at a place in the window.
 fn shift_at(mut h: Held, kind: u32, at: (f32, f32)) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
-    post(mut h.r, mut h.app, kind, (at.0 * 16.0).to_i32(), (at.1 * 16.0).to_i32(), WITH_SHIFT)
-    run_turns(mut h.r, mut h.app)
+    act(mut h, kind, (at.0 * 16.0).to_i32(), (at.1 * 16.0).to_i32(), WITH_SHIFT)
 }
 /// Where `word` begins on the page, rendered or in the editor; (-1, -1) if nowhere.
 fn spot(mut h: Held, word: str) -> (f32, f32) {
     let out = (-1.0f32, -1.0f32)
-    let .Some(slot) = h.r.find_slot(ui.app.MAIN) else { return out }
-    if move h.r.take_slot(slot) is .Some(lease) {
-        defer h.r.restore_slot(slot, move lease)
-        let decl = lease.session.scene.slab.v.decl
+    with_session(mut h) { s =>
+        let decl = s.scene.slab.v.decl
         for i in 0..decl.id.len() {
-            let at = decl.text_at[i].to_u64()
-            if (std.text.from_utf8_slice(decl.bytes[at..at + decl.text_len[i].to_u64()]) ?? "") != word { continue }
-            if lease.session.scene.rect_of(decl.id[i]) is .Some(r) { return (r.x + 1.0, r.y + r.h / 2.0) }
+            if node_text(s.scene, i) != word { continue }
+            if s.scene.rect_of(decl.id[i]) is .Some(r) { return out = (r.x + 1.0, r.y + r.h / 2.0) }
         }
         for p in decl.paint_texts {
             let at = p.byte_off.to_u64()
             if (std.text.from_utf8_slice(decl.bytes[at..at + p.byte_len.to_u64()]) ?? "") != word { continue }
-            if lease.session.scene.rect_of(decl.id[p.node.to_u64()]) is .Some(r) { return (r.x + p.x + 1.0, r.y + p.y + p.h / 2.0) }
+            if s.scene.rect_of(decl.id[p.node.to_u64()]) is .Some(r) { return out = (r.x + p.x + 1.0, r.y + p.y + p.h / 2.0) }
         }
     }
     out
@@ -48,10 +44,6 @@ fn shift_click_on(mut h: Held, word: str) needs { shrike.app.Mac, ui.WindowHost,
 fn shift_click_at(mut h: Held, at: (f32, f32)) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     shift_at(mut h, ui.engine.EV_DOWN, at)
     shift_at(mut h, ui.engine.EV_UP, at)
-}
-fn key_in(mut h: Held, key: i32, mods: u32 = 0) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
-    post(mut h.r, mut h.app, ui.engine.EV_KEY, key, 0, mods)
-    run_turns(mut h.r, mut h.app)
 }
 /// What is selected, and whether the caret is at its end.
 fn chosen(h: Held) -> (str, bool) {
@@ -94,7 +86,7 @@ test "Shift+click selects across blocks, further, back and past where it began" 
                 assert h.app.file().doc.text == WORDS && !h.app.file().doc.file.dirty
                 if reading { continue }
                 // The keyboard goes where the selection is.
-                assert h.app.file().doc.editor is .Some(e) && focused_in(mut h.r) == shrike.view.editor_id(e)
+                assert h.app.file().doc.editor is .Some(e) && focused_in(mut h) == shrike.view.editor_id(e)
             }
         }
     }
@@ -194,11 +186,11 @@ test "Shift+click below the text selects to its end, also over the last fence" {
                 if reading {
                     // The page still has the keyboard, so it can be copied.
                     h.app.work = []
-                    post(mut h.r, mut h.app, ui.engine.EV_KEY, 99, 0, WITH_CMD)
+                    post(mut h, ui.engine.EV_KEY, 99, 0, WITH_CMD)
                     assert h.app.work.any({ job => job.work is .WriteClipboard(_) })
                     continue
                 }
-                assert h.app.file().doc.editor is .Some(e) && focused_in(mut h.r) == shrike.view.editor_id(e)
+                assert h.app.file().doc.editor is .Some(e) && focused_in(mut h) == shrike.view.editor_id(e)
                 // A plain click starts a new line there as before.
                 for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { held_at(mut h, kind, below.0, below.1) }
                 assert h.app.file().doc.editor is .Some(e) && e.is_gap()
@@ -216,7 +208,7 @@ test "Shift+click takes a diagram in, but does not open one without a caret" {
         let text = "ant bee\n\n```mermaid\nflowchart TD\n  A --> B\n```\n\nkoi"
         let h = held(text)
         defer h.r.close()
-        let r = seen_at(mut h.r, shrike.view.block_id(1)).0
+        let r = seen_at(mut h, shrike.view.block_id(1)).0
         let at = (r.x + r.w / 2.0, r.y + r.h / 3.0)
         for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { shift_at(mut h, kind, at) }
         assert h.app.file().doc.editor is .None && !h.app.file().dragging
@@ -234,11 +226,9 @@ test "what Shift+click selected over blocks is replaced by typing, and undo brin
         for (first, last) in [("bee", "lynx"), ("lynx", "bee")] {
             click_on(mut h, first)
             shift_click_on(mut h, last)
-            post(mut h.r, mut h.app, ui.engine.EV_KEY, 120, 0)
-            run_turns(mut h.r, mut h.app)
+            key_in(mut h, 120)
             assert h.app.file().doc.text == "ant xlynx"
-            post(mut h.r, mut h.app, ui.engine.EV_KEY, 122, 0, WITH_CMD)
-            run_turns(mut h.r, mut h.app)
+            key_in(mut h, 122, WITH_CMD)
             assert h.app.file().doc.text == WORDS
         }
     }
@@ -250,7 +240,7 @@ test "Shift+click right under the last line selects to the end, too, and no drag
                 let h = held("ant bee\n\nelk fox\n\nkoi lynx", reading)
                 defer h.r.close()
                 click_on(mut h, "fox")
-                let r = seen_at(mut h.r, shrike.view.block_id(2)).0
+                let r = seen_at(mut h, shrike.view.block_id(2)).0
                 let at = (r.x + 1.0, r.y + r.h + y)
                 shift_at(mut h, ui.engine.EV_DOWN, at)
                 assert ends(h) == (13, 26)
@@ -273,7 +263,7 @@ test "while reading Shift+click never touches the text, not of empty code either
         let text = "ant bee\n\n```\n```"
         let h = held(text, true)
         defer h.r.close()
-        let r = seen_at(mut h.r, shrike.view.block_id(1)).0
+        let r = seen_at(mut h, shrike.view.block_id(1)).0
         for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { held_at(mut h, kind, r.x + 10.0, r.y + r.h / 2.0) }
         assert ends(h) == (13, 13)
         let version = h.app.file().doc.version
@@ -367,7 +357,7 @@ test "after Shift+click the caret is in sight, though the text above it got tall
         assert ends(h) == (0, 54)
         hold(mut h, 3)
         let page = page_in(mut h)
-        let line = seen_at(mut h.r, shrike.view.caret_id(shrike.view.block_id(h.app.file().doc.home() ?? 0))).0
+        let line = seen_at(mut h, shrike.view.caret_id(shrike.view.block_id(h.app.file().doc.home() ?? 0))).0
         assert line.h > 0.0
         assert line.y >= page.y && line.y + line.h <= page.y + page.h
         // Where nothing moved the page stays, though the editor reaches out of it.
@@ -421,11 +411,11 @@ test "after Shift+click the find box does not hide the caret" {
         defer h.r.close()
         click_on(mut h, "koi")
         key_in(mut h, 102, WITH_CMD)
-        let r = seen_at(mut h.r, shrike.view.block_id(0)).0
+        let r = seen_at(mut h, shrike.view.block_id(0)).0
         shift_click_at(mut h, (r.x + 50.0, r.y + r.h / 3.0))
         hold(mut h, 3)
-        let box = seen_at(mut h.r, shrike.view.find_box()).0
-        let line = seen_at(mut h.r, shrike.view.caret_id(shrike.view.block_id(h.app.file().doc.home() ?? 0))).0
+        let box = seen_at(mut h, shrike.view.find_box()).0
+        let line = seen_at(mut h, shrike.view.caret_id(shrike.view.block_id(h.app.file().doc.home() ?? 0))).0
         assert box.h > 0.0 && line.h > 0.0 && ends(h).0 == 14 && ends(h).1 < 12 && line.y >= box.y + box.h
     }
 }
