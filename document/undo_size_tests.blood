@@ -298,7 +298,8 @@ test "a reload holds little of long texts whose lines all repeat" {
     let (x, y) = ("${"x".repeat(999)}\n", "${"y".repeat(999)}\n")
     let (twos, turns) = ("${"${x}${x}${y}${y}".repeat(500)}B\nB\n", "${"${x}${y}".repeat(1000)}B\nA\nB\n")
     let more = "z\n".repeat(2501)
-    for (old, now, most) in [("${same}B", "${"z\n".repeat(2501)}${same}Y", 6000u64), ("A\n${same}B\nA\nB\n", "B\n${same}B\nA\nB\n${"z\n".repeat(2501)}", 6000), ("A\n${twos}", "B\n${twos}${more}", 6000), ("A\n${turns}", "B\nC\n${turns}${more}", 6000), (steps.clone(), "${section}${steps[..cut]}${section}${steps[cut..]}", 2 * section.len() + 100)] {
+    let gaps = "${"x".repeat(998)}\n\n".repeat(2000)
+    for (old, now, most) in [("${same}B", "${"z\n".repeat(2501)}${same}Y", 6000u64), ("A\n${same}B\nA\nB\n", "B\n${same}B\nA\nB\n${"z\n".repeat(2501)}", 6000), ("A\n${twos}", "B\n${twos}${more}", 6000), ("A\n${turns}", "B\nC\n${turns}${more}", 6000), ("Notes\n${gaps}", "# Notes\n${gaps}Notes\n${"\n".repeat(2501)}Y", 6000), (steps.clone(), "${section}${steps[..cut]}${section}${steps[cut..]}", 2 * section.len() + 100)] {
         provide { std.sys.MemFs } {
             std.sys.write_text("/a.md", old)?
             let d = Document.load("/a.md")?
