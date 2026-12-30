@@ -6,9 +6,7 @@
 
 Based on & inspired by [mostr/barkdown](https://github.com/mostr/barkdown)
 
-<img src="assets/demo.gif" alt="Shrike demo: Musashi's shrike intro, then editing a Markdown note with live rendering and ⌘⇧O heading jump" width="800">
-
-<sub>Detail of <i>Shrike in a Barren Tree</i> by Miyamoto Musashi, before 1645</sub>
+<img src="assets/demo.gif" alt="Shrike demo: Musashi's shrike intro, then editing a Markdown note with live rendering and ⌘⇧O heading jump" width="720">
 
 </div>
 
