@@ -481,3 +481,50 @@ test "Shift+click below the text leaves the line end alone, after the last word 
         }
     }
 }
+test "typing where a selection from empty code closed again keeps the fence" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (fence, below, switched) in [("```", false, true), ("```", true, true), ("```", true, false), ("~~~", true, true), ("~~~", true, false)] {
+            let text = "ant bee\n\n${fence}\n${fence}"
+            let h = held(text, true)
+            defer h.r.close()
+            for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { held_at(mut h, kind, 96.0, 182.0) }
+            shift_click_on(mut h, "bee")
+            assert ends(h) == (13, 4)
+            if switched { key_in(mut h, 101, WITH_CMD) }
+            if below { shift_click_at(mut h, (400.0, 500.0)) } else { key_in(mut h, KEY_DOWN, WITH_CMD + WITH_SHIFT) }
+            assert ends(h) == (13, 13)
+            if below { assert h.app.file().doc.text == text }
+            if !switched { key_in(mut h, 101, WITH_CMD) }
+            key_in(mut h, 120)
+            assert h.app.file().doc.text == "ant bee\n\n${fence}\nx\n${fence}"
+        }
+    }
+}
+test "Shift with an arrow goes on past an empty fence" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (key, to) in [(63234i32, 7u64), (63232, 0)] {
+            let h = held("ant bee\n\n```\n```")
+            defer h.r.close()
+            click_on(mut h, "bee")
+            key_in(mut h, 97, WITH_CMD)
+            for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { held_at(mut h, kind, 87.0, 182.0) }
+            assert ends(h) == (13, 13)
+            for _ in 0..2 { key_in(mut h, key, WITH_SHIFT) }
+            assert ends(h) == (13, to)
+        }
+    }
+}
+test "Shift+click below the text keeps a start on a blank line there" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee\n\n```\n```\n\n\n")
+        defer h.r.close()
+        click_on(mut h, "bee")
+        key_in(mut h, 97, WITH_CMD)
+        for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { held_at(mut h, kind, 87.0, 240.0) }
+        assert ends(h) == (18, 18)
+        shift_click_at(mut h, (400.0, 500.0))
+        assert ends(h) == (18, 18)
+        shift_click_on(mut h, "bee")
+        assert ends(h) == (18, 4)
+    }
+}

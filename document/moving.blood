@@ -23,10 +23,10 @@ pub fn Document.select(mut d: Document, anchor: u64, caret: u64) {
 /// Moves the caret to document offset `to` and selects from where the selection
 /// began, in an editor over just the blocks between the two.
 pub fn Document.select_to(mut d: Document, to: u64) {
-    let .Some(at) = reach(mut d, to) else { return }
-    d.history.streak = .None
-    // Selecting never gives empty code a line.
-    if lacks_code_line(d, block_at(d, at)) && d.editor is .Some(e) { d.set_caret(e.sel.anchor, false) } else { place(mut d, at) }
+    if reach(mut d, to) is .Some(at) {
+        d.history.streak = .None
+        place(mut d, at)
+    }
 }
 
 /// `select_to` for looking only: like `point_at` it never touches the text.
@@ -81,17 +81,18 @@ pub fn Document.extend_to_end(mut d: Document, looking: bool) {
     let anchor = e.start + e.sel.anchor
     let content = content_end(d, last)
     let (a, b) = edit_range(d, last)
-    let (from, end) = if anchor >= a && anchor <= b { (a, b) } else { (d.blocks[last].start, content) }
+    let is_inside = anchor >= a && anchor <= b
+    let (from, end) = if is_inside { (a, b) } else { (d.blocks[last].start, content) }
     // Half a line end is none.
     if end > from && d.text.byte(end - 1) == '\r' { end -= 1 }
     if anchor < end {
         if looking { d.look_to(end) } else { d.select_to(end) }
         return
     }
+    if is_inside { return d.point_at(anchor) }
     d.history.streak = .None
-    // Without a line end after it, the fresh line counts as the end of the text.
-    let is_fresh = anchor > content || anchor == d.text.len() && is_closed_fence(d, last)
-    if is_fresh && !looking { d.enter_end() } else { d.set_caret(e.sel.anchor, false) }
+    // The fresh line counts as the end of the text.
+    if anchor >= d.text.len() && !looking { d.enter_end() } else { d.set_caret(e.sel.anchor, false) }
 }
 
 /// Goes on in `e` with `anchor` to `caret`, both in the document, selected.

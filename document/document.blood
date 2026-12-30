@@ -200,12 +200,11 @@ priv fn editor_on(d: Document, ix: u64, caret: u64) -> Editor {
 /// A fence pair with nothing between gets an empty code line to type on. On its
 /// own that is no edit.
 priv fn add_code_line(mut d: Document, ix: u64) {
-    if !lacks_code_line(d, ix) { return }
-    let inner = edit_range(d, ix).0
+    if !is_closed_fence(d, ix) { return }
+    let inner = shrike.source.line_end(d.text, d.blocks[ix].start) + 1
+    if shrike.source.line_start(d.text, content_end(d, ix)) > inner { return }
     replace_text(mut d, inner, inner, "\n")
 }
-
-priv fn lacks_code_line(d: Document, ix: u64) -> bool { is_closed_fence(d, ix) && shrike.source.line_start(d.text, content_end(d, ix)) <= edit_range(d, ix).0 }
 
 /// Whether block `ix` is a fenced code block with its closing fence.
 priv fn is_closed_fence(d: Document, ix: u64) -> bool {
