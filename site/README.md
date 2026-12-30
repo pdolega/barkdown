@@ -42,7 +42,7 @@ The zone `shrike.md` is on Cloudflare already, with **SSL/TLS → Full (strict)*
    | Root directory (advanced) | `site` |
 
    The output directory is inside the root directory, so together they are `site/public`.
-2. **Settings → Build → Build watch paths**: include `site/*` in place of `*`. Other commits then deploy nothing, except in a push of 20 commits or more, or an empty one, which Cloudflare always builds.
+2. **Settings → Build → Build watch paths**: include `site/*` in place of `*`. Other commits then deploy nothing, except in a push that is empty or has 20 commits or 3000 changed files, which Cloudflare always builds.
 3. **Metrics → Web Analytics → Enable**. Cloudflare adds its script with the next deployment, so run **Retry deployment** on the latest one. No token goes into this repository.
 4. **Custom domains → Set up a custom domain**: `shrike.md`. Cloudflare makes the DNS record.
 5. `www.shrike.md` goes to `shrike.md` ([Cloudflare's guide](https://developers.cloudflare.com/pages/how-to/www-redirect/)). Do not add it to the Pages project.

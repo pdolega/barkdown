@@ -9,9 +9,9 @@ const UNAVAILABLE = { status: "Release data unavailable", label: "Latest on GitH
 export function offer(status, release) {
   if (status === 404) return NONE;
   if (status !== 200) return UNAVAILABLE;
-  const version = release?.tag_name?.slice(1);
+  const version = release?.tag_name?.match(/^v(\d+\.\d+\.\d+)$/)?.[1];
   const asset = (name) => release.assets.find((it) => it.name === name)?.browser_download_url;
-  // `/download` makes its address from this name.
+  // `/download` makes its address from this tag and this name.
   if (!version || !asset(`Shrike-${version}.zip`)) return UNAVAILABLE;
   return {
     version,
