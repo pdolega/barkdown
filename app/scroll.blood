@@ -29,15 +29,18 @@ priv fn bars_shown(w: ui.Scene<shrike.view.Msg>) -> Option<f32> {
 
 /// How tall the visible part of the page is, in a window `window_h` tall. While
 /// it draws, the scene may not know: then the bars are as they were.
-priv fn view_height(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, window_h: f32) -> f32 { std.num.max(window_h - (bars_shown(w) ?? app.bars), 0.0) }
+priv fn view_height(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, window_h: f32) -> f32 {
+    if w.rect_of(shrike.view.scroll_id()) is .Some(area) { std.num.min(area.h, window_h) } else { window_h - app.bars }
+}
 
 /// Takes note of what is on screen now: how tall the bars around the page are,
 /// and that no other widths will come for its text. True when the page has to be
-/// drawn again for keys to go where they should.
+/// drawn again for keys to go where they should, or for a panel over it to fit.
 pub fn note_shown(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
     app.files[app.active].page.unsettled = .None
+    let was = app.bars
     if bars_shown(w) is .Some(bars) { app.bars = bars }
-    note_field(w, mut app)
+    note_field(w, mut app) || app.about && (app.bars - was).abs() >= 1.0
 }
 
 /// A click into a field of the find box, or back on the caret's line, only moves
@@ -63,7 +66,7 @@ priv fn note_field(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> b
 /// The visible part of the page, in a window `size` big.
 priv fn visible(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, size: ui.Size) -> shrike.state.Visible {
     let height = view_height(w, app, size.h)
-    shrike.state.Visible { top: shrike.view.page_top(app.file()), offset: w.scroll_of(shrike.view.scroll_id()), height, beyond: shrike.view.page_tail(size.h) - height }
+    shrike.state.Visible { top: shrike.view.page_top(app.file()), offset: w.scroll_of(shrike.view.scroll_id()), height, beyond: shrike.view.page_tail(size.h) - height, coming: size.h - (bars_shown(w) ?? app.bars) }
 }
 
 /// Picks the blocks to draw.

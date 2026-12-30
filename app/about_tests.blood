@@ -246,6 +246,19 @@ test "Find goes on in sight after the panel, and a clicked field gets the keyboa
         }
     }
 }
+test "a bar that comes while the panel is open has it drawn again to fit" {
+    let d = open_in(showing("one"), 800.0, 600.0)
+    let _ = shrike.app.note_shown(d.w, mut d.app)
+    let bars = d.app.bars
+    choose_about(mut d)
+    assert bars > 0.0 && !shrike.app.note_shown(d.w, mut d.app)
+    d.app.files[0].doc.file.conflict = true
+    redraw(mut d)
+    assert shrike.app.note_shown(d.w, mut d.app)
+    assert d.app.bars > bars + 10.0 && (d.app.bars + rect(d, shrike.view.scroll_id()).h - 600.0).abs() < 1.0
+    redraw(mut d)
+    assert !shrike.app.note_shown(d.w, mut d.app)
+}
 test "a question about unsaved text comes before the panel" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = open("one")

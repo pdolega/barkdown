@@ -136,7 +136,7 @@ test "in the window a long selection scrolled with the wheel is painted in time"
         for h in [250i32, 1000] {
             post(mut r, mut app, ui.engine.EV_RESIZE, 800 * 16, h * 16)
             shrike.app.finish_turn(mut r, mut app, mut t)
-            // The bars around the page are as tall as before.
+            // The bars around the page are as tall as before, whatever the window is.
             assert (app.bars - bars).abs() < 1.0
             let _ = shrike.app.pump(mut r, mut app, mut t)
             let page = seen_at(mut r, shrike.view.scroll_id()).0
