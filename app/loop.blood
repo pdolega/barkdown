@@ -34,7 +34,6 @@ priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.Window
     defer { if !whole { r.abort_turn() } }
     while !r.should_exit() && !app.quit {
         whole = false
-        take_about(mut r, mut app)
         let wish = shrike.state.Wish.of_bits(Mac.scrollbar_wish())
         if wish != app.scrollbar.wish {
             app.scrollbar.wish = wish
@@ -45,24 +44,13 @@ priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.Window
         show_window(mut r, app)
         if !t.has_window {
             t.has_window = load_fonts(mut r, mut app)
-            if t.has_window {
-                Mac.add_about()
-                Mac.place_window(name)
-                Mac.act_on_double_click()
-                Mac.accept_drops()
-                Mac.show_icon()
-                Mac.add_settings_menu()
-            }
+            if t.has_window { Mac.setup_window(name) }
         }
         let is_gone = pump(mut r, mut app, mut t)
         if !is_gone {
-            // First of all: the next key should find the settings reloaded.
-            take_menu(mut app)
             finish_turn(mut r, mut app, mut t)
-            if open_settings(mut app) || open_handed(mut app) {
-                t.laid_out = false
-                redraw(mut r)
-            }
+            // Before the next key: it should find the settings reloaded.
+            take_calls(mut r, mut app, mut t)
         }
         whole = true
         if is_gone { break }
@@ -72,18 +60,18 @@ priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.Window
     0
 }
 
-/// Queues what was chosen in the app menu.
-priv fn take_menu(mut app: shrike.state.App) needs { Mac } {
-    if Mac.settings_chosen() { app.queue(.EditSettings) }
-    if Mac.reload_chosen() { app.queue(.ReloadSettings) }
-}
-
-/// Hands the config file to a text editor when that was asked for. True when
-/// there is something to tell.
-priv fn open_settings(mut app: shrike.state.App) -> bool needs { Mac } {
-    if !std.mem.replace(mut app.edit_settings, false) { return false }
-    app.status = if Mac.edit_text(std.bytes.of_str(app.settings_file.path)) { "Settings opened in a text editor" } else { "Could not open ${app.settings_file.path}" }
-    true
+/// Does what was chosen in the app menu, and opens what others handed over.
+fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, std.sys.Fs } {
+    let chosen = Mac.menu_chosen()
+    if chosen & 1 != 0 { open_about(mut app) }
+    if chosen & 2 != 0 && ready_settings(mut app) {
+        app.status = if Mac.edit_text(std.bytes.of_str(app.settings_file.path)) { "Settings opened in a text editor" } else { "Could not open ${app.settings_file.path}" }
+    }
+    if chosen & 4 != 0 { reload_settings(mut app) }
+    if open_handed(mut app) || chosen != 0 {
+        t.laid_out = false
+        redraw(mut r)
+    }
 }
 
 /// How long the loop may sleep, in milliseconds: until the scrollbar has to hide,
@@ -252,18 +240,10 @@ priv fn use_clipboard(host: u64, mut app: shrike.state.App, job: shrike.state.Jo
     }
 }
 
-/// Does what was chosen in the menu bar since the last turn, if it was About.
-fn take_about(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) needs { Mac } {
-    if Mac.about_chosen() && open_about(mut app) { redraw(mut r) }
-}
-
-/// About Shrike in the menu bar: opens the panel, or leaves it open. True when
-/// it was closed.
-fn open_about(mut app: shrike.state.App) -> bool {
-    if app.about { return false }
+/// Opens the About panel, or leaves it open.
+fn open_about(mut app: shrike.state.App) {
     // What it wants to have the keyboard gets it by `wait_for_focus`.
-    on(mut app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>())
-    app.about
+    if !app.about { on(mut app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>()) }
 }
 
 /// The picture for the About panel, once that is open. True when it is new.

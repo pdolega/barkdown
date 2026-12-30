@@ -12,8 +12,6 @@ pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys
         .Quit => return leave(mut app, .None)
         .SaveFirst => return save_asked(mut app)
         .DropText => return drop_asked(mut app)
-        .EditSettings => return edit_settings(mut app)
-        .ReloadSettings => return reload_settings(mut app)
         .Save | .SaveAs | .KeepMine | .LoadTheirs | .FollowLink(_) => ()
     }
     // The file may have been closed since.
@@ -131,27 +129,28 @@ pub fn save_settings(mut app: shrike.state.App, leaving: bool = false) -> bool n
 
 priv const NO_SETTINGS: str = "No home folder for a config file"
 
-/// Has the config file opened in a text editor. Without one there will be one.
-priv fn edit_settings(mut app: shrike.state.App) needs { std.sys.Fs } {
+/// Gets the config file ready for a text editor. Without one there will be one.
+/// False when it cannot be, which the footer tells.
+fn ready_settings(mut app: shrike.state.App) -> bool needs { std.sys.Fs } {
     if app.settings_file.path.is_empty() {
         app.status = NO_SETTINGS
-        return
+        return false
     }
     try { app.settings_file.create(app.config)? } catch {
         std.sys.IoError { .. } => {
             app.status = "Could not create ${app.settings_file.path}"
-            return
+            return false
         }
     }
     // It should say what was just changed in the window. If it cannot, the user
     // has all the more reason to look into it.
     let _ = save_settings(mut app, true)
-    app.edit_settings = true
+    true
 }
 
 /// Takes over what the config file says now, like a new start would, but the
 /// open files stay as they are. A file that cannot be used changes nothing.
-priv fn reload_settings(mut app: shrike.state.App) needs { std.sys.Fs } {
+fn reload_settings(mut app: shrike.state.App) needs { std.sys.Fs } {
     let path = app.settings_file.path.clone()
     if path.is_empty() {
         app.status = NO_SETTINGS
