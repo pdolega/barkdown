@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { latest, offer } from "../public/release.js";
 
-const file = (name) => ({ name, state: "uploaded", browser_download_url: `https://github.com/pdolega/shrike/releases/download/v0.3.0/${name}` });
+const file = (name) => ({ name, state: "uploaded", size: 1, browser_download_url: `https://github.com/pdolega/shrike/releases/download/v0.3.0/${name}` });
 const release = (...names) => ({
   tag_name: "v0.3.0",
   html_url: "https://github.com/pdolega/shrike/releases/tag/v0.3.0",
@@ -33,7 +33,9 @@ test("a release without the zip that /download gives is not offered", () => {
   for (const names of [[], ["Shrike-0.3.0.zip.sha256"], ["Shrike-0.2.0.zip"], ["Barkdown-0.3.0.zip"]]) {
     assert.deepEqual(offer(200, release(...names)), { status: "Release data unavailable", download: false }, names.join());
   }
-  assert.equal(offer(200, { ...release(), assets: [{ ...file("Shrike-0.3.0.zip"), state: "starter" }] }).download, false);
+  for (const unfinished of [{ state: "starter" }, { size: 0 }]) {
+    assert.equal(offer(200, { ...release(), assets: [{ ...file("Shrike-0.3.0.zip"), ...unfinished }] }).download, false);
+  }
   assert.equal(offer(200, { ...release("Shrike-0.3.0.zip"), tag_name: "r0.3.0" }).status, "Release data unavailable");
 });
 

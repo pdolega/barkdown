@@ -95,7 +95,7 @@ h1 em { display: block; }
 /* A click anywhere on it stops the film. The sign for it shows when it is of use,
    and takes the mark of the keyboard's focus, so that the film never has a frame. */
 .film button { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
-.film svg { position: absolute; right: 12px; bottom: calc(1.5cqw + 12px); width: 44px; height: 44px; border: 1px solid var(--rule); border-radius: 50%; background: var(--ground); opacity: 0; transition: opacity .2s; }
+.film svg { position: absolute; right: 12px; bottom: calc(4.5cqw + 12px); scroll-margin: 12px; width: 44px; height: 44px; border: 1px solid var(--rule); border-radius: 50%; background: var(--ground); opacity: 0; transition: opacity .2s; }
 .film button:focus-visible { outline: 0; }
 .film button:focus-visible svg { outline: 2px solid var(--ink); outline-offset: 4px; }
 .film button:hover svg, .film button:focus-visible svg, .paused + button svg { opacity: 1; }
@@ -111,10 +111,10 @@ h2 { font-size: 28px; font-weight: 400; line-height: 34px; letter-spacing: -.7px
 .credit { position: relative; width: 34%; margin: 236px 0 0 auto; }
 .credit .meta { margin: 12px 0 0; }
 
-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 28px; padding: 439px 0 36px; font: 16px/24px var(--mono); }
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 220px; padding: 439px 0 36px; font: 16px/24px var(--mono); }
 footer > a, footer nav a { text-decoration: none; }
 footer > a { display: none; }
-/* Clear of the darkest reed. */
+/* Clear of the darkest reed, as is the wide gap above: with larger text the links go to a row of their own. */
 @media (min-width: 1121px) and (max-width: 1200px) { footer nav { gap: 20px; } }
 
 .missing { padding: 96px 0; }
@@ -125,13 +125,13 @@ footer > a { display: none; }
   .hero > .art, .credit > .art { display: block; }
   .hero .brush, .credit .brush { position: absolute; }
   .hero { --wide: max(440px, 72vw); position: relative; margin-right: calc(-1 * var(--margin)); padding: 40px var(--margin) 44px 0; }
-  .hero .brush { top: calc(-.225 * var(--wide)); right: calc(-.493 * var(--wide)); width: var(--wide); }
+  .hero .brush { top: calc(-.225 * var(--wide)); right: calc(-.493 * var(--wide)); width: var(--wide); mask-image: url(/ink.webp), linear-gradient(#000 56%, transparent 66%); mask-composite: intersect; }
   .lead { max-width: 14em; }
   .film, .notes, .details { width: 100%; }
   .notes { padding-top: 64px; }
   .credit { width: auto; min-height: min(176px + 74vw, 660px); margin: 64px calc(-1 * var(--margin)) 0; padding: 0 var(--margin); }
   .credit .brush { bottom: 0; left: 0; width: min(112vw, 700px); mask-image: url(/ink.webp), linear-gradient(transparent 64%, #000 74%); mask-composite: intersect; }
-  footer { padding: 32px 0; border-top: 1px solid var(--rule); font-size: 14px; }
+  footer { column-gap: 28px; padding: 32px 0; border-top: 1px solid var(--rule); font-size: 14px; }
   footer > a { display: block; }
   footer p, footer nav { color: var(--quiet); }
   footer nav { font-size: 14px; }

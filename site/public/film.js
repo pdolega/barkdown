@@ -51,6 +51,10 @@ export function film(place, button, theme) {
 
   button.hidden = false;
   button.addEventListener("click", () => { asked = !(asked ?? !calm.matches); update(); });
+  // The film can be taller than what is left of the window, with the sign below it.
+  button.addEventListener("focus", () => requestAnimationFrame(() => {
+    if (button.matches(":focus-visible")) button.firstElementChild.scrollIntoView({ block: "nearest" });
+  }));
   calm.addEventListener("change", () => {
     // A film that the visitor stopped stays so.
     if (asked) asked = undefined;

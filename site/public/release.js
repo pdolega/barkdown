@@ -10,8 +10,8 @@ export function offer(status, release) {
   if (status === 404) return NONE;
   if (status !== 200 || !release) return UNAVAILABLE;
   const version = release.tag_name?.match(/^v(\d+\.\d+\.\d+)$/)?.[1];
-  // One that is still on its way to GitHub, or never got there, is listed too.
-  const asset = (name) => release.assets.find((it) => it.name === name && it.state === "uploaded")?.browser_download_url;
+  // One that is still on its way to GitHub, or never got there whole, is listed too.
+  const asset = (name) => release.assets.find((it) => it.name === name && it.state === "uploaded" && it.size > 0)?.browser_download_url;
   // `/download` makes its address from this tag and this name, so without them it finds nothing either.
   if (!version || !asset(`Shrike-${version}.zip`)) return { ...UNAVAILABLE, download: false };
   return {

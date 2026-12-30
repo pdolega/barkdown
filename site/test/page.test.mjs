@@ -55,7 +55,7 @@ test("a release is shown, and the button gives that same version", async (t) => 
     tag_name: "v0.3.0",
     html_url: `${at}/tag/v0.3.0`,
     published_at: "2027-01-04T10:00:00Z",
-    assets: ["Shrike-0.3.0.zip", "Shrike-0.3.0.zip.sha256"].map((name) => ({ name, state: "uploaded", browser_download_url: `${at}/download/v0.3.0/${name}` })),
+    assets: ["Shrike-0.3.0.zip", "Shrike-0.3.0.zip.sha256"].map((name) => ({ name, state: "uploaded", size: 1, browser_download_url: `${at}/download/v0.3.0/${name}` })),
   }));
   assert.equal(page.version.textContent, "v0.3.0 · ");
   assert.equal(page.date.textContent, "· 4 Jan 2027");
