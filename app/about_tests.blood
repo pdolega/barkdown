@@ -435,10 +435,11 @@ test "the panel is there in the turn after About Shrike is chosen, without anoth
 test "the two items for the settings do what they say" {
     provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         write_config("theme = light\n")?
-        // With no home folder there is nothing to open in a text editor.
-        for (item, has_home, said) in [(2u64, false, "No home folder"), (3, true, "Reloaded")] {
+        // Where its folder should be is a file, so none opens in a text editor.
+        std.sys.write_text("/blocked", "x")?
+        for (item, path, said) in [(2u64, "/blocked/config", "Could not create"), (3, CONFIG, "Reloaded")] {
             let app = showing("one")
-            if has_home { app.configure(shrike.config.load(CONFIG), CONFIG) }
+            app.configure(shrike.config.load(path), path)
             let h = windowed(move app)
             defer h.r.close()
             let raw = std.bytes.Bytes.zeroed(1)
