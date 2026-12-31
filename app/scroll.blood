@@ -138,16 +138,12 @@ pub fn has_run_out(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool 
     let offset = w.scroll_of(shrike.view.scroll_id())
     let view_h = view_height(w, app, w.vp().h)
     let around = if !app.is_reading() && app.file().doc.editor is .Some(e) { shrike.view.editor_id(e) } else { ui.Id.none() }
-    for is_inside in [false, true] {
-        for k in 0..shrike.view.MAX_GAPS {
-            let .Some(gap) = w.rect_of(if is_inside { shrike.view.editor_gap_id(around, k) } else { shrike.view.gap_id(k) }) else { break }
-            if is_close(gap.y - column.y - offset, gap.h, view_h) { return true }
-        }
+    let gaps: Vec<ui.Id> = [shrike.view.row_gap_id(around, false), shrike.view.row_gap_id(around, true)]
+    for k in 0..shrike.view.MAX_GAPS {
+        gaps.push(shrike.view.gap_id(k))
+        gaps.push(shrike.view.editor_gap_id(around, k))
     }
-    for below in [false, true] {
-        if w.rect_of(shrike.view.row_gap_id(around, below)) is .Some(gap) && is_close(gap.y - column.y - offset, gap.h, view_h) { return true }
-    }
-    false
+    gaps.any { id => w.rect_of(id) is .Some(gap) && is_close(gap.y - column.y - offset, gap.h, view_h) }
 }
 
 /// Whether what is at `y` of the visible part, and `h` tall, comes into sight soon.
