@@ -14,16 +14,8 @@ pub enum Spaces {
 /// with a forced break keeps that as its last piece.
 pub fn wrap(move pieces: Vec<Piece>, max_w: f32, spaces: Spaces) -> Vec<Vec<Piece>> {
     // Fast path: everything fits on one line with no forced breaks or trimmed leading space.
-    if pieces.is_empty() { return [move pieces] }
-    if !(spaces is .Trim && pieces[0].is_space) {
-        let total: f32 = 0.0
-        let single = for p in pieces {
-            if p.hard { break false }
-            total += p.w
-            if total > max_w { break false }
-        } else { true }
-        if single { return [move pieces] }
-    }
+    let is_trimmed = spaces is .Trim && !pieces.is_empty() && pieces[0].is_space
+    if !is_trimmed && width_of(pieces) <= max_w && !pieces.any({ p => p.hard }) { return [move pieces] }
     let lines: Vec<Vec<Piece>> = []
     let line: Vec<Piece> = []
     let w: f32 = 0.0
@@ -34,7 +26,6 @@ pub fn wrap(move pieces: Vec<Piece>, max_w: f32, spaces: Spaces) -> Vec<Vec<Piec
             w = 0.0
             continue
         }
-        if p.is_space && line.is_empty() && spaces is .Trim { continue }
         if !line.is_empty() && w + p.w > max_w && !(p.is_space && spaces is .Keep) {
             // Pieces with no space between them are one word ("**bold**."):
             // what is already on this line moves down with the rest, unless
@@ -43,8 +34,8 @@ pub fn wrap(move pieces: Vec<Piece>, max_w: f32, spaces: Spaces) -> Vec<Vec<Piec
             if spaces is .Trim { while !line.is_empty() && line[line.len() - 1].is_space { line.truncate(line.len() - 1) } }
             lines.push(std.mem.replace(mut line, move glued))
             w = width_of(line)
-            if p.is_space { continue }
         }
+        if p.is_space && line.is_empty() && spaces is .Trim { continue }
         w += p.w
         line.push(move p)
     }
