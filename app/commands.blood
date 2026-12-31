@@ -54,6 +54,10 @@ priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, m
             app.show_about(!app.about)
             if app.about { cmds.focus(shrike.view.about_id()) }
         }
+        .KeyboardShortcuts => if app.leaving is .None {
+            app.show_shortcuts(!app.shortcuts)
+            if app.shortcuts { cmds.focus(shrike.view.shortcuts_id()) }
+        }
         .CycleWidth => app.config.width = app.config.width.next()
         .ZoomIn => app.config.zoom_by(ZOOM_STEP)
         .ZoomOut => app.config.zoom_by(-ZOOM_STEP)

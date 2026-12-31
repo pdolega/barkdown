@@ -7,7 +7,7 @@ priv const TITLE_H: f32 = 30.0
 /// title stays centered.
 priv const TITLE_SIDE: f32 = 84.0
 /// Footer width taken by its controls, gaps and padding.
-priv const FOOTER_FIXED: f32 = 478.0
+priv const FOOTER_FIXED: f32 = 490.0
 /// A shortened text says nothing below this many characters.
 priv const MIN_CELLS: u64 = 6
 
@@ -33,7 +33,7 @@ priv fn draw_title(app: shrike.state.App, mut v: ui.View<Msg>) {
 priv fn draw_footer(app: shrike.state.App, mut v: ui.View<Msg>) {
     let light = app.look().light
     let font = bar_font(app.look(), STATUS_PT)
-    v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD - 7.0, 6.0) }) { mut v =>
+    v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center, pad: ui.Insets { left: SIDE_PAD - 7.0, top: 6.0, right: 9.0, bottom: 6.0, specified: true } }) { mut v =>
         let look = ui.Style {
             color: .Some(muted(light))
             font
@@ -62,7 +62,17 @@ priv fn draw_footer(app: shrike.state.App, mut v: ui.View<Msg>) {
         let cells = cells_in(v.vp().w - FOOTER_FIXED, font, mut v)
         let left = cells - std.num.min(cells, words.str_width())
         if !message.is_empty() && left >= MIN_CELLS { v.text("status", ui.tokens.fit(message, left, .Middle), meta) }
-        v.text("words", words, meta)
+        // Cut off it would say nothing, and there may still be room for the sign.
+        if cells_in(v.vp().w - FOOTER_FIXED + 20.0, font, mut v) >= words.str_width() {
+            v.text("words", words, v.style(ui.Style { color: .Some(muted(light)), font, pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true } }))
+        }
+        // Lit while the page that it opens is there.
+        let ink = if app.shortcuts { paper(light) } else { muted(light) }
+        v.row("shortcuts", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 6.0, bg: if app.shortcuts { .Some(code_bg(light)) } else { .None }, hover_bg: .Some(code_bg(light)) }) }) { mut v =>
+            v.on_click(Msg.Do(.KeyboardShortcuts))
+            v.describe(if app.shortcuts { ui.SELECTED } else { 0u8 }, "Keyboard shortcuts")
+            v.system_symbol_styled("sign", "keyboard", 20.0, 13.0, 0, .StyleInk, v.style(ui.Style { color: .Some(ink), hover_color: .Some(paper(light)), inherit_hover: true }))
+        }
     }
 }
 

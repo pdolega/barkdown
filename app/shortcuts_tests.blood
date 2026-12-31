@@ -1,0 +1,285 @@
+// The page of keyboard shortcuts: what it lists, that it leaves the text alone, and
+// how it comes and goes.
+namespace shrike.tests
+
+fn call_shortcuts(mut d: Desk) { hit(mut d, .Char { ch: '/' }, CMD) }
+fn has_shortcuts(d: Desk) -> bool { is_drawn(d, shrike.view.shortcuts_id()) }
+
+/// An app with `config`, showing `text` to write in.
+fn configured(text: str, config: str) -> shrike.state.App {
+    let app = showing(text)
+    app.config = shrike.config.parse(config)
+    app.config.reading = false
+    app
+}
+
+fn sheet_top(d: Desk) -> f32 { d.w.scroll_of(shrike.view.sheet_id()) }
+
+/// The lines of the page, each with its keys as a screen reader has them.
+fn listed_shortcuts(d: Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    let decl = d.w.slab.v.decl
+    for m in decl.marks {
+        if m.value_len == 0 || node_text(d.w, m.node.to_u64()).is_empty() { continue }
+        let says = std.text.from_utf8_slice(decl.bytes[m.value_at.to_u64()..(m.value_at + m.value_len).to_u64()]) ?? ""
+        out.push("${node_text(d.w, m.node.to_u64())}: ${says}")
+    }
+    out
+}
+
+/// What is on the keys of the line called `name`, from left to right.
+fn caps_of(d: Desk, name: str) -> str {
+    // A group may be called the same as a line below it.
+    let line = ui.Rect.new(-1.0, -1.0, 0.0, 0.0)
+    for id in d.w.slab.v.decl.id { if text_of(d, id) == name { line = rect(d, id) } }
+    let list = rect(d, shrike.view.sheet_list_id())
+    let middle = list.x + list.w / 2.0
+    let decl = d.w.slab.v.decl
+    let out: Vec<str> = []
+    for i in 0..decl.id.len() {
+        let text = text_at(d, i)
+        let at = rect(d, decl.id[i])
+        let is_beside = (at.y + at.h / 2.0 - line.y - line.h / 2.0).abs() < 6.0 && at.x > line.x && (line.x > middle || at.x < middle)
+        if !text.is_empty() && is_beside { out.push(text) }
+    }
+    std.text.join(out, " ")
+}
+
+fn chord_caps(keys: str) -> str { if shrike.config.Chord.from_text(keys) is .Some(c) { std.text.join(c.caps(), " ") } else { "?" } }
+fn chord_spoken(keys: str) -> str { if shrike.config.Chord.from_text(keys) is .Some(c) { c.spoken() } else { "?" } }
+
+test "the page lists every command with its keys, and those that cannot be changed" {
+    let d = open("one")
+    assert !has_shortcuts(d)
+    call_shortcuts(mut d)
+    assert has_shortcuts(d) && d.w.focused() == shrike.view.shortcuts_id()
+    std.test.assert_eq("the lines", std.text.join(listed_shortcuts(d), "\n"), std.text.join([
+        "New file: Command N", "Open…: Command O", "Save: Command S", "Save as…: Shift Command S", "Close file: Command W"
+        "Next file: Control Tab", "Previous file: Control Shift Tab"
+        "Search open files: Command P", "Jump to heading: Shift Command O", "Find: Command F", "Replace: Command R"
+        "Next match: Command G", "Previous match: Shift Command G"
+        "Read or edit: Command E", "Sidebar: Command 1", "Light or dark: Shift Command L", "Mono or serif: Shift Command F"
+        "Larger text: Command Equals", "Smaller text: Command Minus", "Normal size: Command 0", "Keyboard shortcuts: Command Slash"
+        "Bold: Command B", "Italic: Command I", "Previous paragraph: Option Up Arrow", "Next paragraph: Option Down Arrow"
+    ], "\n"))
+    assert caps_of(d, "Save as…") == "⇧ ⌘ S" && caps_of(d, "Previous file") == "⌃ ⇧ ⇥" && caps_of(d, "Smaller text") == "⌘ −" && caps_of(d, "Bold") == "⌘ B"
+    assert !is_drawn(d, shrike.view.sheet_list_id().child("changed"))
+}
+test "no command that can have a shortcut is missing on the page" {
+    // Each gets a key of its own, which has to turn up.
+    let config = ""
+    let names = [s.name.clone() for s in shrike.config.parse("").shortcuts]
+    assert names.len() < 25
+    for i in 0..names.len() { config.push("${names[i]} = ctrl+opt+${std.text.from_scalar(97 + i.to_u32())}\n") }
+    let d = open_in(configured("one", config), 1000.0, 700.0)
+    assert d.app.config.problems.is_empty()
+    shrike.app.on(mut d.app, .Do(.KeyboardShortcuts), mut ui.Cmds.new<shrike.view.Msg>())
+    settle(mut d)
+    let all = std.text.join(listed_shortcuts(d), "\n")
+    for i in 0..names.len() { assert all.contains("Control Option ${std.text.upper(std.text.from_scalar(97 + i.to_u32()))}, changed in your config") }
+}
+test "the keys are those of the config, marked where the user changed them" {
+    let d = open_in(configured("one", "find = cmd+shift+k\nnext_file = Cmd+Opt+Right\nzoom_reset = none\nsave = cmd+s\nkeyboard_shortcuts = f1\n"), 900.0, 640.0)
+    call_shortcuts(mut d)
+    assert !has_shortcuts(d)
+    hit(mut d, .F { n: 1 }, PLAIN)
+    assert has_shortcuts(d)
+    let all = listed_shortcuts(d)
+    for says in ["Find: Shift Command K, changed in your config", "Next file: Option Command Right Arrow, changed in your config", "Normal size: no shortcut, changed in your config", "Save: Command S", "Keyboard shortcuts: F1, changed in your config"] { assert all.contains(says.clone()) }
+    assert caps_of(d, "Find") == "⇧ ⌘ K" && caps_of(d, "Next file") == "⌥ ⌘ →" && caps_of(d, "Normal size") == "no shortcut"
+    assert is_drawn(d, shrike.view.sheet_list_id().child("changed"))
+    // The settings are read again while it is open.
+    d.app.configure(shrike.config.parse("find = cmd+j\n"), "")
+    redraw(mut d)
+    assert has_shortcuts(d) && caps_of(d, "Find") == "⌘ J" && caps_of(d, "Next file") == "⌃ ⇥" && caps_of(d, "Normal size") == "⌘ 0"
+}
+test "keys are written as macOS writes them" {
+    for (keys, caps, spoken) in [
+        ("cmd+shift+opt+ctrl+a", "⌃ ⌥ ⇧ ⌘ A", "Control Option Shift Command A"), ("ctrl+ż", "⌃ Ż", "Control Ż"), ("cmd+plus", "⌘ +", "Command Plus"), ("f12", "F12", "F12")
+        ("cmd+enter", "⌘ ↩", "Command Return"), ("cmd+escape", "⌘ esc", "Command Escape"), ("cmd+space", "⌘ space", "Command Space"), ("ctrl+backspace", "⌃ ⌫", "Control Delete")
+        ("ctrl+delete", "⌃ ⌦", "Control Forward Delete"), ("ctrl+home", "⌃ ↖", "Control Home"), ("ctrl+end", "⌃ ↘", "Control End"), ("ctrl+pageup", "⌃ ⇞", "Control Page Up")
+        ("ctrl+pagedown", "⌃ ⇟", "Control Page Down"), ("ctrl+left", "⌃ ←", "Control Left Arrow"), ("cmd+]", "⌘ ]", "Command ]")
+    ] {
+        std.test.assert_eq(keys, chord_caps(keys), caps)
+        std.test.assert_eq(keys, chord_spoken(keys), spoken)
+    }
+}
+test "a config that has Cmd+/ for something else keeps it, and the page goes without" {
+    let c = shrike.config.parse("find = cmd+/")
+    assert c.problems.is_empty() && keys_of(c, "find") == "cmd+/" && keys_of(c, "keyboard_shortcuts") == "none"
+    // Of two lines the first has it, as ever.
+    let two = shrike.config.parse("find = cmd+/\nsave = cmd+/")
+    assert two.problems.len() == 1 && keys_of(two, "find") == "cmd+/" && keys_of(two, "save") == "cmd+s" && keys_of(two, "keyboard_shortcuts") == "none"
+    // Its own line that cannot be does not bring it back.
+    let own = shrike.config.parse("find = cmd+/\nkeyboard_shortcuts = cmd+s")
+    assert own.problems.len() == 1 && own.problems[0].contains("save") && keys_of(own, "find") == "cmd+/" && keys_of(own, "keyboard_shortcuts") == "none"
+    // Asked for in so many words, it is a line like the others.
+    let asked = shrike.config.parse("keyboard_shortcuts = cmd+/\nfind = cmd+/")
+    assert asked.problems.len() == 1 && keys_of(asked, "find") == "cmd+f" && keys_of(asked, "keyboard_shortcuts") == "cmd+/"
+    assert keys_of(shrike.config.parse(""), "keyboard_shortcuts") == "cmd+/"
+}
+test "every way out leaves the text, the caret, the selection and the place as they were" {
+    for way in ["escape", "keys", "sign", "closes"] {
+        for is_reading in [false, true] {
+            let app = showing(lines(80))
+            app.set_reading(is_reading)
+            let d = open_in(move app, 900.0, 640.0)
+            hit(mut d, .PageDown, PLAIN)
+            click_block(mut d, 14)
+            for _ in 0..3 { if !is_reading { hit(mut d, .Right, SHIFT) } }
+            let (text, selection, place, focus) = (shown_text(d), d.app.file().doc.selection(), scrolled(d), d.w.focused())
+            assert place > 0.0
+            if way == "sign" { foot(mut d, "shortcuts") } else { call_shortcuts(mut d) }
+            assert has_shortcuts(d) && d.w.focused() == shrike.view.shortcuts_id()
+            // None of this is for the text behind it.
+            say(mut d, "x")
+            for key in [ui.KeyIn.Backspace, .Enter, .Tab, .Down, .End, .PageDown, .Space, .Left] { hit(mut d, key, PLAIN) }
+            hit(mut d, .Down, OPT)
+            for key in [ui.KeyIn.Char { ch: 'b' }, .Char { ch: 'a' }, .Char { ch: 'x' }, .Char { ch: 'v' }, .Char { ch: 'z' }] { hit(mut d, key, CMD) }
+            click(mut d, shrike.view.sheet_list_id().child("columns"))
+            let sheet = rect(d, shrike.view.sheet_id())
+            send(mut d, ui.Input.Wheel { x: sheet.x + 100.0, y: sheet.y + 100.0, dy: 300.0 })
+            assert has_shortcuts(d) && d.w.focused() == shrike.view.shortcuts_id()
+            if way == "escape" { hit(mut d, .Escape, PLAIN) }
+            if way == "keys" { call_shortcuts(mut d) }
+            if way == "sign" { foot(mut d, "shortcuts") }
+            if way == "closes" { click(mut d, shrike.view.sheet_list_id().child("head").child("close")) }
+            assert !has_shortcuts(d) && !d.app.shortcuts && d.app.is_reading() == is_reading
+            assert shown_text(d) == text && d.app.file().doc.selection() == selection && scrolled(d) == place
+            assert d.w.focused() == focus
+            if !is_reading {
+                say(mut d, "!")
+                assert shown_text(d) != text
+            }
+        }
+    }
+}
+test "in a low window the page scrolls by the keys and the wheel, and opens at its top again" {
+    for is_reading in [false, true] {
+        let app = showing(lines(80))
+        app.set_reading(is_reading)
+        let d = open_in(move app, 420.0, 400.0)
+        click_block(mut d, 0)
+        call_shortcuts(mut d)
+        assert sheet_top(d) == 0.0
+        hit(mut d, .Down, PLAIN)
+        assert sheet_top(d) > 0.0
+        hit(mut d, .Up, PLAIN)
+        assert sheet_top(d) == 0.0
+        for key in [ui.KeyIn.PageDown, .Space, .End] {
+            let was = sheet_top(d)
+            hit(mut d, key, PLAIN)
+            assert sheet_top(d) > was
+        }
+        // The last line is in sight now.
+        let (sheet, last) = (rect(d, shrike.view.sheet_id()), word_rect(d, "Next paragraph"))
+        assert last.h > 0.0 && last.y + last.h <= sheet.y + sheet.h
+        hit(mut d, .Home, PLAIN)
+        assert sheet_top(d) == 0.0
+        send(mut d, ui.Input.Wheel { x: sheet.x + 100.0, y: sheet.y + 100.0, dy: 120.0 })
+        assert sheet_top(d) > 0.0 && scrolled(d) == 0.0
+        hit(mut d, .Escape, PLAIN)
+        call_shortcuts(mut d)
+        assert sheet_top(d) == 0.0 && scrolled(d) == 0.0
+    }
+}
+test "one thing at a time lies over the text" {
+    provide { std.sys.MemFs } {
+        for way in ["search", "headings", "find", "about", "next match", "file", "new", "quit"] {
+            let d = with_texts([("a.md", "# one"), ("b.md", "two")])?
+            click_block(mut d, 0)
+            if way == "next match" {
+                hit(mut d, .Char { ch: 'f' }, CMD)
+                say(mut d, "one")
+            }
+            call_shortcuts(mut d)
+            assert has_shortcuts(d)
+            if way == "search" { hit(mut d, .Char { ch: 'p' }, CMD) }
+            if way == "headings" { call_headings(mut d) }
+            if way == "find" { hit(mut d, .Char { ch: 'f' }, CMD) }
+            if way == "about" { choose_about(mut d) }
+            if way == "next match" { hit(mut d, .Char { ch: 'g' }, CMD) }
+            if way == "file" { next(mut d) }
+            if way == "new" { hit(mut d, .Char { ch: 'n' }, CMD) }
+            if way == "quit" { shrike.app.on(mut d.app, .Queue(.Quit), mut ui.Cmds.new<shrike.view.Msg>()); settle(mut d) }
+            assert !has_shortcuts(d) && !d.app.shortcuts
+            call_shortcuts(mut d)
+            assert has_shortcuts(d) && !d.app.about && d.app.switcher is .None && d.app.headings is .None
+        }
+    }
+}
+test "the look can be changed while the page is open" {
+    let d = open("one")
+    call_shortcuts(mut d)
+    hit(mut d, .Char { ch: 'l' }, CMD_SHIFT)
+    assert d.app.config.light && has_shortcuts(d) && d.w.focused() == shrike.view.shortcuts_id()
+}
+test "a question about unsaved text comes before the page" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open("one")
+        click_block(mut d, 0)
+        say(mut d, "x")
+        call_shortcuts(mut d)
+        press_and_work(mut d, .Char { ch: 'w' }, CMD)
+        assert d.app.leaving is .Some(_) && !has_shortcuts(d)
+        call_shortcuts(mut d)
+        assert !has_shortcuts(d)
+    }
+}
+test "nothing on the page leaves it or lies over something else, however wide it is" {
+    for (w, h) in [(260.0f32, 500.0f32), (420.0, 560.0), (560.0, 500.0), (640.0, 640.0), (820.0, 640.0), (1600.0, 900.0)] {
+        for has_sidebar in [false, true] {
+            let app = configured("one", "find = ctrl+opt+shift+cmd+pagedown\nzoom_reset = none")
+            app.config.sidebar = .Some(has_sidebar)
+            let d = open_in(move app, w, h)
+            call_shortcuts(mut d)
+            let (page, sheet, list) = (rect(d, shrike.view.scroll_id()), rect(d, shrike.view.shortcuts_id()), rect(d, shrike.view.sheet_list_id()))
+            assert sheet == page && list.x >= page.x && list.x + list.w <= page.x + page.w
+            let decl = d.w.slab.v.decl
+            let seen: Vec<ui.Rect> = []
+            for i in 0..decl.id.len() {
+                let at = rect(d, decl.id[i])
+                if text_at(d, i).is_empty() || at.y < list.y || at.y >= list.y + list.h || at.x < page.x || at.y >= page.y + page.h { continue }
+                // Text of the page behind is there, too.
+                if at.x < list.x || text_at(d, i) == "one" { continue }
+                assert at.x + at.w <= list.x + list.w + 0.5
+                for other in seen { assert at.x + at.w <= other.x + 0.5 || other.x + other.w <= at.x + 0.5 || at.y + at.h <= other.y + 0.5 || other.y + other.h <= at.y + 0.5 }
+                seen.push(at)
+            }
+            assert seen.len() > 10
+        }
+    }
+}
+test "the item in the menu bar shows the shortcut as it is in the config" {
+    provide { shrike.app.Mac, AppMenu } {
+        for (config, shows) in [("", "cmd+/"), ("keyboard_shortcuts = f1", "F704"), ("keyboard_shortcuts = none", ""), ("find = cmd+/", ""), ("keyboard_shortcuts = ctrl+opt+left", "ctrl+opt+F702")] {
+            let raw = std.bytes.Bytes.zeroed(500)
+            let out: [u8] = raw.slice_mut(0, 500)
+            let len = AppMenu.choose(4, std.bytes.of_str(shrike.config.parse(config).keys_text(.KeyboardShortcuts)), mut out)
+            let menu = std.text.from_utf8_slice(raw.view_of()[0..len]) ?? ""
+            assert menu.contains("Reload Configuration choose: cmd+\nKeyboard Shortcuts choose: ")
+            let line = menu.split("\n")[4].clone()
+            std.test.assert_eq(config, line.replace("Keyboard Shortcuts choose: ", ""), shows)
+            assert shrike.app.Mac.menu_chosen() == 16 && shrike.app.Mac.menu_chosen() == 0
+        }
+    }
+}
+test "the page is there in the turn after it is chosen in the menu, with the keyboard, and goes the same way" {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = windowed(showing("one"))
+        defer h.r.close()
+        let t = shrike.app.Turn {}
+        turns(mut h, mut t, 12)
+        for shown in [true, false] {
+            let raw = std.bytes.Bytes.zeroed(1)
+            let out: [u8] = raw.slice_mut(0, 1)
+            let _ = AppMenu.choose(4, std.bytes.of_str(""), mut out)
+            shrike.app.take_calls(mut h.r, mut h.app, mut t)
+            // Typed before it has the keyboard: not into the text that it covers.
+            if shown { shrike.app.on(mut h.app, .Edit(.Typed { text: "x" }), mut ui.Cmds.new<shrike.view.Msg>()) }
+            turns(mut h, mut t, 8)
+            assert h.app.shortcuts == shown && (seen_at(mut h, shrike.view.shortcuts_id()).0.h > 0.0) == shown
+            assert (focused_in(mut h) == shrike.view.shortcuts_id()) == shown && h.app.file().doc.text == "one"
+        }
+    }
+}

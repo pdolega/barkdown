@@ -421,7 +421,7 @@ test "what is chosen in the menu bar opens over a file that comes in at the same
             assert shrike.app.Mac.hand_over(name, std.bytes.of_str("/b.md\0"))
             let raw = std.bytes.Bytes.zeroed(1)
             let out: [u8] = raw.slice_mut(0, 1)
-            let _ = if is_about { AppMenu.choose(0, mut out) } else { AppMenu.choose_headings(std.bytes.of_str(""), mut out) }
+            let _ = if is_about { AppMenu.choose(0, std.bytes.of_str(""), mut out) } else { AppMenu.choose_headings(std.bytes.of_str(""), mut out) }
             shrike.app.take_calls(mut h.r, mut h.app, mut shrike.app.Turn {})
             assert h.app.file().doc.text == "# Second\n"
             assert h.app.about == is_about && h.app.headings_told().starts_with("Second,") != is_about

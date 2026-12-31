@@ -404,18 +404,18 @@ test "at the top of the page, a next match or Page Down right after typing in th
 /// Only the tests ask for this, so it is no part of `shrike.app.Mac`.
 extern service AppMenu {
     /// Chooses item `at` of a menu like the one `ui` makes, and writes down its items,
-    /// one a line: title, action, key. Gives the length.
-    fn choose(at: u64, mut out: [u8]) -> u64 = "shrike_try_app_menu"
+    /// one a line: title, action, key. Keyboard Shortcuts has `keys`. Gives the length.
+    fn choose(at: u64, keys: [u8], mut out: [u8]) -> u64 = "shrike_try_app_menu"
     /// The same for the first item of the View menu, with `keys` as its shortcut.
     fn choose_headings(keys: [u8], mut out: [u8]) -> u64 = "shrike_try_view_menu"
 }
 test "the application menu has our items in their places, and tells which was chosen" {
     provide { shrike.app.Mac, AppMenu } {
-        for (at, bit) in [(0u64, 1u32), (2, 2), (3, 4), (1, 0)] {
-            let raw = std.bytes.Bytes.zeroed(400)
-            let out: [u8] = raw.slice_mut(0, 400)
-            let len = AppMenu.choose(at, mut out)
-            assert (std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "") == "About Shrike choose: cmd+\n-\nSettings… choose: cmd+,\nReload Configuration choose: cmd+\n-\nHide Shrike hide: cmd+h\nHide Others hideOtherApplications: cmd+opt+h\nShow All unhideAllApplications: cmd+\n-\nQuit Shrike terminate: cmd+q"
+        for (at, bit) in [(0u64, 1u32), (2, 2), (3, 4), (4, 16), (1, 0)] {
+            let raw = std.bytes.Bytes.zeroed(500)
+            let out: [u8] = raw.slice_mut(0, 500)
+            let len = AppMenu.choose(at, std.bytes.of_str("cmd+/"), mut out)
+            assert (std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "") == "About Shrike choose: cmd+\n-\nSettings… choose: cmd+,\nReload Configuration choose: cmd+\nKeyboard Shortcuts choose: cmd+/\n-\nHide Shrike hide: cmd+h\nHide Others hideOtherApplications: cmd+opt+h\nShow All unhideAllApplications: cmd+\n-\nQuit Shrike terminate: cmd+q"
             assert shrike.app.Mac.menu_chosen() == bit && shrike.app.Mac.menu_chosen() == 0
         }
     }
@@ -428,7 +428,7 @@ test "the panel is there in the turn after About Shrike is chosen, without anoth
         turns(mut h, mut t, 12)
         let raw = std.bytes.Bytes.zeroed(1)
         let out: [u8] = raw.slice_mut(0, 1)
-        let _ = AppMenu.choose(0, mut out)
+        let _ = AppMenu.choose(0, std.bytes.of_str(""), mut out)
         shrike.app.take_calls(mut h.r, mut h.app, mut t)
         turns(mut h, mut t, 1)
         assert seen_at(mut h, shrike.view.about_id()).0.h > 0.0
@@ -446,7 +446,7 @@ test "the two items for the settings do what they say" {
             defer h.r.close()
             let raw = std.bytes.Bytes.zeroed(1)
             let out: [u8] = raw.slice_mut(0, 1)
-            let _ = AppMenu.choose(item, mut out)
+            let _ = AppMenu.choose(item, std.bytes.of_str(""), mut out)
             shrike.app.take_calls(mut h.r, mut h.app, mut shrike.app.Turn {})
             assert h.app.status.contains(said)
         }

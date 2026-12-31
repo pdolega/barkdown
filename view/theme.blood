@@ -70,6 +70,13 @@ priv fn tone_ink(tone: syntax.Tone, light: bool) -> ui.Color {
     }
 }
 
+/// A key on the page of shortcuts: its face, the line around that, the edge below it
+/// and what is written on it.
+priv fn key_face(light: bool) -> ui.Color { if light { shade(0xFFFFFF) } else { shade(0x2A2A2E) } }
+priv fn key_rim(light: bool) -> ui.Color { if light { shade(0xD8D8D2) } else { shade(0x3E3E43) } }
+priv fn key_edge(light: bool) -> ui.Color { if light { shade(0xC6C6BF) } else { shade(0x0C0C0D) } }
+priv fn key_ink(light: bool) -> ui.Color { if light { shade(0x2A2B2E) } else { shade(0xE2E2DF) } }
+
 /// The thumb of the scrollbar, `near` when the pointer is there. It stands out
 /// from the page by 3 to 1 at least, and by 4.5 to 1 with more `contrast`.
 priv fn thumb_ink(light: bool, near: bool, contrast: bool) -> ui.Color {

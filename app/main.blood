@@ -42,12 +42,12 @@ extern service Mac {
     /// another launch. Adds our items to the menu bar, too.
     fn setup_window(name: [u8]) = "shrike_setup_window"
     /// What was chosen there since the last time: 1 for About, 2 for Settings…, 4 for
-    /// Reload Configuration, 8 for Jump to Heading….
+    /// Reload Configuration, 8 for Jump to Heading…, 16 for Keyboard Shortcuts.
     fn menu_chosen() -> u32 = "shrike_menu_chosen"
     /// Opens the file at `path` in the user's text editor. False when there is none.
     fn edit_text(path: [u8]) -> bool = "shrike_edit_text"
-    /// Shows `keys` with Jump to Heading…, written as in the config file.
-    fn set_headings_keys(keys: [u8]) = "shrike_set_headings_keys"
+    /// Shows `keys`, written as in the config file, with the item that has this number.
+    fn set_menu_keys(item: u32, keys: [u8]) = "shrike_set_menu_keys"
     /// Writes `n` into `out` as `locale` does, without one as the user has it
     /// set in macOS. Gives the length; 0 when it does not fit.
     fn format_count(n: u64, locale: [u8], mut out: [u8]) -> u64 = "shrike_format_count"

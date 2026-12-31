@@ -188,6 +188,11 @@ priv fn apply(mut c: Config, name: str, value: str, line: u64) -> str {
 /// way to a default. Its command goes back to its own default.
 priv fn settle_shortcuts(mut c: Config) {
     while clash(c.shortcuts) is .Some((loser, winner)) {
+        // This one came when configs already had its keys for something else.
+        if c.shortcuts[winner].command == .KeyboardShortcuts && c.shortcuts[winner].line == 0 {
+            c.shortcuts[winner].keys = .None
+            continue
+        }
         let keys = if c.shortcuts[loser].keys is .Some(k) { k.text() } else { "" }
         c.problems.push("Config line ${c.shortcuts[loser].line}: ${keys} already belongs to ${c.shortcuts[winner].name}")
         c.shortcuts[loser].keys = c.shortcuts[loser].standard

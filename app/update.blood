@@ -54,6 +54,9 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
     // Writing and finding go on where they are seen, and so does a question about
     // unsaved text.
     if msg is .Edit(_) | .Find(_) | .Queue(.Quit) && app.about { app.show_about(false) }
+    if msg is .Find(_) | .Queue(.Quit) && app.shortcuts { app.show_shortcuts(false) }
+    // It covers the text, which may only just lose the keyboard: nothing goes in there.
+    if msg is .Edit(_) && app.shortcuts { return }
     if msg is .Find(_) | .Queue(.Quit) && app.switcher is .Some(_) { app.close_switcher() }
     if msg is .Find(_) | .Queue(.Quit) && app.headings is .Some(_) { app.close_headings() }
     if msg is .Find(_) | .Queue(_) && app.palette is .Some(_) { app.close_palette() }
