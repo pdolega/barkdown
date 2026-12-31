@@ -22,9 +22,8 @@ priv fn lexer_name(language: str) -> view str from { language } {
 /// is not known.
 pub fn tones(code: str, language: str) -> Vec<syntax.Span> {
     let out: Vec<syntax.Span> = []
-    let name = lexer_name(language)
-    if syntax.lang_from_name(name) == .Plain { return out }
-    let lexer = syntax.start(name)
+    if !has_tones(language) { return out }
+    let lexer = syntax.start(lexer_name(language))
     let line: Vec<syntax.Span> = []
     let at: u64 = 0
     while at <= code.len() {

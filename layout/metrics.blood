@@ -54,18 +54,15 @@ pub fn space_between(above: shrike.blocks.Kind, below: shrike.blocks.Kind, scale
     let pt = if below is .Heading { level, .. } && !(above is .Heading { level: over, .. } && over < level) {
         match level { 1 => 72.0, 2 => 62.0, 3 => 50.0, _ => 42.0 }
     } else if above is .Heading { level, .. } {
+        let under: f32 = match level { 1 => 28.0, 2 => 22.0, 3 => 16.0, _ => 14.0 }
         // A subheading right under its heading needs no full break.
-        under_heading(level) + if below is .Heading { .. } { 8.0 } else if is_set_apart(below) { 4.0 } else { 0.0 }
+        under + if below is .Heading { .. } { 8.0 } else if is_set_apart(below) { 4.0 } else { 0.0 }
     } else if is_set_apart(above) || is_set_apart(below) {
         SPACE + 4.0
     } else {
         SPACE
     }
     pt * scale
-}
-
-priv fn under_heading(level: u8) -> f32 {
-    match level { 1 => 28.0, 2 => 22.0, 3 => 16.0, _ => 14.0 }
 }
 
 /// Blocks with lines or a box of their own.
