@@ -11,11 +11,14 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const site = join(here, "../public");
 const types = { html: "text/html", css: "text/css", svg: "image/svg+xml", webp: "image/webp", woff2: "font/woff2" };
 
+const missing = [];
 const server = createServer(({ url }, answer) => {
+  const { pathname } = new URL(url, "http://localhost");
   try {
-    const file = readFileSync(join(/^\/(og|icons)\.html$/.test(url) ? here : site, url));
-    answer.writeHead(200, { "Content-Type": types[url.split(".").pop()] }).end(file);
+    const file = readFileSync(join(/^\/(og|icons)\.html$/.test(pathname) ? here : site, pathname));
+    answer.writeHead(200, { "Content-Type": types[pathname.split(".").pop()] }).end(file);
   } catch {
+    missing.push(pathname);
     answer.writeHead(404).end();
   }
 });
@@ -33,6 +36,7 @@ try {
 
   const { stdout } = await chrome("icons.html", "--dump-dom");
   const icons = [...stdout.matchAll(/(\d+) data:image\/png;base64,([\w+/=]+)/g)].map(([, size, data]) => ({ size: +size, png: Buffer.from(data, "base64") }));
+  if (missing.length) throw new Error(`Drawn without ${missing.join(", ")}`);
   if (icons.length !== 4) throw new Error("The icons were not drawn");
   writeFileSync(join(site, "apple-touch-icon.png"), icons.pop().png);
 

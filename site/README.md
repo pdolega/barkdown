@@ -45,7 +45,7 @@ To change it, replace all four files (H.264, 1920 × 1080, at most 25 MiB for Cl
 
 ## The picture of a link, and the icons
 
-`og.png` has the title, the lead and the painting of the page, in its light colours. After a change to those or to `icon.svg`, draw all three files again, on a Mac with Chrome:
+`og.png` has the title, the lead and the painting of the page, in its light colours. The words come from `index.html`; `og:image:alt` there repeats the title. After a change to any of these or to `icon.svg`, draw all three files again, on a Mac with Chrome:
 
 ```sh
 node pictures/draw.mjs

@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>The picture that a link to shrike.md shows</title>
+  <link rel="icon" href="/icon.svg">
   <link rel="stylesheet" href="/style.css">
   <style>
     :root { color-scheme: light; }
@@ -20,8 +21,11 @@
   <span class="brush"></span>
   <main>
     <p class="word">Shrike <svg class="seal" viewBox="0 0 19 20"><path fill="#B43C2B" d="M0 1L18 0L19 20L0 19Z"/><path fill="#F7F4EC" d="M5 17L8 11L3 6L4 4L9 8L10 3L13 3L12 8L17 6L10 12L8 17Z"/></svg></p>
-    <h1>One pane. <em>Room to write.</em></h1>
-    <p class="lead">Blazingly fast minimalistic Markdown editor for macOS, written in Blood.</p>
   </main>
+  <script type="module">
+    // The words are the page's own.
+    const page = new DOMParser().parseFromString(await (await fetch("/index.html")).text(), "text/html");
+    document.querySelector("main").append(page.querySelector("h1"), page.querySelector(".lead"));
+  </script>
 </body>
 </html>
