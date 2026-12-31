@@ -222,11 +222,7 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
 
 /// The `editor`, knowing whether it is drawn whole.
 priv fn Page.with_whole(mut p: Page, doc: shrike.document.Document, editor: Option<Edited>) -> Option<Edited> {
-    let .Some(e) = editor else {
-        p.whole = .None
-        return .None
-    }
-    if e.is_single() {
+    let .Some(e) = editor.filter({ e => !e.is_single() }) else {
         p.whole = .None
         return editor
     }
