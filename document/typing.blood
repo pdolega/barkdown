@@ -64,7 +64,7 @@ priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
             return .Changed
         }
         .Move { unit, right, extend } if !extend && !(unit is .Line) => {
-            if leave_sideways(mut d, right) { return .Changed }
+            if leave(mut d, false, right) { return .Changed }
         }
         _ => ()
     }
@@ -72,17 +72,15 @@ priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
         if key is .Char { ch: 'b' } { return format(mut d, true) }
         if key is .Char { ch: 'i' } { return format(mut d, false) }
     }
-    if !mods.cmd && !mods.opt && !mods.ctrl {
-        if (key is .Up || key is .Down) && leave_vertically(mut d, key is .Down) { return .Changed }
-        if !mods.shift {
-            let done = match key {
-                .Backspace => backspace_at_start(mut d)
-                .Delete => delete_at_end(mut d)
-                .Enter => enter(mut d)
-                _ => Option<Outcome>.None
-            }
-            if done is .Some(outcome) { return outcome }
+    if mods == (ui.Mods {}) {
+        let done: Option<Outcome> = match key {
+            .Up | .Down => if leave(mut d, true, key is .Down) { .Some(.Changed) } else { .None }
+            .Backspace => backspace_at_start(mut d)
+            .Delete => delete_at_end(mut d)
+            .Enter => enter(mut d)
+            _ => .None
         }
+        if done is .Some(outcome) { return outcome }
     }
     let .Some(e) = std.mem.replace(mut d.editor, .None) else { return .None }
     let outcome = e.apply_key(key, mods)
