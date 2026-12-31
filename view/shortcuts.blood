@@ -16,6 +16,8 @@ priv const KEY_GAP: f32 = 4.0
 
 pub fn shortcuts_id() -> ui.Id { ui.key("root").child("body").child("page").child("shortcuts") }
 
+pub fn shortcuts_button_id() -> ui.Id { ui.key("root").child("footer").child("shortcuts") }
+
 /// The area that scrolls, and all that is in it.
 pub fn sheet_id() -> ui.Id { shortcuts_id().child("sheet") }
 pub fn sheet_list_id() -> ui.Id { sheet_id().child("list") }

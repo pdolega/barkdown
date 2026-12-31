@@ -287,13 +287,15 @@ static uint64_t ui_window;
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
 
 // Whether `item` was chosen by its keys, and those are with the others typed in the
-// window now. There they come in their turn: the next ones may be there already.
+// window now. There they come in their turn: the next ones may be there already. Not
+// Cmd+Enter, which the find box would take to replace all.
 static bool pass_on_keys(NSMenuItem *item) {
     NSEvent *e = NSApp.currentEvent;
     if (e.type != NSEventTypeKeyDown || !(e.modifierFlags & NSEventModifierFlagCommand) || e.window != main_window() || !item.keyEquivalent.length) return false;
     NSEventModifierFlags m = item.keyEquivalentModifierMask;
     uint64_t mods = (m & NSEventModifierFlagCommand ? 1 : 0) | (m & NSEventModifierFlagShift ? 2 : 0) | (m & NSEventModifierFlagOption ? 4 : 0) | (m & NSEventModifierFlagControl ? 8 : 0);
     unichar c = [item.keyEquivalent characterAtIndex:0];
+    if (c == NSCarriageReturnCharacter) return false;
     enum { KEY = 7 };
     return blood_ui_post_event(ui_window, KEY, mods, c == NSBackspaceCharacter ? NSDeleteCharacter : c, 0) != 0;
 }

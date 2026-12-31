@@ -116,6 +116,9 @@ struct Typing {
     by_pointer: bool
 }
 
+/// What takes the keyboard when it is pressed, though what had it should go on.
+priv fn is_pressed(id: ui.Id) -> bool { id == shrike.view.scrollbar_id() || id == shrike.view.shortcuts_button_id() }
+
 /// Comes before `ui` acts on an input. None while the app is about to move the
 /// keyboard elsewhere, such as after a switch to another file.
 fn typing_in(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> Option<Typing> {

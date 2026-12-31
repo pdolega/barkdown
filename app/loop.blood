@@ -146,7 +146,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     defer r.restore_slot(slot, move lease)
                     // A probe is thrown away: the change would never be shown.
                     if !lease.session.scene.draft.is_probe { let _ = write_count(mut app, t.locale, false) }
-                    if lease.session.scene.draft.is_probe && lease.session.scene.focused() != shrike.view.scrollbar_id() { t.typing = typing_in(lease.session.scene, app) }
+                    if lease.session.scene.draft.is_probe && !is_pressed(lease.session.scene.focused()) { t.typing = typing_in(lease.session.scene, app) }
                     give_find_back(mut lease.session.scene, mut app)
                     draw_page(mut lease.session.scene, mut app)
                 }
@@ -300,12 +300,19 @@ priv fn turn_shortcuts(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.A
     if !app.shortcuts {
         let is_boxed = app.switcher is .Some(_) || app.headings is .Some(_) || app.about
         let target = shrike.view.focus_target(app)
-        t.covered = if is_boxed { .None } else if typing_in(w, app) is .Some(typing) { .Some((typing, target)) } else { .None }
+        // The press on the footer took the keyboard already.
+        let typing = if is_pressed(w.focused()) { std.mem.replace(mut t.typing, .None) } else { typing_in(w, app) }
+        t.covered = if is_boxed { .None } else if typing is .Some(was) { .Some((was, target)) } else { .None }
     }
     on(mut app, .Do(.KeyboardShortcuts), mut cmds)
-    if !app.shortcuts && std.mem.replace(mut t.covered, .None) is .Some((typing, target)) && target == shrike.view.focus_target(app) {
+    if app.shortcuts { return }
+    let id = shrike.view.focus_target(app)
+    if std.mem.replace(mut t.covered, .None) is .Some((typing, target)) && target == id {
         hold_typing(mut w, typing)
         app.back_to_find = false
+    } else if !id.is_none() {
+        // Something else was there before it, or the text is for reading now.
+        cmds.focus(id)
     }
 }
 

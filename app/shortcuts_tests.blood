@@ -536,28 +536,81 @@ test "the first key after the page goes to a caret that is out of sight" {
         }
     }
 }
+/// Opens or closes the page in one of the ways there are.
+fn turn_by(mut h: Held, mut t: shrike.app.Turn, way: str) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    if way == "footer" {
+        let (at, _) = seen_at(mut h, shrike.view.shortcuts_button_id())
+        let (x, y) = (((at.x + 8.0) * 16.0).to_i32(), ((at.y + 8.0) * 16.0).to_i32())
+        // The press and its end come apart, as by hand.
+        at_once(mut h, mut t, [(ui.engine.EV_MOVE, 0, x, y), (ui.engine.EV_DOWN, 0, x, y)])
+        put(mut h, ui.engine.EV_UP, x, y)
+    } else if way == "escape" { put(mut h, ui.engine.EV_KEY, 27, 0) } else { put(mut h, ui.engine.EV_KEY, 47, 0, 1) }
+}
 test "the first key after the page goes to the caret of a field" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for wait in [false, true] {
-            let h = held("line line")
-            defer h.r.close()
-            let t = shrike.app.Turn {}
-            turns(mut h, mut t, 12)
-            find_line(mut h, 114)
-            at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 9, 0)])
-            for c in [108i32, 97, 116] { at_once(mut h, mut t, [(ui.engine.EV_TEXT, 0, 0, c)]) }
-            at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 63234, 0)])
-            at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 47, 0)])
-            if wait {
-                put(mut h, ui.engine.EV_KEY, 27, 0)
-                turns(mut h, mut t, 1)
-                put(mut h, ui.engine.EV_TEXT, 0, 115)
-                turns(mut h, mut t)
-            } else {
-                at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 27, 0), (ui.engine.EV_TEXT, 0, 0, 115)])
+        for opened in ["keys", "footer"] {
+            for closed in ["escape", "keys", "footer"] {
+                for wait in [0u64, 1, 12] {
+                    let h = held("line line")
+                    defer h.r.close()
+                    let t = shrike.app.Turn {}
+                    turns(mut h, mut t, 12)
+                    find_line(mut h, 114)
+                    at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 9, 0)])
+                    for c in [108i32, 97, 116] { at_once(mut h, mut t, [(ui.engine.EV_TEXT, 0, 0, c)]) }
+                    at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 63234, 0)])
+                    turn_by(mut h, mut t, opened)
+                    turns(mut h, mut t)
+                    assert h.app.shortcuts
+                    turn_by(mut h, mut t, closed)
+                    turns(mut h, mut t, wait)
+                    at_once(mut h, mut t, [(ui.engine.EV_TEXT, 0, 0, 115)])
+                    std.test.assert_eq("${opened}, ${closed}, ${wait}", if h.app.file().find is .Some(f) { f.with.clone() } else { "" }, "last")
+                }
             }
-            std.test.assert_eq("the replacement", if h.app.file().find is .Some(f) { f.with.clone() } else { "" }, "last")
         }
+    }
+}
+test "the first key after the page goes into the text, however it was opened" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for before in ["", "headings", "search", "about", "reading"] {
+            for opened in ["keys", "footer"] {
+                for closed in ["escape", "keys", "footer"] {
+                    let h = held("one")
+                    defer h.r.close()
+                    let t = shrike.app.Turn {}
+                    turns(mut h, mut t, 12)
+                    click_in(mut h, 400, 95)
+                    if before == "headings" { at_once(mut h, mut t, [(ui.engine.EV_KEY, 3, 111, 0)]) }
+                    if before == "search" { at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 112, 0)]) }
+                    if before == "about" { shrike.app.open_about(mut h.app); turns(mut h, mut t) }
+                    if before == "reading" { at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 101, 0)]) }
+                    turn_by(mut h, mut t, opened)
+                    turns(mut h, mut t)
+                    assert h.app.shortcuts
+                    if before == "reading" { at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 101, 0)]) }
+                    turn_by(mut h, mut t, closed)
+                    at_once(mut h, mut t, [(ui.engine.EV_TEXT, 0, 0, 120)])
+                    std.test.assert_eq("${before}, ${opened}, ${closed}", h.app.file().doc.text, "onex")
+                }
+            }
+        }
+    }
+}
+test "with Cmd+Enter as its shortcut the page opens, and nothing is replaced" {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = windowed(configured("line line", "keyboard_shortcuts = cmd+enter"))
+        defer h.r.close()
+        let t = shrike.app.Turn {}
+        turns(mut h, mut t, 12)
+        find_line(mut h, 114)
+        at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 9, 0)])
+        at_once(mut h, mut t, [(ui.engine.EV_TEXT, 0, 0, 120)])
+        assert AppMenu.press(h.r.window_handle(ui.app.MAIN), std.bytes.of_str("cmd+enter"), 13)
+        turns(mut h, mut t)
+        shrike.app.take_calls(mut h.r, mut h.app, mut t)
+        turns(mut h, mut t)
+        assert h.app.shortcuts && h.app.file().doc.text == "line line"
     }
 }
 test "a link that was pressed when the page opened is not followed" {
