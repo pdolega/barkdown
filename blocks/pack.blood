@@ -8,407 +8,286 @@
 /// the `str` itself.
 namespace shrike.blocks
 
-/// The source and the block in it, from whose start positions count.
-@derive(Copy)
-priv struct Origin { text: view str, block: u64, end: u64 }
+// --- Putting in ----------------------------------------------------------------
+
+/// Packs one block after the other, each just as the parser tells what is in it.
+struct Packer {
+    /// Where the block starts in the source, from where positions count, and up to where
+    /// it goes as far as is known.
+    start: u64 = 0
+    end: u64 = 0
+    /// The first that was put in, which the others are part of.
+    kind: Kind = .Raw
+    out: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// Only room, for `put_source`.
+    starts: Vec<u64> = []
+}
+
+/// The finished block. The next one can begin.
+fn Packer.finish(mut p: Packer) -> Block {
+    let packed = std.text.from_utf8_slice(p.out.view_of()) ?? ""
+    p.out.clear()
+    Block { start: p.start, end: p.end, kind: p.kind, packed }
+}
 
 /// Whether `body` is written just so at `at` in the block. What is after the block may
 /// change without it.
-priv fn Origin.has_bytes(o: Origin, at: u64, body: [u8]) -> bool {
-    let source: [u8] = o.text
-    let from = o.block + at
-    from + body.len() <= o.end && o.text.is_char_boundary(from) && source[from..from + body.len()] == body
+priv fn Packer.has(p: Packer, src: str, at: u64, body: [u8]) -> bool {
+    let source: [u8] = src
+    let from = p.start + at
+    from + body.len() <= p.end && src.is_char_boundary(from) && source[from..from + body.len()] == body
 }
 
-priv fn Origin.has(o: Origin, at: u64, text: str) -> bool {
-    let body: [u8] = text
-    o.has_bytes(at, body)
+/// Begins a node of this `kind`. What is in it follows; quotes, lists and their items
+/// go on up to a 0.
+fn Packer.put_kind(mut p: Packer, kind: Kind) {
+    if p.out.is_empty() { p.kind = kind }
+    p.put(match kind {
+        .Heading { level } => level.to_u64()
+        .Para => 7
+        .Code => 8
+        .Diagram => 9
+        .Rule => 10
+        .Quote => 11
+        .List => 12
+        .Table => 13
+        .Raw => 14
+    })
 }
-
-/// Packs a top-level heading or paragraph directly from `runs` without constructing a `Node`.
-fn Block.new_runs(text: str, start: u64, end: u64, kind: Kind, runs: [Run], mut room: std.bytes.Bytes) -> Block {
-    let o = Origin { text, block: start, end }
-    match kind {
-        .Heading { level } => {
-            put(mut room, 0)
-            put(mut room, level.to_u64())
-            put_runs(mut room, o, runs)
-        }
-        _ => {
-            put(mut room, 1)
-            put_runs(mut room, o, runs)
-        }
-    }
-    let packed = std.text.from_utf8_slice(room.view_of()) ?? ""
-    room.clear()
-    Block { start, end, kind, packed }
-}
-
-/// Packs a top-level code or diagram block directly from byte slices.
-fn Block.new_code(text: str, start: u64, end: u64, is_diagram: bool, body: [u8], lines: [u64], language: [u8], mut room: std.bytes.Bytes) -> Block {
-    let o = Origin { text, block: start, end }
-    put(mut room, if is_diagram { 3 } else { 2 })
-    put_source_bytes(mut room, o, body, lines)
-    put(mut room, language.len())
-    room.push_bytes(language)
-    let packed = std.text.from_utf8_slice(room.view_of()) ?? ""
-    room.clear()
-    Block { start, end, kind: if is_diagram { .Diagram } else { .Code }, packed }
-}
-
-/// Packs a top-level raw block directly from a byte slice.
-fn Block.new_raw_slice(text: str, start: u64, end: u64, body: [u8], lines: [u64], mut room: std.bytes.Bytes) -> Block {
-    let o = Origin { text, block: start, end }
-    put(mut room, 8)
-    put_source_bytes(mut room, o, body, lines)
-    let packed = std.text.from_utf8_slice(room.view_of()) ?? ""
-    room.clear()
-    Block { start, end, kind: .Raw, packed }
-}
-
-/// Packs a hidden/front-matter raw block whose source is `src[start..end]` verbatim.
-fn Block.new_raw(start: u64, end: u64, defines: bool, mut room: std.bytes.Bytes) -> Block {
-    put(mut room, 8)
-    // is_written = true, is_cut = false
-    put(mut room, 1)
-    put(mut room, 0)
-    put(mut room, end - start)
-    let packed = std.text.from_utf8_slice(room.view_of()) ?? ""
-    room.clear()
-    Block { start, end, kind: .Raw, packed, hidden: true, defines }
-}
-
-// --- Putting in ----------------------------------------------------------------
 
 /// Adds `n`, the lowest six bits first; one more bit says that others follow.
-priv fn put(mut out: std.bytes.Bytes, n: u64) {
+fn Packer.put(mut p: Packer, n: u64) {
     let rest = n
     while rest > 63 {
-        out.push_byte((rest % 64 + 64).to_u8())
+        p.out.push_byte((rest % 64 + 64).to_u8())
         rest /= 64
     }
-    out.push_byte(rest.to_u8())
+    p.out.push_byte(rest.to_u8())
 }
 
-priv fn put_flags(mut out: std.bytes.Bytes, flags: [bool]) {
+fn Packer.put_flags(mut p: Packer, flags: [bool]) {
     let n: u64 = 0
     let bit: u64 = 1
     for on in flags {
         if on { n += bit }
         bit *= 2
     }
-    put(mut out, n)
+    p.put(n)
 }
 
-priv fn put_text(mut out: std.bytes.Bytes, text: str) {
-    put(mut out, text.len())
-    out.push_str(text)
+fn Packer.put_text(mut p: Packer, text: [u8]) {
+    p.put(text.len())
+    p.out.push_bytes(text)
 }
 
-priv fn put_node(mut out: std.bytes.Bytes, o: Origin, node: Node) {
-    match node {
-        .Heading { level, runs } => {
-            put(mut out, 0)
-            put(mut out, level)
-            put_runs(mut out, o, runs)
-        }
-        .Para { runs } => {
-            put(mut out, 1)
-            put_runs(mut out, o, runs)
-        }
-        .Code { text, lines, language } => {
-            put(mut out, 2)
-            put_source(mut out, o, text, lines)
-            put_text(mut out, language)
-        }
-        .Diagram { text, lines, language } => {
-            put(mut out, 3)
-            put_source(mut out, o, text, lines)
-            put_text(mut out, language)
-        }
-        .Rule => put(mut out, 4)
-        .Quote { children } => {
-            put(mut out, 5)
-            put_nodes(mut out, o, children)
-        }
-        .List { ordered, start, items, tight } => {
-            put(mut out, 6)
-            put_flags(mut out, [ordered, tight])
-            put(mut out, start)
-            put(mut out, items.len())
-            for item in items {
-                put(mut out, match item.task { .None => 0, .Unchecked => 1, .Checked => 2 })
-                put_nodes(mut out, o, item.children)
-            }
-        }
-        .Table { rows, aligns } => {
-            put(mut out, 7)
-            put(mut out, rows.len())
-            for row in rows {
-                put(mut out, row.len())
-                for cell in row {
-                    put(mut out, cell.start)
-                    put_runs(mut out, o, cell.runs)
-                }
-            }
-            put(mut out, aligns.len())
-            for align in aligns { put(mut out, match align { .None => 0, .Left => 1, .Center => 2, .Right => 3 }) }
-        }
-        .Raw { text, lines } => {
-            put(mut out, 8)
-            put_source(mut out, o, text, lines)
-        }
-    }
-}
+/// Begins an item of a list.
+fn Packer.put_task(mut p: Packer, task: md.TaskState) { p.put(match task { .None => 1, .Unchecked => 2, .Checked => 3 }) }
 
-priv fn put_nodes(mut out: std.bytes.Bytes, o: Origin, nodes: Vec<Node>) {
-    put(mut out, nodes.len())
-    for n in nodes { put_node(mut out, o, n) }
-}
+fn Packer.put_align(mut p: Packer, align: md.Align) { p.put(match align { .None => 0, .Left => 1, .Center => 2, .Right => 3 }) }
 
-priv fn put_runs(mut out: std.bytes.Bytes, o: Origin, runs: [Run]) {
-    put(mut out, runs.len())
+fn Packer.put_runs(mut p: Packer, src: str, runs: [Run]) {
+    p.put(runs.len())
     let next: u64 = 0
     for r in runs {
         let s = r.style
-        let is_written = r.src.len() == r.text.len() && o.has(r.src.start, r.text)
+        let is_written = r.src.len() == r.text.len() && p.has(src, r.src.start, r.text)
         let goes_on = r.src.start == next
-        put_flags(mut out, [s.bold, s.italic, s.code, s.strike, s.link, s.mono])
-        put_flags(mut out, [is_written, goes_on, r.hard, r.dest is .Some(_), r.image is .Some(_), !r.alt.is_empty()])
-        if !goes_on { put(mut out, r.src.start) }
-        put(mut out, r.src.len())
-        if !is_written { put_text(mut out, r.text) }
-        if r.dest is .Some(dest) { put_text(mut out, dest) }
-        if r.image is .Some(target) { put_text(mut out, target) }
-        if !r.alt.is_empty() { put_runs(mut out, o, r.alt) }
+        p.put_flags([s.bold, s.italic, s.code, s.strike, s.link, s.mono])
+        p.put_flags([is_written, goes_on, r.hard, r.dest is .Some(_), r.image is .Some(_), !r.alt.is_empty()])
+        if !goes_on { p.put(r.src.start) }
+        p.put(r.src.len())
+        if !is_written { p.put_text(r.text) }
+        if r.dest is .Some(dest) { p.put_text(dest) }
+        if r.image is .Some(target) { p.put_text(target) }
+        if !r.alt.is_empty() { p.put_runs(src, r.alt) }
         next = r.src.end
     }
 }
 
 /// Adds lines of source, which are as they were written unless they are in a quote
 /// or list. The last one may end where the block does, before its line feed.
-priv fn put_source(mut out: std.bytes.Bytes, o: Origin, text: str, lines: Vec<u64>) {
-    let bytes: [u8] = text
-    put_source_bytes(mut out, o, bytes, lines)
-}
-
-priv fn put_source_bytes(mut out: std.bytes.Bytes, o: Origin, bytes: [u8], lines: [u64]) {
+fn Packer.put_source(mut p: Packer, src: str, body: [u8], lines: [u64]) {
     let from = if lines.is_empty() { 0 } else { lines[0] }
-    let is_whole = o.has_bytes(from, bytes)
-    let is_cut = !is_whole && !bytes.is_empty() && bytes[bytes.len() - 1] == '\n' && o.has_bytes(from, bytes[..bytes.len() - 1])
-    let is_written = (is_whole || is_cut) && is_contiguous_lines(bytes, from, lines)
-    put_flags(mut out, [is_written, is_cut])
-    if is_written {
-        put(mut out, from)
-        return put(mut out, if is_cut { bytes.len() - 1 } else { bytes.len() })
-    }
-    put(mut out, bytes.len())
-    out.push_bytes(bytes)
-    put(mut out, lines.len())
-    for at in lines { put(mut out, at) }
+    let is_whole = p.has(src, from, body)
+    let is_cut = !is_whole && !body.is_empty() && body[body.len() - 1] == '\n' && p.has(src, from, body[..body.len() - 1])
+    line_starts(body, from, mut p.starts)
+    if (is_whole || is_cut) && p.starts == lines { return p.put_written(from, if is_cut { body.len() - 1 } else { body.len() }, is_cut) }
+    p.put_flags([false])
+    p.put_text(body)
+    p.put(lines.len())
+    for at in lines { p.put(at) }
 }
 
-/// Whether `lines` equals `line_starts(text, from)` without allocating.
-priv fn is_contiguous_lines(text: [u8], from: u64, lines: [u64]) -> bool {
-    let at: u64 = 0
-    let k: u64 = 0
-    while at < text.len() {
-        if k >= lines.len() || lines[k] != from + at { return false }
-        k += 1
-        let nl = std.bytes.find_byte(text, at, text.len(), '\n')
-        at = if nl < text.len() { nl + 1 } else { text.len() }
-    }
-    k == lines.len()
+/// Adds source that is `len` bytes at `from` in the block, with a line feed after it when
+/// that `is_cut` off.
+fn Packer.put_written(mut p: Packer, from: u64, len: u64, is_cut: bool) {
+    p.put_flags([true, is_cut])
+    p.put(from)
+    p.put(len)
 }
 
 /// Where each line of `text` starts, which itself does at `from`.
-priv fn line_starts(text: str, from: u64) -> Vec<u64> {
-    let b: [u8] = text
-    let out: Vec<u64> = []
+priv fn line_starts(text: [u8], from: u64, mut out: Vec<u64>) {
+    out.clear()
     let at: u64 = 0
-    while at < b.len() {
+    while at < text.len() {
         out.push(from + at)
-        let nl = std.bytes.find_byte(b, at, b.len(), '\n')
-        at = if nl < b.len() { nl + 1 } else { b.len() }
+        at = std.num.min(std.bytes.find_byte(text, at, text.len(), '\n') + 1, text.len())
     }
-    out
-}
-
-// --- Zero-allocation reading ---------------------------------------------------
-
-/// Zero-allocation reader over a block's packed representation.
-@derive(Copy)
-pub struct PackedReader {
-    packed: [u8]
-    text: [u8]
-    block: u64
-    at: u64 = 0
-}
-
-pub fn Block.reader(b: Block, text: str) -> PackedReader {
-    let packed: [u8] = b.packed
-    let raw: [u8] = text
-    PackedReader { packed, text: raw, block: b.start }
-}
-
-pub fn PackedReader.next_u64(mut r: PackedReader) -> u64 {
-    let b = r.packed[r.at].to_u64()
-    r.at += 1
-    if b < 64 { return b }
-    let n = b - 64
-    let shift: u64 = 6
-    loop {
-        let c = r.packed[r.at].to_u64()
-        r.at += 1
-        if c < 64 { return n | (c << shift) }
-        n = n | ((c - 64) << shift)
-        shift += 6
-    }
-}
-
-pub fn PackedReader.skip_text_len(mut r: PackedReader) -> u64 {
-    let len = r.next_u64()
-    r.at += len
-    len
-}
-
-/// Total byte length of all runs' visible text in a packed run list.
-pub fn PackedReader.runs_text_len(mut r: PackedReader) -> u64 {
-    let total: u64 = 0
-    for _ in 0..r.next_u64() {
-        let _ = r.next_u64()
-        let flags = r.next_u64()
-        if !is_on(flags, 1) { let _ = r.next_u64() }
-        let len = r.next_u64()
-        total += if is_on(flags, 0) { len } else { r.skip_text_len() }
-        if is_on(flags, 3) { let _ = r.skip_text_len() }
-        if is_on(flags, 4) { let _ = r.skip_text_len() }
-        if is_on(flags, 5) { let _ = r.runs_text_len() }
-    }
-    total
-}
-
-/// `(text_len, line_count)` of a packed code, diagram or raw source block.
-pub fn PackedReader.source_metrics(mut r: PackedReader) -> (u64, u64) {
-    let flags = r.next_u64()
-    if is_on(flags, 0) {
-        let from = r.next_u64()
-        let len = r.next_u64()
-        let is_cut = is_on(flags, 1)
-        let text_len = if is_cut { len + 1 } else { len }
-        if text_len == 0 { return (0, 0) }
-        let start = r.block + from
-        let end = start + if is_cut { len } else { len - 1 }
-        let lines: u64 = 1
-        let i = start
-        while i < end {
-            let next = std.bytes.find_byte(r.text, i, end, '\n')
-            if next >= end { break }
-            lines += 1
-            i = next + 1
-        }
-        return (text_len, lines)
-    }
-    let text_len = r.skip_text_len()
-    let lines = r.next_u64()
-    for _ in 0..lines { let _ = r.next_u64() }
-    (text_len, lines)
 }
 
 // --- Taking out ----------------------------------------------------------------
 
-/// Goes through what was put in.
-priv struct Unpacker { packed: view str, bytes: [u8], o: Origin, at: u64 = 0 }
-
-priv fn unpacked(packed: str, o: Origin) -> Node {
-    let bytes: [u8] = packed
-    let u = Unpacker { packed, bytes, o }
-    u.node()
+/// Goes through what was put in, in the same order.
+@derive(Copy)
+pub struct Unpacker {
+    packed: view str
+    /// The same, quicker to read.
+    bytes: [u8]
+    /// The source, and where the block starts in it.
+    text: view str
+    start: u64
+    at: u64
 }
 
-priv fn Unpacker.number(mut u: Unpacker) -> u64 {
-    let b = u.bytes[u.at].to_u64()
+/// Goes through what is in the block, behind its own kind. `text` is what it was parsed
+/// from, or any other text in which the block is the same.
+pub fn Block.unpack(b: Block, text: str) -> Unpacker {
+    let bytes: [u8] = b.packed
+    Unpacker { packed: b.packed, bytes, text, start: b.start, at: 1 }
+}
+
+/// What to draw of the block, made anew each time.
+pub fn Block.node(b: Block, text: str) -> Node {
+    let u = b.unpack(text)
+    u.node(b.kind)
+}
+
+/// The next node, of which the rest follows; none at the end of a quote or an item.
+@inline
+pub fn Unpacker.kind(mut u: Unpacker) -> Option<Kind> {
+    .Some(match u.number() {
+        0 => return .None
+        7 => .Para
+        8 => .Code
+        9 => .Diagram
+        10 => .Rule
+        11 => .Quote
+        12 => .List
+        13 => .Table
+        14 => .Raw
+        level => .Heading { level: level.to_u8() }
+    })
+}
+
+/// The next item; none at the end of a list.
+pub fn Unpacker.task(mut u: Unpacker) -> Option<md.TaskState> {
+    match u.number() {
+        0 => .None
+        1 => .Some(.None)
+        2 => .Some(.Unchecked)
+        _ => .Some(.Checked)
+    }
+}
+
+@inline
+pub fn Unpacker.number(mut u: Unpacker) -> u64 {
+    let n = u.bytes[u.at].to_u64()
     u.at += 1
-    if b < 64 { return b }
-    let n = b - 64
+    // As most are.
+    if n < 64 { return n }
+    n -= 64
     let shift: u64 = 6
     loop {
-        let c = u.bytes[u.at].to_u64()
+        let b = u.bytes[u.at].to_u64()
         u.at += 1
-        if c < 64 { return n | (c << shift) }
-        n = n | ((c - 64) << shift)
+        if b < 64 { return n | b << shift }
+        n = n | (b - 64) << shift
         shift += 6
     }
 }
 
-priv fn Unpacker.text(mut u: Unpacker) -> str {
+/// Whether flag `k` of `flags` is on.
+pub fn is_on(flags: u64, k: u64) -> bool { flags >> k & 1 == 1 }
+
+/// Leaves out a text. How long it is.
+pub fn Unpacker.skip_text(mut u: Unpacker) -> u64 {
     let len = u.number()
     u.at += len
+    len
+}
+
+priv fn Unpacker.text(mut u: Unpacker) -> str {
+    let len = u.skip_text()
     u.packed[u.at - len..u.at].clone()
 }
 
 /// The source from `at` in the block on.
-priv fn Unpacker.written(u: Unpacker, at: u64, len: u64) -> str { u.o.text[u.o.block + at..u.o.block + at + len].clone() }
+priv fn Unpacker.written(u: Unpacker, at: u64, len: u64) -> view str { u.text[u.start + at..u.start + at + len] }
 
-/// Whether flag `k` of `flags` is on.
-priv fn is_on(flags: u64, k: u64) -> bool { flags >> k & 1 == 1 }
+/// Leaves out runs. How long their text is.
+pub fn Unpacker.skip_runs(mut u: Unpacker) -> u64 {
+    let total: u64 = 0
+    for _ in 0..u.number() {
+        let _ = u.number()
+        let flags = u.number()
+        if !is_on(flags, 1) { let _ = u.number() }
+        let len = u.number()
+        total += if is_on(flags, 0) { len } else { u.skip_text() }
+        if is_on(flags, 3) { let _ = u.skip_text() }
+        if is_on(flags, 4) { let _ = u.skip_text() }
+        if is_on(flags, 5) { let _ = u.skip_runs() }
+    }
+    total
+}
 
-priv fn Unpacker.node(mut u: Unpacker) -> Node {
-    match u.number() {
-        0 => {
-            let level = u.number()
-            Node.Heading { level, runs: u.runs() }
-        }
-        1 => Node.Para { runs: u.runs() }
-        2 => {
+/// Leaves out lines of source. How long they are, and how many.
+pub fn Unpacker.skip_source(mut u: Unpacker) -> (u64, u64) {
+    let flags = u.number()
+    if is_on(flags, 0) {
+        let from = u.start + u.number()
+        let len = u.number() + if is_on(flags, 1) { 1 } else { 0 }
+        if len == 0 { return (0, 0) }
+        // The last line feed ends a line and begins none.
+        let source: [u8] = u.text
+        return (len, 1 + std.bytes.count_byte(source[from..from + len - 1], '\n'))
+    }
+    let len = u.skip_text()
+    let lines = u.number()
+    for _ in 0..lines { let _ = u.number() }
+    (len, lines)
+}
+
+priv fn Unpacker.node(mut u: Unpacker, kind: Kind) -> Node {
+    match kind {
+        .Heading { level } => .Heading { level: level.to_u64(), runs: u.runs() }
+        .Para => .Para { runs: u.runs() }
+        .Code | .Diagram | .Raw => {
             let (text, lines) = u.source()
-            Node.Code { text, lines, language: u.text() }
-        }
-        3 => {
-            let (text, lines) = u.source()
-            Node.Diagram { text, lines, language: u.text() }
-        }
-        4 => Node.Rule
-        5 => Node.Quote { children: u.nodes() }
-        6 => {
-            let flags = u.number()
-            let start = u.number()
-            let n = u.number()
-            let items = Vec.with_capacity<Item>(n)
-            for _ in 0..n {
-                let task: Task = match u.number() { 0 => .None, 1 => .Unchecked, _ => .Checked }
-                items.push(Item { task, children: u.nodes() })
+            match kind {
+                .Raw => .Raw { text, lines }
+                .Code => .Code { text, lines, language: u.text() }
+                _ => .Diagram { text, lines, language: u.text() }
             }
-            Node.List { ordered: is_on(flags, 0), start, items, tight: is_on(flags, 1) }
         }
-        7 => {
-            let n_rows = u.number()
-            let rows = Vec.with_capacity<Vec<Cell>>(n_rows)
-            for _ in 0..n_rows {
-                let n_cells = u.number()
-                let row = Vec.with_capacity<Cell>(n_cells)
-                for _ in 0..n_cells {
-                    let start = u.number()
-                    row.push(Cell { start, runs: u.runs() })
-                }
-                rows.push(move row)
-            }
-            let n_aligns = u.number()
-            let aligns = Vec.with_capacity<md.Align>(n_aligns)
-            for _ in 0..n_aligns { aligns.push(match u.number() { 0 => .None, 1 => .Left, 2 => .Center, _ => .Right }) }
-            Node.Table { rows, aligns }
+        .Rule => .Rule
+        .Quote => .Quote { children: u.nodes() }
+        .List => {
+            let (flags, start) = (u.number(), u.number())
+            let items: Vec<Item> = []
+            while u.task() is .Some(task) { items.push(Item { task, children: u.nodes() }) }
+            .List { ordered: is_on(flags, 0), start, items, tight: is_on(flags, 1) }
         }
-        _ => {
-            let (text, lines) = u.source()
-            Node.Raw { text, lines }
+        .Table => {
+            let rows = [[Cell { start: u.number(), runs: u.runs() } for _ in 0..u.number()] for _ in 0..u.number()]
+            .Table { rows, aligns: [match u.number() { 0 => .None, 1 => .Left, 2 => .Center, _ => .Right } for _ in 0..u.number()] }
         }
     }
 }
 
 priv fn Unpacker.nodes(mut u: Unpacker) -> Vec<Node> {
-    let n = u.number()
-    let out = Vec.with_capacity<Node>(n)
-    for _ in 0..n { out.push(u.node()) }
+    let out: Vec<Node> = []
+    while u.kind() is .Some(kind) { out.push(u.node(kind)) }
     out
 }
 
@@ -422,7 +301,7 @@ priv fn Unpacker.runs(mut u: Unpacker) -> Vec<Run> {
         let start = if is_on(flags, 1) { next } else { u.number() }
         let len = u.number()
         next = start + len
-        let text = if is_on(flags, 0) { u.written(start, len) } else { u.text() }
+        let text = if is_on(flags, 0) { u.written(start, len).to_owned() } else { u.text() }
         let dest: Option<str> = if is_on(flags, 3) { .Some(u.text()) } else { .None }
         let image: Option<str> = if is_on(flags, 4) { .Some(u.text()) } else { .None }
         let alt: Vec<Run> = if is_on(flags, 5) { u.runs() } else { [] }
@@ -441,17 +320,15 @@ priv fn Unpacker.runs(mut u: Unpacker) -> Vec<Run> {
 
 priv fn Unpacker.source(mut u: Unpacker) -> (str, Vec<u64>) {
     let flags = u.number()
+    let lines: Vec<u64> = []
     if is_on(flags, 0) {
-        let from = u.number()
-        let len = u.number()
-        let text = u.written(from, len)
+        let (from, len) = (u.number(), u.number())
+        let text = u.written(from, len).to_owned()
         if is_on(flags, 1) { text.push("\n") }
-        let lines = line_starts(text, from)
+        line_starts(text, from, mut lines)
         return (text, lines)
     }
     let text = u.text()
-    let n = u.number()
-    let lines = Vec.with_capacity<u64>(n)
-    for _ in 0..n { lines.push(u.number()) }
+    for _ in 0..u.number() { lines.push(u.number()) }
     (text, lines)
 }

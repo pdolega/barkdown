@@ -134,7 +134,7 @@ priv fn emphasis_pair(text: str, from: u64, at: u64, to: u64) -> Option<Pair> {
 priv fn hugs_right(text: str, at: u64, to: u64) -> bool { at < to && !is_blank(text.byte(at)) }
 
 /// One byte, or two when a backslash escapes the next.
-priv fn step_over(text: str, at: u64) -> u64 { if text.byte(at) == '\\' { 2 } else { 1 } }
+priv fn step_over(text: [u8], at: u64) -> u64 { if text[at] == '\\' { 2 } else { 1 } }
 
 /// Where the `[` or `(` at `at` closes, minding nesting and escapes, or `to`
 /// when it does not.
@@ -156,11 +156,11 @@ pub fn closing_bracket(text: str, at: u64, to: u64) -> u64 {
 }
 
 /// Where the entity (`&amp;`) at `at` ends, or `at` without one.
-pub fn entity_end(text: str, at: u64, to: u64) -> u64 {
-    if text.byte(at) != '&' { return at }
+pub fn entity_end(text: [u8], at: u64, to: u64) -> u64 {
+    if text[at] != '&' { return at }
     let k = at + 1
-    while k < to && (std.text.is_ascii_alnum(text.byte(k)) || text.byte(k) == '#') { k += 1 }
-    if k > at + 1 && k < to && text.byte(k) == ';' { k + 1 } else { at }
+    while k < to && (std.text.is_ascii_alnum(text[k]) || text[k] == '#') { k += 1 }
+    if k > at + 1 && k < to && text[k] == ';' { k + 1 } else { at }
 }
 
 /// What `entity` stands for; itself when that is nothing. It is between letters

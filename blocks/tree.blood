@@ -33,12 +33,9 @@ pub struct Run {
 /// Written in the source just as it reads.
 pub fn Run.is_plain(r: Run) -> bool { r.image is .None && !r.hard && r.src.len() == r.text.len() }
 
-@derive(Copy, Eq, Show)
-pub enum Task { None, Unchecked, Checked }
-
 @derive(Eq)
 pub struct Item {
-    pub task: Task = .None
+    pub task: md.TaskState = .None
     pub children: Vec<Node> = []
 }
 
@@ -94,7 +91,7 @@ pub fn Node.kind(n: Node) -> Kind {
 pub fn Kind.is_code(k: Kind) -> bool { k is .Code | .Diagram }
 
 /// One top-level block: its raw half-open byte span in the document and its render
-/// node. There are very many of them, so that is kept small, see `node`.
+/// node. There are very many of them, so that is kept small, see `Packer`.
 @derive(Eq)
 pub struct Block {
     pub start: u64
@@ -109,19 +106,4 @@ pub struct Block {
     refers: bool = false
     /// It may hold pictures.
     pictures: bool = false
-}
-
-/// The block `start..end` of `text` with this `node`. `room` is only that, always
-/// empty in between.
-fn Block.new(text: str, start: u64, end: u64, node: Node, mut room: std.bytes.Bytes) -> Block {
-    put_node(mut room, Origin { text, block: start, end }, node)
-    let packed = std.text.from_utf8_slice(room.view_of()) ?? ""
-    room.clear()
-    Block { start, end, kind: node.kind(), packed }
-}
-
-/// What to draw of the block, made anew each time. `text` is what it was parsed from,
-/// or any other text in which the block is the same.
-pub fn Block.node(b: Block, text: str) -> Node {
-    unpacked(b.packed, Origin { text, block: b.start, end: b.end })
 }
