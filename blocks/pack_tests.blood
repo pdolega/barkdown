@@ -124,3 +124,9 @@ test "a run with no text may stand inside a character" {
     pack(mut p, "é", node)
     assert p.finish().node("é") == node
 }
+test "lines in a quote keep their places where the marks look like the text" {
+    for (text, lines) in [("> <div>\n> >", [2u64, 10]), ("> ```\n> a\n> > >\n> ```\n", [8u64, 12])] {
+        assert shrike.blocks.parse_blocks(text)[0].node(text) is .Quote { children } && children.len() == 1
+            && (children[0] is .Raw { lines: found, .. } | .Code { lines: found, .. }) && found == lines
+    }
+}

@@ -19,8 +19,6 @@ struct Packer {
     /// The first that was put in, which the others are part of.
     kind: Kind = .Raw
     out: std.bytes.Bytes = std.bytes.Bytes.new()
-    /// Only room, for `put_source`.
-    starts: Vec<u64> = []
 }
 
 /// The finished block. The next one can begin.
@@ -110,8 +108,14 @@ fn Packer.put_source(mut p: Packer, src: str, body: [u8], lines: [u64]) {
     let from = if lines.is_empty() { 0 } else { lines[0] }
     let is_whole = p.has(src, from, body)
     let is_cut = !is_whole && !body.is_empty() && body[body.len() - 1] == '\n' && p.has(src, from, body[..body.len() - 1])
-    line_starts(body, from, mut p.starts)
-    if (is_whole || is_cut) && p.starts == lines { return p.put_written(from, if is_cut { body.len() - 1 } else { body.len() }, is_cut) }
+    // Each line has to begin right behind the one above it there, too.
+    let next: u64 = 0
+    let is_written = (is_whole || is_cut) && lines.all({ at =>
+        let is_next = next < body.len() && at == from + next
+        next = std.num.min(std.bytes.find_byte(body, next, body.len(), '\n') + 1, body.len())
+        is_next
+    }) && next == body.len()
+    if is_written { return p.put_written(from, if is_cut { body.len() - 1 } else { body.len() }, is_cut) }
     p.put_flags([false])
     p.put_text(body)
     p.put(lines.len())
