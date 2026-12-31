@@ -109,3 +109,46 @@ priv fn word_around(text: str, at: u64) -> (u64, u64) {
     while hi < text.len() && shrike.source.is_word_byte(text.byte(hi)) { hi += 1 }
     (lo, hi)
 }
+
+/// One of several changes that are made at once, from top to bottom and with their
+/// places in the text before them: `del` bytes go at `at`, then `ins` comes in.
+struct Edit {
+    at: u64
+    del: u64 = 0
+    ins: str = ""
+    /// The inserted mark opens a stretch (a caret at `at` ends up after it).
+    opens: bool = false
+}
+
+priv fn spliced(text: str, edits: Vec<Edit>) -> str {
+    let out = ""
+    let at: u64 = 0
+    for d in edits {
+        out.push(text[at..d.at])
+        out.push(d.ins)
+        at = d.at + d.del
+    }
+    out.push(text[at..])
+    out
+}
+
+/// Which side of marks inserted right at an offset it belongs on.
+@derive(Copy, Eq)
+priv enum Side {
+    /// The start of a selection: inside a mark opened there, after one closed.
+    Start
+    /// The end of a selection: before either.
+    End
+    /// A bare caret: inside the marks.
+    Caret
+}
+
+/// Where offset `at` ends up after `edits`.
+priv fn after_edits(edits: Vec<Edit>, at: u64, side: Side) -> u64 {
+    let out = at
+    for d in edits {
+        if d.at < at || d.at == at && (side is .Start || side is .Caret && d.opens) { out += d.ins.len() }
+        if d.at < at { out -= std.num.min(at - d.at, d.del) }
+    }
+    out
+}
