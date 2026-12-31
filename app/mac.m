@@ -125,7 +125,7 @@ static CFDataRef on_handed(CFMessagePortRef port, SInt32 kind, CFDataRef data, v
 @interface ShrikeFinder : NSObject
 @end
 @implementation ShrikeFinder
-- (void)open:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
++ (void)open:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
     (void)reply;
     NSAppleEventDescriptor *files = [event paramDescriptorForKeyword:keyDirectObject];
     NSMutableArray<NSURL *> *urls = [NSMutableArray array];
@@ -139,11 +139,9 @@ static CFDataRef on_handed(CFMessagePortRef port, SInt32 kind, CFDataRef data, v
 
 // AppKit sets a handler of its own while it starts, so this one comes after.
 static void listen_to_finder(void) {
-    static ShrikeFinder *finder;
-    finder = [ShrikeFinder new];
     [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationWillFinishLaunchingNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
         (void)n;
-        [NSAppleEventManager.sharedAppleEventManager setEventHandler:finder andSelector:@selector(open:reply:) forEventClass:kCoreEventClass andEventID:kAEOpenDocuments];
+        [NSAppleEventManager.sharedAppleEventManager setEventHandler:ShrikeFinder.class andSelector:@selector(open:reply:) forEventClass:kCoreEventClass andEventID:kAEOpenDocuments];
     }];
 }
 
@@ -336,10 +334,10 @@ static bool pass_on_keys(NSMenuItem *item) {
     return blood_ui_post_event(ui_window, KEY, mods, c == NSBackspaceCharacter ? NSDeleteCharacter : c, 0) != 0;
 }
 
-@interface ShrikeMenu : NSObject <NSMenuItemValidation>
+@interface ShrikeMenu : NSObject
 @end
 @implementation ShrikeMenu
-- (void)choose:(NSMenuItem *)item {
++ (void)choose:(NSMenuItem *)item {
     if (item.tag == SHORTCUTS && pass_on_keys(item)) return;
     menu_chosen |= (uint32_t)item.tag;
     // What these open is in the window, which may be in the Dock.
@@ -347,14 +345,12 @@ static bool pass_on_keys(NSMenuItem *item) {
     wake_loop();
 }
 // While a file dialog is open the loop waits for that.
-- (BOOL)validateMenuItem:(NSMenuItem *)item { return item.tag == ABOUT || !NSApp.modalWindow; }
++ (BOOL)validateMenuItem:(NSMenuItem *)item { return item.tag == ABOUT || !NSApp.modalWindow; }
 @end
 
 static NSMenuItem *add_item(NSMenu *menu, NSInteger at, NSString *title, NSString *key, NSInteger tag) {
-    static ShrikeMenu *target;
-    if (!target) target = [ShrikeMenu new];
     NSMenuItem *item = [menu insertItemWithTitle:title action:@selector(choose:) keyEquivalent:key atIndex:at];
-    item.target = target;
+    item.target = ShrikeMenu.class;
     item.tag = tag;
     return item;
 }
