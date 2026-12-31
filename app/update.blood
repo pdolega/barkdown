@@ -307,11 +307,8 @@ priv fn on_find(mut f: shrike.state.OpenFile, move msg: shrike.view.FindMsg, mut
 /// An open search goes on, unless other text was selected meanwhile.
 priv fn open_find(mut f: shrike.state.OpenFile, replacing: bool, mut cmds: ui.Cmds<shrike.view.Msg>) {
     f.close_language()
-    let old = std.mem.replace(mut f.find, .None)
-    let with = if old is .Some(o) { o.with.clone() } else { "" }
-    let goes_on = if old is .Some(o) { o.is_showing(f.doc) || !f.doc.has_selected_line() } else { false }
-    let find = if goes_on { old ?? shrike.document.Find {} } else { shrike.document.Find.open(mut f.doc) }
-    find.with = with
+    let find = std.mem.replace(mut f.find, .None) ?? shrike.document.Find.open(mut f.doc)
+    if !find.is_showing(f.doc) && f.doc.has_selected_line() { find = shrike.document.Find { with: find.with, ..shrike.document.Find.open(mut f.doc) } }
     find.replacing = replacing
     // With something to look for already, what is missing is its replacement.
     find.in_with = replacing && !find.query.is_empty()
