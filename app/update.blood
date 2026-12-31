@@ -2,12 +2,21 @@
 namespace shrike.app
 
 pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
+    let had_box = app.has_box()
+    answer(mut app, move msg, mut cmds)
+    // Keys that wait behind the one that closed a box are for what is there now.
+    if had_box && !app.has_box() && app.file().scroll.focus_turns > 0 { cmds.focus(shrike.view.focus_target(app)) }
+}
+
+priv fn answer(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
     // Writing and finding go on where they are seen, and so does a question about
     // unsaved text.
     if msg is .Edit(_) | .Find(_) | .Queue(.Quit) && app.about { app.show_about(false) }
     if msg is .Find(_) | .Queue(.Quit) && app.switcher is .Some(_) { app.close_switcher() }
     if msg is .Find(_) | .Queue(.Quit) && app.headings is .Some(_) { app.close_headings() }
     if msg is .Find(_) | .Queue(.Quit) && app.palette is .Some(_) { app.close_palette() }
+    // So does what a shortcut or a button does while the commands are listed.
+    if msg is .Do(command) && !(command is .CommandPalette) && app.palette is .Some(_) { app.close_palette() }
     if app.headings is .Some(h) && msg is .Edit(edit) {
         // The box is up and its field may only just get the keyboard: nothing goes
         // into the text behind it.
@@ -24,6 +33,8 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
         }
         return
     }
+    // Typing there, the caret has a place of its own.
+    if msg is .Find(.Query { .. } | .With { .. }) { app.back_to_find = false }
     match move msg {
         .Do(command) => run_command(mut app, command, mut cmds)
         .Queue(work) => {

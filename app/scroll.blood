@@ -152,6 +152,7 @@ pub fn turn_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     }
     note_caret(w, mut app)
     note_place(w, mut app, w.draft.vp())
+    app.refresh_palette()
     app.refresh_headings()
     make_room(mut w, mut app)
     follow_thumb(mut w, mut app)
@@ -282,7 +283,7 @@ fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
 priv fn put_caret(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     if app.file().scroll.focus_turns > 0 { return }
     let is_back = std.mem.replace(mut app.back_to_find, false)
-    let was = if shrike.view.list_field(app) == .Some(w.focused()) { app.box_caret } else if is_back && is_in_find(w, app) { app.find_caret } else { return }
+    let was = if shrike.view.list_field(app) == .Some(w.focused()) { app.box_caret } else if is_back && is_in_find(w, app) && app.find_caret.of == w.focused() { app.find_caret } else { return }
     if was.caret is .None { return }
     w.eph.caret = was.caret
     w.eph.selection = was.selection
@@ -296,7 +297,7 @@ priv fn is_in_find(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool 
 /// box, for when something else has had the keyboard. The first keeps it while its
 /// box is open.
 priv fn note_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
-    let now = shrike.state.FieldCaret { caret: w.eph.caret, selection: w.eph.selection }
+    let now = shrike.state.FieldCaret { of: w.focused(), caret: w.eph.caret, selection: w.eph.selection }
     if shrike.view.list_field(app) is .Some(field) {
         if w.focused() == field { app.box_caret = now } else if app.file().scroll.focus_turns == 0 && app.leaving is .None { app.files[app.active].scroll.wait_for_focus() }
     } else if !app.back_to_find && is_in_find(w, app) { app.find_caret = now }

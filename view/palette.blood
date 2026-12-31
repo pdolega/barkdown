@@ -60,13 +60,16 @@ priv fn palette_keys(mut v: ui.View<Msg>) {
 priv fn draw_choice(app: shrike.state.App, p: shrike.state.Palette, i: u64, width: f32, mut v: ui.View<Msg>) {
     let look = app.look()
     let light = look.light
-    let choice = p.hits[i]
-    let whole = app.name_of(choice.what)
+    let whole = app.name_of(p.hits[i])
     // The file was closed meanwhile.
     if whole.is_empty() { return }
     let font = bar_font(look, LIST_PT)
     let bold = mono_font(shrike.blocks.RunStyle { bold: true }, look, LIST_PT)
     let cells = cells_in(width - 2.0 * BOX_PAD - 20.0, font, mut v)
+    let keys = if p.hits[i] is .Run(command) { app.config.keys_text(command) } else { "" }
+    // A name gives way to the shortcut: without that it would look like it had none.
+    if keys.str_width() + 2 + MIN_CELLS > cells { keys = "" }
+    let room = if keys.is_empty() { cells } else { cells - keys.str_width() - 2 }
     v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(RESULT_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: choice_style(i == p.at, look, mut v) }) { mut v =>
         v.on_click(Msg.PaletteGo { at: .Some(i) })
         // A press that ends elsewhere leaves it the keyboard for a moment. Its keys are
@@ -74,25 +77,29 @@ priv fn draw_choice(app: shrike.state.App, p: shrike.state.Palette, i: u64, widt
         palette_keys(mut v)
         v.on_key(.Space, ui.Mods {}, Msg.StayInField)
         v.describe(if i == p.at { ui.SELECTED } else { 0u8 }, app.palette_spoken(p, i))
-        let name = ui.tokens.fit(whole, cells, .Middle)
-        // A shortened name may have lost what was found.
-        let found = if name == whole { [] } else { shrike.document.matches(name, p.query.trim(), 1) }
-        let (from, to) = if name == whole { (choice.from, choice.to) } else if found.is_empty() { (0u64, 0u64) } else { found[0] }
+        let (_, from, to) = shrike.state.fit(whole, p.query.trim()) ?? (0, 0, 0)
+        let (before, found, after) = fit_around(whole, from, to, room)
         let plain = v.style(ui.Style { color: .Some(paper(light)), font })
-        v.text("name", name[0..from], plain)
-        if from < to { v.text("found", name[from..to], v.style(ui.Style { color: .Some(strong(light)), font: bold })) }
-        v.text("after", name[to..], plain)
+        v.text("name", before, plain)
+        if !found.is_empty() { v.text("found", found, v.style(ui.Style { color: .Some(strong(light)), font: bold })) }
+        v.text("after", after, plain)
         v.space()
-        let left = cells - std.num.min(cells, name.str_width() + 2)
-        match choice.what {
-            .Run(command) => {
-                let keys = app.config.keys_text(command)
-                if !keys.is_empty() && keys.str_width() <= left { v.text("keys", keys, v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, HINT_PT) })) }
-            }
-            .File(id) => if app.find_file(id) is .Some(ix) && left >= MIN_CELLS {
-                let place = if app.files[ix].doc.file.path is .Some(path) { shrike.paths.short_folder(path, app.home) } else { "not saved to a file" }
-                v.text("folder", ui.tokens.fit(place, left, .Middle), v.style(ui.Style { color: .Some(faint(light)), font }))
-            }
+        let left = room - std.num.min(room, before.str_width() + found.str_width() + after.str_width() + 2)
+        if !keys.is_empty() { v.text("keys", keys, v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, HINT_PT) })) }
+        if p.hits[i] is .File(id) && app.find_file(id) is .Some(ix) && left >= MIN_CELLS {
+            let place = if app.files[ix].doc.file.path is .Some(path) { shrike.paths.short_folder(path, app.home) } else { "not saved to a file" }
+            v.text("folder", ui.tokens.fit(place, left, .Middle), v.style(ui.Style { color: .Some(muted(light)), font }))
         }
     }
+}
+
+/// `name` in `cells` characters at most, as what is before `from`, up to `to` and after
+/// that. What does not fit goes from the far ends, so that the match stays in sight.
+fn fit_around(name: str, from: u64, to: u64, cells: u64) -> (str, str, str) {
+    let found = ui.tokens.fit(name[from..to].clone(), cells, .Right)
+    let left = cells - std.num.min(cells, found.str_width())
+    let (before, after) = (name[0..from].str_width(), name[to..].str_width())
+    // Each side gets half, and what the other one does not need.
+    let ahead = std.num.min(before, std.num.max(left / 2, left - std.num.min(left, after)))
+    (ui.tokens.fit(name[0..from].clone(), ahead, .Left), found, ui.tokens.fit(name[to..].clone(), left - ahead, .Right))
 }

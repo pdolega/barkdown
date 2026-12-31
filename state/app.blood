@@ -104,6 +104,8 @@ pub fn App.close_boxes(mut app: App) {
     app.about = false
 }
 
+pub fn App.has_box(app: App) -> bool { app.switcher is .Some(_) || app.headings is .Some(_) || app.palette is .Some(_) || app.about }
+
 /// Whether the sidebar shows.
 pub fn App.has_sidebar(app: App) -> bool { app.config.sidebar ?? (app.files.len() > 1) }
 
@@ -241,6 +243,8 @@ pub fn Scroll.wait_for_focus(mut s: Scroll) { s.focus_turns = FOCUS_TURNS }
 /// keyboard.
 @derive(Copy)
 pub struct FieldCaret {
+    /// The field, for a box that has two.
+    pub of: ui.Id = ui.Id.none()
     pub caret: Option<ui.engine.Caret> = .None
     pub selection: Option<ui.engine.Selection> = .None
 }

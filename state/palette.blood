@@ -3,20 +3,12 @@ namespace shrike.state
 
 pub struct Palette {
     pub query: str = ""
-    pub hits: Vec<Choice> = []
+    pub hits: Vec<Target> = []
     /// The chosen one.
     pub at: u64 = 0
     /// How many of `hits` are above the visible part of the list, once that was
     /// scrolled; until then it goes along with the choice.
     pub top: Option<f32> = .None
-}
-
-@derive(Copy)
-pub struct Choice {
-    pub what: Target
-    /// Where the query is in its name.
-    pub from: u64 = 0
-    pub to: u64 = 0
 }
 
 @derive(Copy, Eq, Show)
@@ -53,34 +45,51 @@ pub fn App.close_palette(mut app: App) {
 /// chosen. Of two that fit alike the file comes first; a command whose whole name was
 /// typed is before a file that only begins so. Without a query there are only commands.
 pub fn App.search_palette(mut app: App, query: str) {
-    let wanted = query.trim()
-    let found: Vec<Vec<Choice>> = [[] for _ in 0..FITS]
+    app.palette = .Some(Palette { query: query.clone(), hits: app.targets(query.trim()) })
+}
+
+priv fn App.targets(app: App, wanted: str) -> Vec<Target> {
+    let found: Vec<Vec<Target>> = [[] for _ in 0..FITS]
     if !wanted.is_empty() {
-        for f in app.files { if fit(f.name(), wanted) is .Some((rank, from, to)) { found[rank].push(Choice { what: .File(f.id), from, to }) } }
+        for f in app.files { if fit(f.name(), wanted) is .Some((rank, _, _)) { found[rank].push(.File(f.id)) } }
     }
     for command in app.config.commands() {
-        // It is open already.
-        if command is .CommandPalette { continue }
-        if wanted.is_empty() { found[0].push(Choice { what: .Run(command) }) } else if fit(command.title(), wanted) is .Some((rank, from, to)) { found[rank].push(Choice { what: .Run(command), from, to }) }
+        // It is open already, and About waits for the question about unsaved text.
+        if command is .CommandPalette || command is .About && app.leaving is .Some(_) { continue }
+        if wanted.is_empty() { found[0].push(.Run(command)) } else if fit(command.title(), wanted) is .Some((rank, _, _)) { found[rank].push(.Run(command)) }
     }
-    let hits: Vec<Choice> = []
-    for rank in found { for c in rank { hits.push(c) } }
-    app.palette = .Some(Palette { query: query.clone(), hits })
+    let out: Vec<Target> = []
+    for rank in found { for t in rank { out.push(t) } }
+    out
+}
+
+/// Brings the list up to date with the open files, which may be closed or saved under
+/// another name meanwhile. The choice stays on what it was, or else at its place.
+pub fn App.refresh_palette(mut app: App) {
+    let .Some(p) = std.mem.replace(mut app.palette, .None) else { return }
+    let now = app.targets(p.query.trim())
+    if now != p.hits {
+        let last = std.num.max(now.len(), 1) - 1
+        let same: Option<u64> = if p.at < p.hits.len() { now.find_index({ t => t == p.hits[p.at] }) } else { .None }
+        p.at = same ?? std.num.min(p.at, last)
+        p.hits = move now
+    }
+    app.palette = .Some(move p)
 }
 
 /// The best place of `query` in `name`: its rank, and from where to where it goes.
-priv fn fit(name: str, query: str) -> Option<(u64, u64, u64)> {
+pub fn fit(name: str, query: str) -> Option<(u64, u64, u64)> {
     let best: Option<(u64, u64, u64)> = .None
     for (from, to) in shrike.document.matches(name, query, name.len()) {
-        let rank: u64 = if from == 0 && to == name.len() { 0 } else if from == 0 { 1 } else if is_in_word(name.byte(from - 1)) { 3 } else { 2 }
+        let rank: u64 = if from == 0 && to == name.len() { 0 } else if from == 0 { 1 } else if is_in_word(name, from) { 3 } else { 2 }
         if best is .Some((r, _, _)) && r <= rank { continue }
         best = .Some((rank, from, to))
     }
     best
 }
 
-/// Letters outside ASCII are, too.
-priv fn is_in_word(b: u8) -> bool { b >= 128 || std.text.is_ascii_alnum(b) }
+/// Whether a letter or digit is right before `at`, maybe with accents of its own.
+priv fn is_in_word(name: str, at: u64) -> bool { std.text.is_alphanumeric(std.text.decode_char(name, std.text.prev_grapheme(name, at)).c) }
 
 /// Moves the choice, around the ends.
 pub fn App.step_palette(mut app: App, down: bool) {
@@ -105,13 +114,13 @@ pub fn App.take_choice(mut app: App, at: Option<u64>) -> Option<shrike.config.Co
     let .Some(p) = app.palette else { return .None }
     let k = at ?? p.at
     if k >= p.hits.len() { return .None }
-    let what = p.hits[k].what
+    let what = p.hits[k]
     app.close_palette()
     match what {
         .Run(command) => .Some(command)
         .File(id) => {
-            // It may have been closed meanwhile.
-            if app.find_file(id) is .Some(ix) { app.switch_to(ix) }
+            // It may have been closed meanwhile. The one being shown stays as it is.
+            if app.find_file(id) is .Some(ix) && ix != app.active { app.switch_to(ix) }
             .None
         }
     }
@@ -127,11 +136,15 @@ pub fn App.name_of(app: App, what: Target) -> str {
 
 /// What a screen reader says about number `i` of the list.
 pub fn App.palette_spoken(app: App, p: Palette, i: u64) -> str {
-    let more = match p.hits[i].what {
+    let more = match p.hits[i] {
         .Run(command) => app.config.keys_text(command)
-        .File(_) => "open file"
+        .File(id) => {
+            // Told apart as in the sidebar.
+            let folder = if app.find_file(id) is .Some(ix) { app.folder_hint(ix) } else { "" }
+            if folder.is_empty() { "open file" } else { "open file in ${folder}" }
+        }
     }
-    "${app.name_of(p.hits[i].what)}${if more.is_empty() { "" } else { ", ${more}" }}"
+    "${app.name_of(p.hits[i])}${if more.is_empty() { "" } else { ", ${more}" }}"
 }
 
 pub const NO_CHOICE: str = "No matching commands or open files"
