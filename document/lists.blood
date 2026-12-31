@@ -114,17 +114,21 @@ priv fn shift_lines(mut e: Editor, right: bool) -> bool {
     let (lo, hi) = e.span()
     let last = if hi > lo && e.text.byte(hi - 1) == '\n' { hi - 1 } else { hi }
     let at = shrike.source.line_start(e.text, lo)
-    let edits: Vec<Edit> = []
+    let out = e.text[..at].clone()
+    let (anchor, caret) = (e.sel.anchor, e.sel.caret)
     while at <= last {
         let end = shrike.source.line_end(e.text, at)
-        let cut = std.num.min(shrike.source.skip_spaces(e.text, at, end) - at, INDENT.len())
-        if right && end > at { edits.push(Edit { at, ins: INDENT }) }
-        if !right && cut > 0 { edits.push(Edit { at, del: cut }) }
+        let ins = if right && end > at { INDENT } else { "" }
+        let cut = if right { 0 } else { std.num.min(shrike.source.skip_spaces(e.text, at, end) - at, INDENT.len()) }
+        if at < e.sel.anchor { anchor = anchor + ins.len() - std.num.min(cut, e.sel.anchor - at) }
+        if at < e.sel.caret { caret = caret + ins.len() - std.num.min(cut, e.sel.caret - at) }
+        out.push(ins)
+        out.push(e.text[at + cut..std.num.min(end + 1, e.text.len())])
         at = end + 1
     }
-    if edits.is_empty() { return false }
-    let (anchor, caret) = (after_edits(edits, e.sel.anchor, .End), after_edits(edits, e.sel.caret, .End))
-    e.text = spliced(e.text, edits)
+    out.push(e.text[std.num.min(at, e.text.len())..])
+    if out == e.text { return false }
+    e.text = out
     e.select(anchor, caret)
     true
 }

@@ -207,7 +207,7 @@ priv const MOST_LOOKS: u64 = 3_000_000
 
 /// Two texts by lines: where each starts, and the end, and a number for each line
 /// that is the same for the same line.
-priv struct Lines { old: str, new: str, a: Vec<u64>, b: Vec<u64>, ia: Vec<u64>, ib: Vec<u64>, looks: u64 = 0 }
+priv struct Lines { old: str, new: str, a: Vec<u64>, b: Vec<u64>, ia: Vec<u32>, ib: Vec<u32>, looks: u64 = 0 }
 
 /// Whether line `i` of the old text is line `k` of the new one.
 priv fn Lines.same(mut l: Lines, i: u64, k: u64) -> bool {
@@ -224,7 +224,7 @@ priv fn by_lines(move whole: Patch, most: u64 = MOST_LINES) -> Vec<Patch> {
     let (a, b) = (line_starts(whole.old), line_starts(whole.new))
     let l = Lines { ia: numbered(whole.old, a, mut ids), ib: numbered(whole.new, b, mut ids), a, b, old: whole.old, new: whole.new }
     if l.shortest(most) is .Some(stay) { return l.paired(at, stay) }
-    let stay = l.anchors()
+    let stay = l.anchors(ids.len())
     let none = stay.is_empty()
     if most < MOST_LINES {
         // A line that moved far is no good anchor.
@@ -373,13 +373,13 @@ priv fn way_back(trace: Vec<Vec<u32>>, n: u64, m: u64) -> Vec<(u64, u64)> {
 }
 
 /// A number for each line of `text`, the same for the same line.
-priv fn numbered(text: str, starts: Vec<u64>, mut ids: Map<str, u64>) -> Vec<u64> {
-    let out: Vec<u64> = []
+priv fn numbered(text: str, starts: Vec<u64>, mut ids: Map<str, u64>) -> Vec<u32> {
+    let out: Vec<u32> = []
     for i in 0..starts.len() - 1 {
         let line: view str = text[starts[i]..starts[i + 1]]
         let id = ids.lookup(line) ?? ids.len()
         if id == ids.len() { ids.insert(line.to_owned(), id) }
-        out.push(id)
+        out.push(id.to_u32())
     }
     out
 }
@@ -425,17 +425,17 @@ priv fn Lines.next_same(mut l: Lines, i: u64, k: u64, stay: (u64, u64)) -> (u64,
 priv struct Seen { olds: u64 = 0, news: u64 = 0, k: u64 = 0 }
 
 /// Lines that are once in both texts, in the same order: as many as there can be.
-priv fn Lines.anchors(l: Lines) -> Vec<(u64, u64)> {
-    // No line has a number as high as there are lines.
-    let seen: Vec<Seen> = [Seen {} for _ in 0..l.ia.len() + l.ib.len()]
-    for id in l.ia { seen[id].olds += 1 }
+/// `ids` is how many different lines there are.
+priv fn Lines.anchors(l: Lines, ids: u64) -> Vec<(u64, u64)> {
+    let seen: Vec<Seen> = [Seen {} for _ in 0..ids]
+    for id in l.ia { seen[id.to_u64()].olds += 1 }
     for k in 0..l.ib.len() {
-        seen[l.ib[k]].news += 1
-        seen[l.ib[k]].k = k
+        seen[l.ib[k].to_u64()].news += 1
+        seen[l.ib[k].to_u64()].k = k
     }
     let pairs: Vec<(u64, u64)> = []
     for i in 0..l.ia.len() {
-        let s = seen[l.ia[i]]
+        let s = seen[l.ia[i].to_u64()]
         if s.olds == 1 && s.news == 1 { pairs.push((i, s.k)) }
     }
     // `ends[n]` is the pair that a row of n + 1 can end with highest up in the new
