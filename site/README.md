@@ -8,6 +8,9 @@ The website of Shrike: plain files in `public/`, and one [Pages Function](https:
 | `public/release.js` | What the page offers, from GitHub's answer about the latest release |
 | `public/film.js` | Runs the film: which one, and when |
 | `public/ink.webp` | Musashi's painting without its paper: only how dark the ink is, as transparency. The page fills it with its own ink colour, light or dark |
+| `public/og.png` | The picture that Slack and others show with a link to the page |
+| `public/favicon.ico`, `public/apple-touch-icon.png` | `icon.svg` as pixels, for those who take no SVG |
+| `pictures/` | What those three are drawn from |
 | `functions/download.js` | `/download`: sends the click to `Shrike-<version>.zip`, of the version that the page shows or else of the latest release. To GitHub's page for that one while its zip is not there |
 | `test/` | `node --test` in this folder runs them (Node 22.7 or newer) |
 
@@ -39,6 +42,16 @@ Shrike at work, 17 seconds in a loop, without sound. It fades from bare paper an
 - The still picture shows instead to those who ask their system for less motion, who have no JavaScript, or whose phone refuses to start a film by itself.
 
 To change it, replace all four files (H.264, 1920 × 1080, at most 25 MiB for Cloudflare). The window in it has to stay where it is, as the page lines up with it. Browsers keep the old ones for up to a day.
+
+## The picture of a link, and the icons
+
+`og.png` has the title, the lead and the painting of the page, in its light colours. The words come from `index.html`; `og:image:alt` there repeats the title. After a change to any of these or to `icon.svg`, draw all three files again, on a Mac with Chrome:
+
+```sh
+node pictures/draw.mjs
+```
+
+Slack keeps what it found at a link for a while, so an old picture there does not mean that the new one is not online. An address it has not seen, like `https://shrike.md/?2`, shows the new one.
 
 ## Set up Cloudflare, once
 

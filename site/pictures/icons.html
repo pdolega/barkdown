@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The icon as pixels, for those who take no SVG</title>
+<link rel="icon" href="/icon.svg">
+<script type="module">
+  // The tile of icon.svg without the room around it. With `paper` it has no corners, as iOS cuts its own.
+  async function draw(size, paper) {
+    const text = await (await fetch("/icon.svg")).text();
+    const svg = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
+    svg.setAttribute("viewBox", "100 100 824 824");
+    svg.setAttribute("width", size);
+    svg.setAttribute("height", size);
+    if (paper) {
+      svg.querySelector("#tile").setAttribute("d", "M0 0H220V220H0Z");
+      svg.querySelector("[stroke-opacity]").remove();
+    }
+    const picture = new Image();
+    picture.src = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }));
+    await picture.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: size, height: size });
+    canvas.getContext("2d").drawImage(picture, 0, 0, size, size);
+    const line = document.createElement("p");
+    line.textContent = `${size} ${canvas.toDataURL("image/png")}`;
+    document.body.append(line);
+  }
+  for (const size of [16, 32, 48]) await draw(size);
+  await draw(180, true);
+</script>

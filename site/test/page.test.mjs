@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { inflateSync } from "node:zlib";
 
 let pages = 0;
 
@@ -202,7 +203,26 @@ test("a film stopped while it starts is not taken for one that cannot", async (t
 });
 
 const site = new URL("../public/", import.meta.url);
-const html = readFileSync(new URL("index.html", site), "utf8");
+const html = readFileSync(new URL("index.html", site), "utf8").replace(/<!--.*?-->/gs, "");
+
+// How wide and high a PNG is, once all its parts and pixels are there.
+function size(png) {
+  assert.equal(png.toString("latin1", 0, 8), "\x89PNG\r\n\x1a\n");
+  let [at, part] = [8, ""];
+  const pixels = [];
+  while (at < png.length) {
+    part = png.toString("latin1", at + 4, at + 8);
+    const next = at + 12 + png.readUInt32BE(at);
+    if (part === "IDAT") pixels.push(png.subarray(at + 8, next - 4));
+    at = next;
+  }
+  assert.deepEqual([part, at], ["IEND", png.length]);
+  const [wide, high] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  // Eight bits a colour, with transparency or without; each row has a byte before it.
+  const deep = { 2: 3, 6: 4 }[png[25]];
+  assert.equal(inflateSync(Buffer.concat(pixels)).length, high * (1 + wide * deep));
+  return [wide, high];
+}
 
 test("the page has every element that its script and its style look up", () => {
   const script = readFileSync(new URL("main.js", site), "utf8");
@@ -226,6 +246,36 @@ test("every file that the page names is there", () => {
   files.push("film-light.mp4", "film-dark.mp4");
   assert.ok(files.includes("ink.webp") && files.includes("film-light.png") && files.includes("film-dark.png"));
   for (const name of files) assert.ok(existsSync(new URL(name, site)), name);
+});
+
+test("a link to the page shows a picture, and says its true size", () => {
+  const meta = Object.fromEntries([...html.matchAll(/<meta (?:property|name)="([\w:]+)" content="([^"]*)">/g)].map(([, name, content]) => [name, content]));
+  // Who shows links wants the whole address.
+  assert.equal(meta["og:image"], "https://shrike.md/og.png");
+  assert.equal(meta["twitter:image"], meta["og:image"]);
+  assert.equal(meta["twitter:card"], "summary_large_image");
+  assert.equal(meta["og:image:type"], "image/png");
+  // The picture has the page's title in it.
+  const title = html.match(/<h1[^>]*>(.*?)<\/h1>/s)[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  assert.ok(meta["og:image:alt"].startsWith(title), title);
+  // pictures/og.html looks for the lead by this name.
+  assert.match(html, /<p class="lead">/);
+  assert.deepEqual([meta["og:image:width"], meta["og:image:height"]].map(Number), [1200, 630]);
+  assert.deepEqual(size(readFileSync(new URL("og.png", site))), [1200, 630]);
+});
+
+test("there is an icon for those who take no SVG", () => {
+  assert.match(html, /<link rel="icon" href="\/favicon.ico" sizes="32x32">/);
+  assert.match(html, /<link rel="apple-touch-icon" href="\/apple-touch-icon.png">/);
+  assert.deepEqual(size(readFileSync(new URL("apple-touch-icon.png", site))), [180, 180]);
+  const ico = readFileSync(new URL("favicon.ico", site));
+  assert.deepEqual([ico.readUInt16LE(0), ico.readUInt16LE(2), ico.readUInt16LE(4)], [0, 1, 3]);
+  [16, 32, 48].forEach((wide, n) => {
+    const [length, place] = [ico.readUInt32LE(14 + 16 * n), ico.readUInt32LE(18 + 16 * n)];
+    assert.deepEqual([...ico.subarray(6 + 16 * n, 8 + 16 * n)], [wide, wide]);
+    assert.ok(place + length <= ico.length);
+    assert.deepEqual(size(ico.subarray(place, place + length)), [wide, wide]);
+  });
 });
 
 test("nothing in the page needs what the security policy forbids", () => {
