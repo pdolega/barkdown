@@ -35,7 +35,7 @@ a:hover { text-decoration-thickness: 2px; }
 /* As long as the page, with room on its left for the text. Its left edge, where the scan ends, fades. */
 .sheet { position: relative; }
 .sheet > .art .brush { position: absolute; top: 0; right: calc(max(-330px, min((100vw - 1440px) * .72, (100vw - 1440px) / 2)) - 40px); height: 100%; mask-image: url(/ink.webp), linear-gradient(to right, transparent, rgb(0 0 0 / .12) 7%, rgb(0 0 0 / .55) 17%, #000 30%); mask-composite: intersect; }
-.hero > .art, .credit > .art { display: none; }
+.hero > .art, .credit { display: none; }
 
 .page { position: relative; width: calc(100% - 2 * var(--margin)); max-width: 1176px; margin: 0 auto; }
 .symbols { position: absolute; }
@@ -59,7 +59,7 @@ nav { display: flex; gap: clamp(28px, 3vw, 44px); font: 16px/24px var(--mono); }
 .top .external { margin-left: 6px; }
 
 .hero { padding: 72px 0; }
-.hero > :not(.art), .credit > :not(.art) { position: relative; }
+.hero > :not(.art) { position: relative; }
 h1 { margin-left: -4px; font-size: clamp(51px, 6.111vw, 88px); font-weight: 400; line-height: 1.0455; letter-spacing: -.0364em; }
 h1 em { display: block; }
 .lead { max-width: 19em; margin: 28px 0 32px; font-size: 25px; line-height: 34px; }
@@ -107,11 +107,8 @@ h2 { font-size: 28px; font-weight: 400; line-height: 34px; letter-spacing: -.7px
 .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; padding-top: 72px; }
 .notes h2 { margin: 12px 0 10px; }
 
-/* Right of the reeds, over the water. */
-.credit { position: relative; width: 34%; margin: 236px 0 0 auto; }
-.credit .meta { margin: 12px 0 0; }
-
-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 220px; padding: 439px 0 36px; font: 16px/24px var(--mono); }
+/* Room for the reeds. The painting is as long as the page, so with less of it they rise into the highlights. */
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 220px; padding: 741px 0 36px; font: 16px/24px var(--mono); }
 footer > a, footer nav a { text-decoration: none; }
 footer > a { display: none; }
 /* Clear of the darkest reed, as is the wide gap above: with larger text the links go to a row of their own. */
@@ -122,15 +119,16 @@ footer > a { display: none; }
 /* The painting no longer fits beside the text: the bird stays at the top, the reeds at the end. */
 @media (max-width: 1120px) {
   .sheet > .art { display: none; }
-  .hero > .art, .credit > .art { display: block; }
+  .hero > .art, .credit { display: block; }
   .hero .brush, .credit .brush { position: absolute; }
   .hero { --wide: max(440px, 72vw); position: relative; margin-right: calc(-1 * var(--margin)); padding: 40px var(--margin) 44px 0; }
   .hero .brush { top: calc(-.225 * var(--wide)); right: calc(-.493 * var(--wide)); width: var(--wide); mask-image: url(/ink.webp), linear-gradient(#000 56%, transparent 66%); mask-composite: intersect; }
   .lead { max-width: 14em; }
   .film, .notes, .details { width: 100%; }
   .notes { padding-top: 64px; }
-  .credit { width: auto; min-height: min(176px + 74vw, 660px); margin: 64px calc(-1 * var(--margin)) 0; padding: 0 var(--margin); }
-  .credit .brush { bottom: 0; left: 0; width: min(112vw, 700px); mask-image: url(/ink.webp), linear-gradient(transparent 64%, #000 74%); mask-composite: intersect; }
+  /* As tall as what its mask leaves of the painting: the last 36%. */
+  .credit { --wide: min(112vw, 700px); position: relative; height: calc(.36 * 2048 / 885 * var(--wide)); margin: 64px calc(-1 * var(--margin)) 0; }
+  .credit .brush { bottom: 0; left: 0; width: var(--wide); mask-image: url(/ink.webp), linear-gradient(transparent 64%, #000 74%); mask-composite: intersect; }
   footer { column-gap: 28px; padding: 32px 0; border-top: 1px solid var(--rule); font-size: 14px; }
   footer > a { display: block; }
   footer p, footer nav { color: var(--quiet); }

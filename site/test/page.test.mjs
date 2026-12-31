@@ -239,6 +239,13 @@ test("the focus is marked on the film's sign, never as a frame around the film",
   assert.match(css, /\.film button:focus-visible svg \{ outline: 2px solid/);
 });
 
+test("the reeds end the page without a caption, and no heading skips a level", () => {
+  assert.match(html, /<div class="credit">\s*<div class="art" aria-hidden="true"><span class="brush"><\/span><\/div>\s*<\/div>\s*<\/main>/);
+  assert.doesNotMatch(html, /Barren Tree|Musashi/);
+  const levels = [...html.matchAll(/<h([1-6])\b/g)].map(([, level]) => +level);
+  assert.deepEqual(levels, [1, 2, 2, 2, 2]);
+});
+
 test("every file that the page names is there", () => {
   const css = readFileSync(new URL("style.css", site), "utf8");
   const files = [...html.matchAll(/(?:href|src)="\/([\w./-]+)"/g), ...css.matchAll(/url\(\/([\w./-]+)\)/g)].map(([, name]) => name).filter((name) => name !== "download");
