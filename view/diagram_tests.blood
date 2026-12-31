@@ -205,3 +205,22 @@ test "every line of a diagram is painted, few or many" {
         assert n > 0 && d.w.slab.v.decl.strokes.len() == n
     }
 }
+test "cached diagrams update when theme, width or source changes" {
+    let d = open(FLOW)
+    assert paints(d, "Start") && paints(d, "Finish")
+    let light_ink = brightness(d, "Start")
+    // Redraw hits the cache and keeps the exact same drawing.
+    draw_once(mut d)
+    assert paints(d, "Start") && brightness(d, "Start") == light_ink
+    // Theme toggle invalidates the cache key and repaints in the other mode's ink.
+    d.app.config.light = !d.app.config.light
+    draw_once(mut d)
+    assert paints(d, "Start") && brightness(d, "Start") != light_ink
+    // Editing the diagram updates its labels.
+    let _ = d.app.files[0].doc.enter(0, 0)
+    d.app.files[0].doc.select_block()
+    let _ = d.app.files[0].doc.type_text("flowchart LR\n  A[Begin] --> B[End]")
+    d.app.files[0].doc.leave()
+    draw_once(mut d)
+    assert paints(d, "Begin") && paints(d, "End") && !paints(d, "Start")
+}

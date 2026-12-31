@@ -63,10 +63,12 @@ pub fn run_pieces(runs: Vec<shrike.blocks.Run>, block: u64 = 0) -> Vec<Piece> {
 
 /// Cuts `text` into words, spaces and emoji, each looking like `base`.
 priv fn push_words(mut out: Vec<Piece>, text: str, base: Piece) {
+    let b: [u8] = text
     let at: u64 = 0
-    while at < text.len() {
-        let is_space = is_gap(text.byte(at))
-        let end = std.text.skip_bytes(text, at) { b => is_gap(b) == is_space }
+    while at < b.len() {
+        let is_space = is_gap(b[at])
+        let end = at + 1
+        while end < b.len() && is_gap(b[end]) == is_space { end += 1 }
         if is_space || !may_hold_emoji(text[at..end]) {
             out.push(Piece { text: text[at..end].clone(), is_space, ..base.clone() })
         } else {
@@ -97,7 +99,7 @@ fn Piece.is_plain(p: Piece) -> bool { p.image is .None && !p.whole && p.src.len(
 /// The part `from..to` of `p`, `w` wide.
 fn Piece.part(p: Piece, from: u64, to: u64, w: f32) -> Piece {
     let src = if p.is_plain() { md.Span { start: p.src.start + from, end: p.src.start + to } } else { p.src }
-    Piece { text: p.text[from..to].clone(), src, w, ..p.clone() }
+    Piece { text: p.text[from..to].clone(), src, style: p.style, link: p.link.clone(), w, hard: p.hard, is_space: p.is_space, ink: p.ink, tone: p.tone, image: p.image.clone(), picture: p.picture, h: p.h, whole: p.whole }
 }
 
 priv fn is_gap(b: u8) -> bool { b == ' ' || b == '\t' }
@@ -105,7 +107,11 @@ priv fn is_gap(b: u8) -> bool { b == ' ' || b == '\t' }
 /// Cuts words wider than `max_w` (URLs, unspaced scripts) into parts that fit,
 /// between whole characters.
 pub fn split_wide(move pieces: Vec<Piece>, max_w: f32, measure: (str, shrike.blocks.RunStyle) -> f32) -> Vec<Piece> {
-    let out: Vec<Piece> = []
+    let needs_split = for p in pieces {
+        if p.w > max_w && !p.hard && !p.is_space && !(p.ink is .Emoji) && p.image is .None { break true }
+    } else { false }
+    if !needs_split { return pieces }
+    let out = Vec.with_capacity<Piece>(pieces.len() + 4)
     for p in move pieces {
         if p.w <= max_w || p.hard || p.is_space || p.ink is .Emoji || p.image is .Some(_) {
             out.push(move p)

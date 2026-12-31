@@ -39,4 +39,4 @@ priv fn is_emoji(cluster: str) -> bool {
 
 /// A quick no for ordinary text: every emoji has a byte of 0xE2 or more. (The
 /// two below that range, © and ®, need U+FE0F, which starts with 0xEF.)
-priv fn may_hold_emoji(text: str) -> bool { std.text.skip_bytes(text, 0) { b => b < 0xE2 } < text.len() }
+pub fn may_hold_emoji(text: str) -> bool { std.text.skip_bytes(text, 0) { b => b < 0xE2 } < text.len() }

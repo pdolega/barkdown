@@ -37,7 +37,9 @@ fn draw_once(mut d: Desk) {
     shrike.app.turn_page(mut d.w, mut d.app)
     d.w.invalidate()
     let drawn: Vec<shrike.state.Drawn> = []
-    let _ = d.w.step_with(d.app, mut d.sh, ui.OutlineText {}, |app, mut v| drawn = shrike.view.draw_noting(app, mut v))
+    let diagrams: Vec<shrike.state.CachedDiagram> = []
+    let _ = d.w.step_with(d.app, mut d.sh, ui.OutlineText {}, |app, mut v| drawn = shrike.view.draw_noting_with(app, mut diagrams, mut v))
+    if !diagrams.is_empty() { d.app.files[d.app.active].page.cache_diagrams(move diagrams) }
     shrike.app.learn_page(mut d.w, mut d.app, drawn, true)
 }
 

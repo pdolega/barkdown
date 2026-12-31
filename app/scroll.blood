@@ -17,7 +17,9 @@ pub fn draw_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     // Only asks what an input would do and is thrown away: what is on screen stays.
     if w.draft.is_probe { return shrike.view.draw(app, mut w.draft) }
     turn_page(mut w, mut app)
-    let drawn = shrike.view.draw_noting(app, mut w.draft)
+    let diagrams: Vec<shrike.state.CachedDiagram> = []
+    let drawn = shrike.view.draw_noting_with(app, mut diagrams, mut w.draft)
+    if !diagrams.is_empty() { app.files[app.active].page.cache_diagrams(move diagrams) }
     // `ui` may ask for the same page again, once it has measured words that are new
     // to it, and does not say so. So no draw is the last one before `settle_page`.
     learn_page(mut w, mut app, drawn, false)

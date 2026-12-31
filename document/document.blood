@@ -20,7 +20,13 @@ pub struct Document {
 priv const RECENT: u64 = 16
 
 pub fn Document.new(text: str) -> Document {
-    Document { text: text.clone(), blocks: shrike.blocks.parse_blocks(text), word_count: words_from(text, 0, text.len()) }
+    Document.from_owned(text.clone())
+}
+
+fn Document.from_owned(move text: str) -> Document {
+    let blocks = shrike.blocks.parse_blocks(text)
+    let word_count = words_from(text, 0, text.len())
+    Document { text: move text, blocks, word_count }
 }
 
 /// What to draw of block `ix`.
@@ -53,10 +59,12 @@ pub fn Document.words(d: Document) -> u64 { d.word_count }
 
 /// How many words start in `from..to` of `text`, or as far as it goes.
 priv fn words_from(text: str, from: u64, to: u64) -> u64 {
+    let b: [u8] = text
+    let end = std.num.min(to, b.len())
     let n: u64 = 0
-    let in_word = from > 0 && !std.text.is_ascii_space(text.byte(from - 1))
-    for i in from..std.num.min(to, text.len()) {
-        let blank = std.text.is_ascii_space(text.byte(i))
+    let in_word = from > 0 && !std.text.is_ascii_space(b[from - 1])
+    for i in from..end {
+        let blank = std.text.is_ascii_space(b[i])
         if !blank && !in_word { n += 1 }
         in_word = !blank
     }
@@ -165,6 +173,7 @@ priv fn apply(mut d: Document, change: Vec<Patch>) {
     } else {
         for p in places { d.word_count = d.word_count - words_from(d.text, p.from, p.old_to + 1) + words_from(out, p.new_from, p.new_to + 1) }
     }
+    snapshot_known(mut d)
     if d.kept.len() >= RECENT { d.kept.drop_front(1) }
     d.kept.push(shrike.blocks.update_places(mut d.blocks, d.text, out, places))
     d.text = move out
@@ -208,11 +217,28 @@ priv fn add_code_line(mut d: Document, ix: u64) {
 /// Whether block `ix` is a fenced code block with its closing fence.
 priv fn is_closed_fence(d: Document, ix: u64) -> bool {
     if !d.blocks[ix].kind.is_code() { return false }
-    let src = d.text[d.blocks[ix].start..content_end(d, ix)].trim()
-    if !src.contains("\n") || !src.starts_with("```") && !src.starts_with("~~~") { return false }
-    // The closing fence is on a line of its own and at least as long as the opening one.
-    let mark = src.byte(0)
-    is_only_marks(src, shrike.source.line_start(src, src.len()), mark) && src.ends_with(src[0..shrike.source.run_len(src, 0, src.len(), mark)])
+    let b: [u8] = d.text
+    let a = d.blocks[ix].start
+    let end = content_end(d, ix)
+    while a < end && std.text.is_ascii_space(b[a]) { a += 1 }
+    while end > a && std.text.is_ascii_space(b[end - 1]) { end -= 1 }
+    if a >= end { return false }
+    if b[a] >= 128 || b[end - 1] >= 128 {
+        let src = d.text[a..end].trim()
+        if !src.contains("\n") || !src.starts_with("```") && !src.starts_with("~~~") { return false }
+        let mark = src.byte(0)
+        return is_only_marks(src, shrike.source.line_start(src, src.len()), mark) && src.ends_with(src[0..shrike.source.run_len(src, 0, src.len(), mark)])
+    }
+    if end - a < 3 { return false }
+    let mark = b[a]
+    if (mark != '`' && mark != '~') || b[a + 1] != mark || b[a + 2] != mark { return false }
+    if std.bytes.find_byte(b, a, end, '\n') >= end { return false }
+    let open_len = shrike.source.run_len(d.text, a, end, mark)
+    let last_line = shrike.source.line_start(d.text, end)
+    let close_start = shrike.source.skip_spaces(d.text, last_line, end)
+    if close_start - last_line >= 4 { return false }
+    let close_len = shrike.source.run_len(d.text, close_start, end, mark)
+    close_start + close_len == end && close_len >= open_len
 }
 
 /// Whether the last line of `src`, from `at`, is a run of `mark` and nothing else.

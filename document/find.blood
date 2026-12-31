@@ -14,6 +14,9 @@ pub struct Find {
     note: str = ""
     /// Byte ranges of every match.
     hits: Vec<(u64, u64)> = []
+    /// Document version and query that `hits` was computed for.
+    version: u64 = 0
+    hits_query: str = ""
     /// The current match, when there are any.
     at: u64 = 0
     /// Where the search starts from when the query changes.
@@ -39,11 +42,19 @@ pub fn Document.has_selected_line(d: Document) -> bool {
 
 pub fn Find.has_match(f: Find) -> bool { !f.hits.is_empty() }
 
+/// Recomputes `f.hits` only when the document version or query changed.
+priv fn Find.refresh(mut f: Find, d: Document) {
+    if f.version == d.version && f.hits_query == f.query { return }
+    f.hits = find_all(d.text, f.query)
+    f.version = d.version
+    f.hits_query = f.query.clone()
+}
+
 /// Looks for `query` and selects the first match from where the search began.
 pub fn Find.search(mut f: Find, mut d: Document, query: str) {
     f.query = query.clone()
     f.note = ""
-    f.hits = find_all(d.text, query)
+    f.refresh(d)
     f.at = f.hits.find_index({ hit => hit.0 >= f.origin }) ?? 0
     show(mut f, mut d)
 }
@@ -51,7 +62,7 @@ pub fn Find.search(mut f: Find, mut d: Document, query: str) {
 /// Selects the next (or previous) match, around the ends of the document.
 pub fn Find.step(mut f: Find, mut d: Document, forward: bool) {
     f.note = ""
-    f.hits = find_all(d.text, f.query)
+    f.refresh(d)
     let n = f.hits.len()
     if n == 0 { return }
     let here = d.selection()
@@ -78,7 +89,7 @@ pub fn Find.is_showing(f: Find, d: Document) -> bool { f.shown is .Some(_) && f.
 /// Replaces the match shown and goes on to the next. When another place is
 /// selected, it only shows the next match: nothing is replaced unseen.
 pub fn Find.replace(mut f: Find, mut d: Document) {
-    f.hits = find_all(d.text, f.query)
+    f.refresh(d)
     if !f.is_showing(d) || f.at >= f.hits.len() { return f.step(mut d, true) }
     let hit = f.hits[f.at]
     if d.selection() != .Some(hit) { return f.step(mut d, true) }
@@ -92,11 +103,12 @@ pub fn Find.replace(mut f: Find, mut d: Document) {
 
 /// Replaces every match, as one step.
 pub fn Find.replace_all(mut f: Find, mut d: Document) {
-    let found = find_all(d.text, f.query)
+    f.refresh(d)
+    let found = f.hits.clone()
     if found.is_empty() { return f.search(mut d, f.query.clone()) }
     d.replace(found, f.with)
     f.replaced += 1
-    f.hits = find_all(d.text, f.query)
+    f.refresh(d)
     f.at = 0
     f.shown = .None
     f.note = "${found.len()} replaced"

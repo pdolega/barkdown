@@ -87,6 +87,12 @@ pub fn draw(app: shrike.state.App, mut v: ui.View<Msg>) { let _ = draw_noting(ap
 
 /// Draws the window. Answers how tall the blocks came out that were drawn.
 pub fn draw_noting(app: shrike.state.App, mut v: ui.View<Msg>) -> Vec<shrike.state.Drawn> {
+    let diagrams: Vec<shrike.state.CachedDiagram> = []
+    draw_noting_with(app, mut diagrams, mut v)
+}
+
+/// Draws the window, also collecting newly laid-out Mermaid scenes for caching.
+pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.CachedDiagram>, mut v: ui.View<Msg>) -> Vec<shrike.state.Drawn> {
     let look = app.look()
     bind_keys(app, mut v)
     let window_w = v.vp().w
@@ -111,7 +117,7 @@ pub fn draw_noting(app: shrike.state.App, mut v: ui.View<Msg>) -> Vec<shrike.sta
                 let (outside, inside) = if reading { (0.0f32, margin) } else { (margin, 0.0f32) }
                 v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(outside, 0.0) }) { mut v =>
                     noting(v.open_col("blocks", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug, pad: ui.Insets { left: inside, top, right: inside, bottom: if reading { TOP_PAD } else { 0.0 }, specified: true } }), mut v) { mut v =>
-                        page = draw_blocks(app, width, top, mut drawn, mut v)
+                        page = draw_blocks(app, width, top, mut drawn, mut diagrams, mut v)
                         // While writing it is a node of its own, for Shift+click.
                         if !reading {
                             v.spacer("under", .Fill, .Fixed(TOP_PAD))
@@ -185,7 +191,7 @@ priv struct PageDrawing {
 
 /// Draws the blocks near the visible part and leaves room for the others, the
 /// first one `top` from the upper end of the column.
-priv fn draw_blocks(app: shrike.state.App, width: f32, top: f32, mut drawn: Vec<shrike.state.Drawn>, mut v: ui.View<Msg>) -> PageDrawing {
+priv fn draw_blocks(app: shrike.state.App, width: f32, top: f32, mut drawn: Vec<shrike.state.Drawn>, mut diagrams: Vec<shrike.state.CachedDiagram>, mut v: ui.View<Msg>) -> PageDrawing {
     let out = PageDrawing {}
     let y = top
     let i: u64 = 0
@@ -194,7 +200,7 @@ priv fn draw_blocks(app: shrike.state.App, width: f32, top: f32, mut drawn: Vec<
     while i < n {
         if !app.is_reading() && app.file().doc.editor is .Some(e) && e.block == i {
             // The gap is the space after its block, which itself renders.
-            let h: f32 = if e.is_gap() { draw_rendered(app, i, width, mut v).1 } else { 0.0 }
+            let h: f32 = if e.is_gap() { draw_rendered(app, i, width, mut diagrams, mut v).1 } else { 0.0 }
             h += draw_edited(app, e, width, mut drawn, mut v)
             drawn.push(shrike.state.Drawn { ix: i, height: h, editor: edited_blocks(app.file()) })
             y += h
@@ -210,7 +216,7 @@ priv fn draw_blocks(app: shrike.state.App, width: f32, top: f32, mut drawn: Vec<
             y += h
             i = to
         } else {
-            let (rows, h) = draw_rendered(app, i, width, mut v)
+            let (rows, h) = draw_rendered(app, i, width, mut diagrams, mut v)
             drawn.push(shrike.state.Drawn { ix: i, height: h })
             if app.is_reading() { out.blocks.push(PageBlock { ix: i, top: y, rows: move rows }) }
             y += h
@@ -253,7 +259,7 @@ priv fn space_after(app: shrike.state.App, ix: u64) -> f32 {
 
 /// Block `ix` rendered; a click focuses it at the character under the pointer.
 /// While reading, it answers its rows and height, and the column takes clicks.
-priv fn draw_rendered(app: shrike.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) -> (Vec<shrike.layout.RenderedRow>, f32) {
+priv fn draw_rendered(app: shrike.state.App, ix: u64, width: f32, mut diagrams: Vec<shrike.state.CachedDiagram>, mut v: ui.View<Msg>) -> (Vec<shrike.layout.RenderedRow>, f32) {
     let ink = Pen { app, block: ix }
     let space = space_after(app, ix)
     let node = app.file().doc.node(ix)
@@ -262,14 +268,15 @@ priv fn draw_rendered(app: shrike.state.App, ix: u64, width: f32, mut v: ui.View
     // there lands in the block above instead of in a dead strip.
     noting(v.open_col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(space) }), mut v) { mut v =>
         if !is_marked(app, ix) {
-            h = ink.render(node, Spot { width }, mut v)
+            h = ink.render(move node, Spot { width }, mut v)
         } else {
             noting(v.open_stack("marked", ui.Box { w: .Fill, h: .Hug }), mut v) { mut v =>
-                noting(v.open_col("body", ui.Box { w: .Fill }), mut v) { mut v => h = ink.render(node, Spot { width }, mut v) }
+                noting(v.open_col("body", ui.Box { w: .Fill }), mut v) { mut v => h = ink.render(move node, Spot { width }, mut v) }
                 draw_marks(app, ix, ink.rows, mut v)
             }
         }
     }
+    if !ink.diagrams.is_empty() { diagrams.append_move(std.mem.take(mut ink.diagrams)) }
     if app.is_reading() { return (std.mem.take(mut ink.rows), h + space) }
     v.on_input(|move ev| rendered_reply(ix, ink.rows, app.hover, app.file().doc.editor is .Some(_), move ev))
     ([], h + space)
