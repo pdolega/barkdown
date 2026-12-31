@@ -53,6 +53,14 @@ pub fn focus_target(app: shrike.state.App) -> ui.Id {
     if f.doc.home() is .Some(block) { block_id(block) } else { ui.Id.none() }
 }
 
+/// The same as far as it is in sight, where alone it can have the keyboard. For the block
+/// with the caret another one will do: it passes typing on to the caret.
+pub fn focus_in_sight(app: shrike.state.App) -> ui.Id {
+    let id = focus_target(app)
+    let f = app.file()
+    if f.doc.home() is .Some(home) && id == block_id(home) { block_id(f.page.nearest_in_sight(home, edited_blocks(f))) } else { id }
+}
+
 /// How wide the text is in a window `window_w` wide, and what else decides how
 /// tall blocks are.
 pub fn page_setting(app: shrike.state.App, window_w: f32) -> shrike.state.Setting {

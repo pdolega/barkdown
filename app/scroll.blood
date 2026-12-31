@@ -285,6 +285,8 @@ priv fn put_caret(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     let is_back = std.mem.replace(mut app.back_to_find, false)
     let was = if shrike.view.list_field(app) == .Some(w.focused()) { app.box_caret } else if is_back && is_in_find(w, app) && app.find_caret.of == w.focused() { app.find_caret } else { return }
     if was.caret is .None { return }
+    // Not when a key that waited has selected something since.
+    if is_back && w.eph.selection is .Some(s) && s.field == w.focused() && s.anchor != s.head { return }
     w.eph.caret = was.caret
     w.eph.selection = was.selection
 }

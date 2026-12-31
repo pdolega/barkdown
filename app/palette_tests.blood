@@ -295,7 +295,7 @@ test "a screen reader is told what Enter does" {
         let t = shrike.app.Turn {}
         turns(mut h, mut t, 12)
         h.app.open_palette()
-        for (query, says) in [("", "New File, cmd+n, 1 of 20"), ("width", "Change Text Width, 1 of 1"), ("untitled", "Untitled, open file, 1 of 1"), ("zz", "No matching commands or open files")] {
+        for (query, says) in [("", "New File, cmd+n, 1 of 20"), ("width", "Change Text Width, 1 of 1"), ("untitled", "Untitled, open file, not saved to a file, 1 of 1"), ("zz", "No matching commands or open files")] {
             h.app.search_palette(query)
             turns(mut h, mut t, 1)
             assert t.told == says
@@ -476,5 +476,187 @@ test "moving on to another file with the commands saves the one before" {
         hit(mut d, .Enter, PLAIN)
         for job in move std.mem.take(mut d.app.work) { shrike.app.perform(mut d.app, job) }
         assert title(d) == "b.md" && std.sys.Fs.read_text("/d/a.md")?.contains("my ")
+    }
+}
+/// Cmd+K, `query`, the key that ends that, and `text` right behind it in one go.
+fn call_and_type(mut h: Held, query: str, key: i32, text: str) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    key_in(mut h, 107, WITH_CMD)
+    type_in(mut h, query)
+    let events: Vec<(u32, u32, i32, i32)> = [(ui.engine.EV_KEY, 0, key, 0), (ui.engine.EV_KEY_UP, 0, key, 0)]
+    for i in 0..text.len() { events.push((ui.engine.EV_TEXT, 0, 0, text.byte(i).to_i32())) }
+    batch(mut h, events)
+}
+fn type_in(mut h: Held, text: str) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } { for i in 0..text.len() { act(mut h, ui.engine.EV_TEXT, 0, text.byte(i).to_i32()) } }
+
+test "keys right behind the one that closes the commands find the caret of the find box" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // Escape, and Enter on Zoom Out.
+        for key in [27i32, 13] {
+            let h = held("fox fox")
+            defer h.r.close()
+            key_in(mut h, 114, WITH_CMD)
+            type_in(mut h, "fox")
+            key_in(mut h, 9)
+            type_in(mut h, "old")
+            // Cmd+A: what is typed next replaces it.
+            key_in(mut h, 97, WITH_CMD)
+            call_and_type(mut h, "out", key, "new")
+            key_in(mut h, 13)
+            assert h.app.file().doc.text == "new fox"
+        }
+        let h = held("test")
+        defer h.r.close()
+        key_in(mut h, 102, WITH_CMD)
+        type_in(mut h, "tst")
+        // The left arrow, twice.
+        for _ in 0..2 { key_in(mut h, 63234) }
+        call_and_type(mut h, "out", 27, "e")
+        assert h.app.file().find is .Some(f) && f.query == "test"
+        type_in(mut h, "x")
+        assert h.app.file().find is .Some(g) && g.query == "texst"
+    }
+}
+test "keys right behind the one that closes a box reach a caret that is far away" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for key in [27i32, 13] {
+            let h = held("ant bee cat\n\n${lines(250)}")
+            defer h.r.close()
+            click_on(mut h, "bee")
+            held_at(mut h, ui.engine.EV_MOVE, 400.0, 300.0)
+            act(mut h, ui.engine.EV_SCROLL, 0, -20000 * 16)
+            assert seen_at(mut h, shrike.view.scroll_id()).1 > 3000.0
+            call_and_type(mut h, "out", key, "xy")
+            type_in(mut h, "z")
+            assert h.app.file().doc.text.starts_with("ant xyzbee cat\n")
+        }
+    }
+}
+test "keys right behind the one that closes About go into the text" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee")
+        defer h.r.close()
+        click_on(mut h, "bee")
+        key_in(mut h, 107, WITH_CMD)
+        type_in(mut h, "about")
+        key_in(mut h, 13)
+        assert h.app.about
+        batch(mut h, [(ui.engine.EV_KEY, 0, 27, 0), (ui.engine.EV_KEY_UP, 0, 27, 0), (ui.engine.EV_TEXT, 0, 0, 120), (ui.engine.EV_TEXT, 0, 0, 121)])
+        type_in(mut h, "z")
+        assert !h.app.about && h.app.file().doc.text == "ant xyzbee"
+    }
+}
+test "an answer to the question about unsaved text closes the commands, and Cancel offers About again" {
+    let app = showing("text")
+    app.files[0].doc.file.dirty = true
+    app.leaving = .Some(shrike.state.Leaving { only: .Some(0), asking: 0 })
+    let d = open_in(move app, 800.0, 600.0)
+    call_for(mut d, "about")
+    let bar = ui.key("root").child("leaving")
+    click(mut d, bar.child("cancel"))
+    assert d.app.leaving is .None && offered(d) == "[«About» Shrike]"
+    hit(mut d, .Escape, PLAIN)
+    d.app.leaving = .Some(shrike.state.Leaving { only: .Some(0), asking: 0 })
+    settle(mut d)
+    call_for(mut d, "the")
+    click(mut d, bar.child("save"))
+    assert offered(d) == "closed" && d.app.work.len() == 1
+}
+test "a choice in sight stays there in a scrolled list when a file is closed" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("group${i}.md", "x") for i in 0..16u64])?
+        call_for(mut d, "group")
+        for _ in 0..4 { hit(mut d, .Down, PLAIN) }
+        d.app.roll_palette(4.0)
+        settle(mut d)
+        assert offered(d).starts_with("[«group»4.md")
+        d.app.remove(1)
+        settle(mut d)
+        assert offered(d).starts_with("[«group»4.md")
+    }
+}
+test "the next file of just one keeps the caret of the find box" {
+    for query in ["next file", "previous file"] {
+        let d = open("test")
+        hit(mut d, .Char { ch: 'f' }, CMD)
+        say(mut d, "tst")
+        for _ in 0..2 { hit(mut d, .Left, PLAIN) }
+        call_for(mut d, query)
+        hit(mut d, .Enter, PLAIN)
+        say(mut d, "e")
+        assert d.app.file().find is .Some(f) && f.query == "test"
+    }
+}
+test "a long shortcut shows wherever there is room for it" {
+    let app = showing("text")
+    app.config = shrike.config.parse("toggle_theme = ctrl+cmd+opt+shift+right\nsidebar = on\n")
+    let d = open_in(move app, 420.0, 600.0)
+    call_for(mut d, "theme")
+    let row = palette_panel().index(0)
+    let (keys, whole) = (rect(d, row.child("keys")), rect(d, row))
+    assert text_of(d, row.child("keys")) == "ctrl+cmd+opt+shift+right" && text_of(d, row.child("found")) == "Theme"
+    assert keys.x + keys.w <= whole.x + whole.w && rect(d, row.child("after")).x + rect(d, row.child("after")).w <= keys.x
+}
+fn fitted(name: str, from: u64, to: u64, cells: u64) -> str {
+    let (first, last) = shrike.view.whole_letters(name, from, to)
+    let (before, found, after) = shrike.view.fit_around(name, first, last, cells)
+    assert before.str_width() + found.str_width() + after.str_width() <= cells
+    "${before}|${found}|${after}"
+}
+test "names with the same long match are told apart, and letters stay whole" {
+    assert fitted("a-123456789012345.md", 2, 17, 17) == "a-|12345678901…|.md"
+    assert fitted("b-長い名前のテスト.md", 2, 26, 17).starts_with("b-|長い名前")
+    assert fitted("plan.md", 0, 4, 20) == "|plan|.md" && fitted("New File", 0, 0, 20) == "||New File"
+    for cells in 0u64..12 { let _ = fitted("some-long-name-here.md", 5, 9, cells) }
+    // A scientist is a woman and a microscope; an accent belongs to its letter.
+    let scientist = "\u{1F469}\u{200D}\u{1F52C}"
+    assert fitted("${scientist}.md", 0, 4, 20) == "|${scientist}|.md"
+    assert fitted("cafe\u{301}.md", 0, 4, 20) == "|cafe\u{301}|.md" && fitted("cafe\u{301}.md", 1, 3, 20) == "c|af|e\u{301}.md"
+}
+test "a better place is found inside one that is worse" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("unplan-plan.md", "x"), ("unplan-plan-plan.md", "x")])?
+        call_for(mut d, "plan-plan")
+        assert offered(d) == "[unplan-«plan-plan».md (/d)] | un«plan-plan».md (/d)"
+    }
+}
+test "waiting keys that move, delete or go to the end do so in the find box" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // At the end of "fox", all keys in one go but the last.
+        let h = held("fox foxxyz")
+        defer h.r.close()
+        key_in(mut h, 102, WITH_CMD)
+        type_in(mut h, "fox")
+        call_and_type(mut h, "o", 27, "xy")
+        type_in(mut h, "z")
+        assert h.app.file().find is .Some(f) && f.query == "foxxyz"
+        // Cmd+A waits behind Escape.
+        key_in(mut h, 107, WITH_CMD)
+        batch(mut h, [(ui.engine.EV_KEY, 0, 27, 0), (ui.engine.EV_KEY_UP, 0, 27, 0), (ui.engine.EV_KEY, WITH_CMD, 97, 0), (ui.engine.EV_KEY_UP, 0, 97, 0)])
+        type_in(mut h, "test")
+        assert h.app.file().find is .Some(g) && g.query == "test"
+        // Backspace does, with the caret behind "te".
+        for _ in 0..2 { key_in(mut h, 63234) }
+        key_in(mut h, 107, WITH_CMD)
+        batch(mut h, [(ui.engine.EV_KEY, 0, 27, 0), (ui.engine.EV_KEY_UP, 0, 27, 0), (ui.engine.EV_KEY, 0, 127, 0), (ui.engine.EV_KEY_UP, 0, 127, 0)])
+        type_in(mut h, "o")
+        assert h.app.file().find is .Some(k) && k.query == "tost"
+    }
+}
+test "keys right behind the one that opens a file reach its caret far away" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee cat\n\n${lines(250)}")
+        defer h.r.close()
+        click_on(mut h, "bee")
+        held_at(mut h, ui.engine.EV_MOVE, 400.0, 300.0)
+        act(mut h, ui.engine.EV_SCROLL, 0, -20000 * 16)
+        h.app.files[0].doc.file.path = .Some("/d/far.md")
+        let first = h.app.file().id
+        // Cmd+N, and back.
+        key_in(mut h, 110, WITH_CMD)
+        assert h.app.file().id != first
+        type_in(mut h, "other")
+        call_and_type(mut h, "far.md", 13, "xy")
+        type_in(mut h, "z")
+        assert h.app.file().id == first && h.app.file().doc.text.starts_with("ant xyzbee cat\n")
     }
 }

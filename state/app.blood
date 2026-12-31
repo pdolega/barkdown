@@ -106,6 +106,9 @@ pub fn App.close_boxes(mut app: App) {
 
 pub fn App.has_box(app: App) -> bool { app.switcher is .Some(_) || app.headings is .Some(_) || app.palette is .Some(_) || app.about }
 
+/// Whether the find box gets its caret back, now that nothing lies over it.
+pub fn App.waits_for_find(app: App) -> bool { app.back_to_find && app.file().scroll.focus_turns > 0 && !app.has_box() && app.file().in_find && app.file().find is .Some(_) && app.find_caret.caret is .Some(_) }
+
 /// Whether the sidebar shows.
 pub fn App.has_sidebar(app: App) -> bool { app.config.sidebar ?? (app.files.len() > 1) }
 

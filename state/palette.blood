@@ -71,7 +71,10 @@ pub fn App.refresh_palette(mut app: App) {
     if now != p.hits {
         let last = std.num.max(now.len(), 1) - 1
         let same: Option<u64> = if p.at < p.hits.len() { now.find_index({ t => t == p.hits[p.at] }) } else { .None }
-        p.at = same ?? std.num.min(p.at, last)
+        let at = same ?? std.num.min(p.at, last)
+        // A scrolled list goes along, so a choice in sight stays there.
+        if p.top is .Some(top) { p.top = .Some(std.num.max(top + at.to_f32() - p.at.to_f32(), 0.0)) }
+        p.at = at
         p.hits = move now
     }
     app.palette = .Some(move p)
@@ -80,7 +83,14 @@ pub fn App.refresh_palette(mut app: App) {
 /// The best place of `query` in `name`: its rank, and from where to where it goes.
 pub fn fit(name: str, query: str) -> Option<(u64, u64, u64)> {
     let best: Option<(u64, u64, u64)> = .None
-    for (from, to) in shrike.document.matches(name, query, name.len()) {
+    let at: u64 = 0
+    // From each letter on, as one place may begin inside another.
+    while at < name.len() {
+        let found = shrike.document.matches(name[at..].clone(), query, 1)
+        if found.is_empty() { break }
+        let (from, to) = (at + found[0].0, at + found[0].1)
+        at = from + 1
+        while at < name.len() && !name.is_char_boundary(at) { at += 1 }
         let rank: u64 = if from == 0 && to == name.len() { 0 } else if from == 0 { 1 } else if is_in_word(name, from) { 3 } else { 2 }
         if best is .Some((r, _, _)) && r <= rank { continue }
         best = .Some((rank, from, to))
@@ -139,9 +149,10 @@ pub fn App.palette_spoken(app: App, p: Palette, i: u64) -> str {
     let more = match p.hits[i] {
         .Run(command) => app.config.keys_text(command)
         .File(id) => {
+            let ix = app.find_file(id) ?? app.active
             // Told apart as in the sidebar.
-            let folder = if app.find_file(id) is .Some(ix) { app.folder_hint(ix) } else { "" }
-            if folder.is_empty() { "open file" } else { "open file in ${folder}" }
+            let folder = app.folder_hint(ix)
+            if app.files[ix].doc.file.path is .None { "open file, not saved to a file" } else if folder.is_empty() { "open file" } else { "open file in ${folder}" }
         }
     }
     "${app.name_of(p.hits[i])}${if more.is_empty() { "" } else { ", ${more}" }}"

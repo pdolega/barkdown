@@ -116,7 +116,8 @@ priv fn page_changed(mut app: App) {
     app.hover = ""
     app.status = ""
     app.close_boxes()
-    app.back_to_find = false
+    // With one file open, the next one is the same.
+    if app.on_page != app.file().id { app.back_to_find = false }
     app.reveal = true
     app.files[app.active].scroll.wait_for_focus()
 }
