@@ -297,6 +297,9 @@ priv fn retry_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App,
     if settled && app.back_to_find == .Done { app.back_to_find = .No }
     if settled || !id.is_none() && w.control(id) is .Some(_) {
         app.files[app.active].scroll.focus_turns = 0
+    } else if app.has_box() || app.file().in_find && app.file().find is .Some(_) {
+        // Never fall back to an editor while a Find field or overlay owns the keyboard.
+        return
     } else {
         // No caret, or its block is out of sight, maybe for good. Any block in
         // sight passes typing on to the caret, and that brings the caret back;
