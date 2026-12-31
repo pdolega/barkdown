@@ -42,9 +42,9 @@ priv fn source_line_at(text: str, at: u64, end: u64, code: bool, mut in_fence: b
         // Further paragraphs of an item are indented to stay under its text.
         if line.is_item { in_item = true } else if body == quoted && body < end { in_item = false }
         if line.is_item || in_item && line.level == 0 {
-            push_marker(mut line.lead, text, mark, quoted, std.num.max(body, quoted), end)
+            push_marker(mut line.lead, text, mark, quoted, std.num.max(body, quoted))
         } else {
-            push_marker(mut line.pieces, text, mark, quoted, std.num.max(body, quoted), end)
+            push_marker(mut line.pieces, text, mark, quoted, std.num.max(body, quoted))
         }
         push_styled(mut line.pieces, text, std.num.max(body, quoted), end, shrike.blocks.RunStyle { bold: line.level > 0, mono: is_row })
         line.is_blank = line.pieces.is_empty() && !line.is_item
@@ -67,7 +67,7 @@ priv fn push_quotes(mut out: Vec<Piece>, text: str, at: u64, end: u64) -> u64 {
 }
 
 /// The other markers before the line's own text, its bullet apart from the rest.
-priv fn push_marker(mut out: Vec<Piece>, text: str, mark: Option<shrike.source.ListMark>, at: u64, body: u64, end: u64) {
+priv fn push_marker(mut out: Vec<Piece>, text: str, mark: Option<shrike.source.ListMark>, at: u64, body: u64) {
     // Mono with any font: each marker is as wide as its characters are there,
     // which is where the rendered list puts its text.
     let faint = Piece { text: "", style: MONO, ink: .Mark }
