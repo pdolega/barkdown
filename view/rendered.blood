@@ -350,7 +350,7 @@ fn Pen.picture(p: Pen, target: str) -> Option<view shrike.pictures.Picture> from
 
 /// `runs` with the alt text of pictures that are not loaded in their place, to
 /// wrap like any other.
-priv fn Pen.without_missing_pictures(p: Pen, move runs: Vec<shrike.blocks.Run>) -> Vec<shrike.blocks.Run> {
+fn Pen.without_missing_pictures(p: Pen, move runs: Vec<shrike.blocks.Run>) -> Vec<shrike.blocks.Run> {
     if !runs.any({ r => r.image is .Some(_) }) { return runs }
     let out = Vec.with_capacity<shrike.blocks.Run>(runs.len())
     for r in move runs {

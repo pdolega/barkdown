@@ -120,15 +120,15 @@ priv fn Copying.take_plain(mut c: Copying, text: str, at: u64) {
     if from < to { c.take(text[text.floor_char_boundary(from - at)..text.floor_char_boundary(to - at)]) }
 }
 
-priv fn Copying.add(mut c: Copying, node: shrike.blocks.Node) {
-    match node {
-        .Heading { runs, .. } | .Para { runs } => c.add_runs(runs, "\n")
-        .Code { text, lines, .. } => c.add_lines(if text.ends_with("\n") { text[0..text.len() - 1] } else { text }, lines)
+priv fn Copying.add(mut c: Copying, move node: shrike.blocks.Node) {
+    match move node {
+        .Heading { runs, .. } | .Para { runs } => c.add_runs(move runs, "\n")
+        .Code { text, lines, .. } => c.add_lines(if text.ends_with("\n") { text[0..text.len() - 1] } else { text[0..] }, lines)
         .Raw { text, lines } => c.add_lines(text.trim_end(), lines)
         // A drawing is taken whole or not at all. One that cannot be drawn is code.
         .Diagram { text, lines, .. } => {
             let b = c.pen.app.file().doc.blocks[c.pen.block]
-            let code = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
+            let code = if text.ends_with("\n") { text[0..text.len() - 1] } else { text[0..] }
             // All of it reads the same either way, but for blank lines at its end.
             if c.lo <= b.start && c.hi >= b.end && code.len() == code.trim_end().len() { return c.add_lines(code, lines) }
             let _ = diagram_scene(text, diagram_style(true, std.f32.MAX)) catch {
@@ -139,18 +139,15 @@ priv fn Copying.add(mut c: Copying, node: shrike.blocks.Node) {
             if src.start < c.hi && src.end > c.lo { c.take(text.trim_end()) }
         }
         .Rule => ()
-        .Quote { children } => for child in children { c.add(child) }
-        .List { items, .. } => for item in items { for child in item.children { c.add(child) } }
+        .Quote { children } => for child in move children { c.add(move child) }
+        .List { items, .. } => for item in move items { for child in move item.children { c.add(move child) } }
         .Table { rows, .. } => {
             let columns = rows.fold(0u64) { most, row => std.num.max(most, row.len()) }
-            for row in rows { for ci in 0..columns {
-                let apart = if ci > 0 { "\t" } else { "\n" }
-                if ci < row.len() && !row[ci].runs.is_empty() {
-                    c.add_runs(row[ci].runs, apart)
-                    continue
-                }
-                c.new_line(apart)
-                c.take_plain("", c.pen.block_start() + row[std.num.min(ci, row.len() - 1)].start)
+            for row in move rows { for ci in 0..columns {
+                let runs = if ci < row.len() { std.mem.take(mut row[ci].runs) } else { [] }
+                let is_empty = runs.is_empty()
+                c.add_runs(move runs, if ci > 0 { "\t" } else { "\n" })
+                if is_empty { c.take_plain("", c.pen.block_start() + row[std.num.min(ci, row.len() - 1)].start) }
             } }
         }
     }
@@ -158,23 +155,17 @@ priv fn Copying.add(mut c: Copying, node: shrike.blocks.Node) {
 
 /// Lines of code, each at its place in the source.
 priv fn Copying.add_lines(mut c: Copying, text: str, lines: Vec<u64>) {
-    let (k, from) = (0u64, 0u64)
-    while from <= text.len() {
-        let end = shrike.source.line_end(text, from)
-        let at = c.pen.line_at(lines, k)
+    let k: u64 = 0
+    for line in std.text.split_views(text, "\n") {
         c.new_line("\n")
-        c.take_plain(text[from..end], at)
-        from = end + 1
+        c.take_plain(line, c.pen.line_at(lines, k))
         k += 1
     }
 }
 
-priv fn Copying.add_runs(mut c: Copying, runs: Vec<shrike.blocks.Run>, apart: str) {
+priv fn Copying.add_runs(mut c: Copying, move runs: Vec<shrike.blocks.Run>, apart: str) {
     c.new_line(apart)
-    for run in runs {
-        // Its alt text stands for a picture that is not loaded.
-        if run.image is .Some(target) && c.pen.picture(target) is .None { for r in run.alt { c.add_run(r) } } else { c.add_run(run) }
-    }
+    for run in c.pen.without_missing_pictures(move runs) { c.add_run(run) }
 }
 
 priv fn Copying.add_run(mut c: Copying, run: shrike.blocks.Run) {
@@ -183,7 +174,8 @@ priv fn Copying.add_run(mut c: Copying, run: shrike.blocks.Run) {
     let skip = if c.begun || run.image is .Some(_) { 0 } else { std.text.skip_bytes(run.text, 0) { b => b == ' ' || b == '\t' } }
     if skip == run.text.len() && run.image is .None { return }
     c.begun = true
-    if run.image is .Some(target) && c.pen.picture(target) is .Some(p) && !p.id.is_none() { return }
+    // Its picture is drawn, not its text.
+    if run.image is .Some(_) { return }
     let at = c.pen.block_start() + run.src.start
     if run.is_plain() { return c.take_plain(run.text[skip..], at + skip) }
     // Written in another way than it reads: all or nothing.
