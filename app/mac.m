@@ -50,7 +50,7 @@ bool shrike_detach(void) {
     // normally do not tell the cases apart; on one that does the name stays.
     char *file = realpath(path, real) ?: path;
     char *name = strrchr(file, '/');
-    if (name && strcmp(name, "/shrike") == 0) {
+    if (file == real && strcmp(name, "/shrike") == 0) {
         name[1] = 'S';
         if (access(file, X_OK) != 0) name[1] = 's';
     }
