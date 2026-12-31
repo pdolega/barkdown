@@ -301,6 +301,8 @@ priv fn draw_edited(app: shrike.state.App, e: shrike.document.Editor, width: f32
     let is_covered = app.headings is .Some(_) && app.file().language_field() is .Some(l) && !l.is_new
     let field: Option<view shrike.state.LanguageField> = if is_covered { .None } else { app.file().language_field() }
     let layout = if last > e.block { lay_out_blocks(app.file(), e, h, look, width, mut v) } else { lay_out(e, language, look, width, plain, mut v) }
+    layout.caret_row = shrike.layout.row_of(layout.rows, e.sel.caret)
+    layout.caret_x = x_of(layout.rows[layout.caret_row], e.sel.caret, look, mut v)
     layout.goal_x = app.file().goal_x ?? layout.caret_x
     if layout.caret_row + 1 == layout.rows.len() { layout.below = offset_beside(app.file().doc, true, layout.goal_x, look, width, mut v) }
     if layout.caret_row == 0 { layout.above = offset_beside(app.file().doc, false, layout.goal_x, look, width, mut v) }

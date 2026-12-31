@@ -4,8 +4,8 @@ namespace shrike.view
 /// Where everything of the editor is. Clicks and arrow keys read it too.
 priv struct EditorLayout {
     rows: Vec<shrike.layout.SourceRow>
-    caret_row: u64
-    caret_x: f32
+    caret_row: u64 = 0
+    caret_x: f32 = 0.0
     serif: bool
     /// Laid out as code: every character as it is, no Markdown.
     plain: bool
@@ -76,9 +76,7 @@ priv fn lay_out_blocks(f: shrike.state.OpenFile, e: shrike.document.Editor, spac
         rows.append_move(move part)
         i = last + 1
     }
-    let caret_row = shrike.layout.row_of(rows, e.sel.caret)
-    let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)
-    EditorLayout { rows, caret_row, caret_x, serif: look.serif, plain: false, height: y, bottom: y, parts, gaps }
+    EditorLayout { rows, serif: look.serif, plain: false, height: y, bottom: y, parts, gaps }
 }
 
 priv fn lay_out(e: shrike.document.Editor, language: str, look: shrike.state.Look, width: f32, plain: bool, mut v: ui.View<Msg>) -> EditorLayout {
@@ -86,22 +84,19 @@ priv fn lay_out(e: shrike.document.Editor, language: str, look: shrike.state.Loo
     // and leaving it does not move its text.
     let inset = if e.is_code() { ui.Size { w: CODE_PAD_X, h: shrike.layout.STRIP_H * look.scale + shrike.layout.CODE_PAD_Y } } else { ui.Size { w: 0.0, h: 0.0 } }
     let rows = if e.is_code() { code_rows(e.text, language, width - 2.0 * inset.w, look, mut v) } else { text_rows(e.text, width, tight(look), plain, look, mut v) }
-    let caret_row = shrike.layout.row_of(rows, e.sel.caret)
     if e.is_gap() {
         // The file may hold many blank lines here; one is drawn.
-        rows = [rows[caret_row].clone()]
+        rows = [rows[shrike.layout.row_of(rows, e.sel.caret)].clone()]
         rows[0].y = 0.0
-        caret_row = 0
     }
     for r in mut rows {
         r.x += inset.w
         r.y += inset.h
     }
-    let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)
     let last = rows[rows.len() - 1]
     let bottom = last.y + last.h
     let height = bottom + if e.is_code() { shrike.layout.CODE_PAD_Y } else { 0.0 }
-    EditorLayout { rows, caret_row, caret_x, serif: look.serif, plain, height, bottom }
+    EditorLayout { rows, serif: look.serif, plain, height, bottom }
 }
 
 /// The x of offset `at` on row `r`, measured in each piece's own font.
