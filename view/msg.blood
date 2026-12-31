@@ -27,22 +27,14 @@ pub enum Msg {
     CloseFile { file: u64 }
     /// The sidebar's edge was dragged.
     ResizeSidebar { width: f32 }
-    /// The search box over all files. Go to the chosen result, or to number `at`.
-    SwitcherQuery { text: str }
-    SwitcherStep { down: bool }
-    SwitcherGo { at: Option<u64> }
-    /// The box over the headings of the file, in the same way.
-    HeadingsQuery { text: str }
-    HeadingsStep { down: bool }
-    HeadingsGo { at: Option<u64> }
+    /// The open box with a list, over all files, the headings or the commands. Go to
+    /// the chosen row, or to number `at`.
+    ListQuery { text: str }
+    ListStep { down: bool }
+    ListGo { at: Option<u64> }
     /// The wheel over the list.
-    HeadingsRoll { top: f32 }
-    /// The box over the commands and open files, in the same way.
-    PaletteQuery { text: str }
-    PaletteStep { down: bool }
-    PaletteGo { at: Option<u64> }
-    PaletteRoll { top: f32 }
-    /// A press on what cannot be chosen in one of these two.
+    ListRoll { top: f32 }
+    /// A press on what cannot be chosen in it.
     StayInField
     /// Not closing after all.
     StayOpen

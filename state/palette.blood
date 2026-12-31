@@ -1,16 +1,6 @@
 /// The box that runs a command, or goes to an open file by its name.
 namespace shrike.state
 
-pub struct Palette {
-    pub query: str = ""
-    pub hits: Vec<Target> = []
-    /// The chosen one.
-    pub at: u64 = 0
-    /// How many of `hits` are above the visible part of the list, once that was
-    /// scrolled; until then it goes along with the choice.
-    pub top: Option<f32> = .None
-}
-
 @derive(Copy, Eq, Show)
 pub enum Target {
     Run(shrike.config.Command)
@@ -33,13 +23,6 @@ pub fn App.open_palette(mut app: App) {
     app.search_palette("")
 }
 
-/// Closes it and changes nothing; the keyboard goes back to where it was.
-pub fn App.close_palette(mut app: App) {
-    app.palette = .None
-    app.back_to_find = .Due
-    app.files[app.active].scroll.wait_for_focus()
-}
-
 /// Shows `behind` again, which a file dialog had closed, with the caret it had.
 pub fn App.reopen_palette(mut app: App, move behind: PaletteBehind, field: ui.Id) {
     if app.has_box() { return }
@@ -54,7 +37,7 @@ pub fn App.reopen_palette(mut app: App, move behind: PaletteBehind, field: ui.Id
 /// chosen. Of two that fit alike the file comes first; a command whose whole name was
 /// typed is before a file that only begins so. Without a query there are only commands.
 pub fn App.search_palette(mut app: App, query: str) {
-    app.palette = .Some(Palette { query: query.clone(), hits: app.targets(query.trim()) })
+    app.palette = .Some(List { query: query.clone(), hits: app.targets(query.trim()) })
 }
 
 priv fn App.targets(app: App, wanted: str) -> Vec<Target> {
@@ -76,16 +59,7 @@ priv fn App.targets(app: App, wanted: str) -> Vec<Target> {
 /// another name meanwhile. The choice stays on what it was, or else at its place.
 pub fn App.refresh_palette(mut app: App) {
     let .Some(p) = std.mem.replace(mut app.palette, .None) else { return }
-    let now = app.targets(p.query.trim())
-    if now != p.hits {
-        let last = std.num.max(now.len(), 1) - 1
-        let same: Option<u64> = if p.at < p.hits.len() { now.find_index({ t => t == p.hits[p.at] }) } else { .None }
-        let at = same ?? std.num.min(p.at, last)
-        // A scrolled list goes along, so a choice in sight stays there.
-        if p.top is .Some(top) { p.top = .Some(std.num.max(top + at.to_f32() - p.at.to_f32(), 0.0)) }
-        p.at = at
-        p.hits = move now
-    }
+    p.renew(app.targets(p.query.trim()), p.hits.get_cloned(p.at))
     app.palette = .Some(move p)
 }
 
@@ -110,31 +84,12 @@ pub fn fit(name: str, query: str) -> Option<(u64, u64, u64)> {
 /// Whether a letter or digit is right before `at`, maybe with accents of its own.
 priv fn is_in_word(name: str, at: u64) -> bool { std.text.is_alphanumeric(std.text.decode_char(name, std.text.prev_grapheme(name, at)).c) }
 
-/// Moves the choice, around the ends.
-pub fn App.step_palette(mut app: App, down: bool) {
-    let .Some(p) = std.mem.replace(mut app.palette, .None) else { return }
-    let n = p.hits.len()
-    if n > 0 { p.at = (p.at + (if down { 1 } else { n - 1 })) % n }
-    p.top = .None
-    app.palette = .Some(move p)
-}
-
-/// Scrolls the list so that `top` of them are above its visible part. The choice
-/// stays.
-pub fn App.roll_palette(mut app: App, top: f32) {
-    let .Some(p) = std.mem.replace(mut app.palette, .None) else { return }
-    p.top = .Some(top)
-    app.palette = .Some(move p)
-}
-
 /// Closes the box and shows the chosen file, or number `at`. Answers the command to
 /// run when it is one. Without anything to choose the box stays open.
 pub fn App.take_choice(mut app: App, at: Option<u64>) -> Option<shrike.config.Command> {
     let .Some(p) = app.palette else { return .None }
-    let k = at ?? p.at
-    if k >= p.hits.len() { return .None }
-    let what = p.hits[k]
-    app.close_palette()
+    let what = p.hits.get_cloned(at ?? p.at)?
+    app.close_list()
     match what {
         .Run(command) => .Some(command)
         .File(id) => {
@@ -154,7 +109,7 @@ pub fn App.name_of(app: App, what: Target) -> str {
 }
 
 /// What a screen reader says about number `i` of the list.
-pub fn App.palette_spoken(app: App, p: Palette, i: u64) -> str {
+pub fn App.palette_spoken(app: App, p: List<Target>, i: u64) -> str {
     let more = match p.hits[i] {
         .Run(command) => app.config.keys_text(command)
         .File(id) => {

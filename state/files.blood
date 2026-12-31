@@ -93,8 +93,7 @@ pub fn App.turn_to(mut app: App, ix: u64) {
 
 /// Shows the next file in the list, or the one before, around its ends.
 pub fn App.step(mut app: App, forward: bool) {
-    let n = app.files.len()
-    app.switch_to((app.active + (if forward { 1 } else { n - 1 })) % n)
+    app.switch_to(around(app.active, app.files.len(), forward))
 }
 
 /// Takes the file at `ix` off the list, shifting Back/Forward places in it by

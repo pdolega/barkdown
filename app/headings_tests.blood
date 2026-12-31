@@ -11,11 +11,11 @@ fn call_headings(mut d: Desk) { hit(mut d, .Char { ch: 'o' }, CMD_SHIFT) }
 fn listed(d: Desk) -> str {
     let .Some(h) = d.app.headings else { return "closed" }
     let out: Vec<str> = []
-    for i in 0..h.hits.len() {
+    for i in 0..h.list.hits.len() {
         let row = headings_panel().index(i)
         if !is_drawn(d, row) { continue }
         let line = "${if text_of(d, row.child("dot")).is_empty() { "" } else { "*" }}${text_of(d, row.child("level"))} ${text_of(d, row.child("title"))}${text_of(d, row.child("found"))}${text_of(d, row.child("after"))}"
-        out.push(if i == h.at { "[${line}]" } else { line })
+        out.push(if i == h.list.at { "[${line}]" } else { line })
     }
     if out.is_empty() { return text_of(d, headings_panel().child("none")) }
     std.text.join(out, " | ")
@@ -142,7 +142,7 @@ test "without headings, or without a match, the box says so and Enter does nothi
     say(mut e, "zz")
     for key in [ui.KeyIn.Up, .Down, .Enter] { hit(mut e, key, PLAIN) }
     assert listed(e) == "No matching headings"
-    if e.app.headings is .Some(h) { assert h.query == "zz" }
+    if e.app.headings is .Some(h) { assert h.list.query == "zz" }
     hit(mut e, .Backspace, PLAIN)
     hit(mut e, .Backspace, PLAIN)
     assert listed(e) == "[*H1 One]"
@@ -263,7 +263,7 @@ test "another file closes the box and has its own headings" {
         assert listed(d) == "closed" && title(d) == "b.md"
         call_headings(mut d)
         assert listed(d).contains("H1 In b") && !listed(d).contains("In a")
-        if d.app.headings is .Some(h) { assert h.query == "" }
+        if d.app.headings is .Some(h) { assert h.list.query == "" }
     }
 }
 test "only one box is open at a time" {
@@ -636,13 +636,13 @@ test "each new choice is told to a screen reader, with its place in the list" {
         h.app.open_headings()
         turns(mut h, mut t, 1)
         assert t.told == "One, level 1, current heading, 1 of 2"
-        h.app.step_headings(true)
+        h.app.step_list(true)
         turns(mut h, mut t, 1)
         assert t.told == "Two, level 2, 2 of 2"
         h.app.search_headings("zz")
         turns(mut h, mut t, 1)
         assert t.told == "No matching headings"
-        h.app.close_headings()
+        h.app.close_list()
         turns(mut h, mut t, 1)
         assert t.told == ""
     }
@@ -801,7 +801,7 @@ test "keys that come right after the menu item go into the field" {
                     put(mut h, ui.engine.EV_TEXT, 0, c)
                     turns(mut h, mut t)
                 }
-                if h.app.headings is .Some(list) { target.push(list.query.clone()) }
+                if h.app.headings is .Some(list) { target.push(list.list.query.clone()) }
                 batch(mut h, [(ui.engine.EV_KEY, 0, 13, 0)])
                 assert h.app.file().doc.text == "# Entry\n\n# Xeno\n"
             }
@@ -972,12 +972,12 @@ test "the list goes on through reloads of files without text or headings" {
         say(mut d, "goal")
         for text in ["hello\n", lines(620), "", "# Goal\n", "", "# Other\n", "   \n", "# Goal\n\n# Another\n", lines(700), "# Goal\n"] {
             rewritten(mut d, text)?
-            assert d.app.headings is .Some(h) && h.query == "goal"
+            assert d.app.headings is .Some(h) && h.list.query == "goal"
             if text.starts_with("# Goal") {
-                assert d.app.headings is .Some(h) && h.hits.len() == 1 && h.at == 0
+                assert d.app.headings is .Some(h) && h.list.hits.len() == 1 && h.list.at == 0
             } else {
                 hit(mut d, .Enter, PLAIN)
-                assert d.app.headings is .Some(h) && h.hits.is_empty() && h.at == 0
+                assert d.app.headings is .Some(h) && h.list.hits.is_empty() && h.list.at == 0
             }
         }
         hit(mut d, .Enter, PLAIN)
@@ -1082,7 +1082,7 @@ test "after any mix of new, moved, renamed and removed sections the choice is st
             if sections_text(new) == sections_text(old) { continue }
             let d = with_texts([("a.md", sections_text(old))])?
             call_headings(mut d)
-            while d.app.headings is .Some(h) && h.at != at { d.app.step_headings(true) }
+            while d.app.headings is .Some(h) && h.list.at != at { d.app.step_list(true) }
             rewritten(mut d, sections_text(new))?
             hit(mut d, .Enter, PLAIN)
             let goal = new.find_index({ s => s.1 == at }) ?? 99

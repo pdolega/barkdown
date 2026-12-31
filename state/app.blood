@@ -35,11 +35,11 @@ pub struct App {
     /// sidebar.
     overruled_at: Option<u64> = .None
     /// The search box over the page.
-    pub switcher: Option<Switcher> = .None
+    pub switcher: Option<List<Hit>> = .None
     /// The one over the headings of the file being shown.
     pub headings: Option<Headings> = .None
     /// The one that runs a command or goes to an open file.
-    pub palette: Option<Palette> = .None
+    pub palette: Option<List<Target>> = .None
     /// Saved command palettes and carets waiting behind pending `.Open` jobs.
     pub palettes_behind: Map<u64, PaletteBehind> = Map.new()
     /// The token of the next one; 0 stands for an `.Open` without a palette behind it.
@@ -280,7 +280,7 @@ pub enum Return {
 
 /// A command palette and its caret as they were when an Open dialog closed it.
 pub struct PaletteBehind {
-    pub palette: Palette
+    pub palette: List<Target>
     pub caret: FieldCaret
 }
 

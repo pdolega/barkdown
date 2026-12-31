@@ -10,7 +10,7 @@ pub fn switcher_id() -> ui.Id { ui.key("root").child("body").child("page").child
 /// The field, for keyboard focus.
 pub fn switcher_field() -> ui.Id { switcher_id().child("panel").child("q") }
 
-priv fn draw_switcher(app: shrike.state.App, found: shrike.state.Switcher, page_w: f32, mut v: ui.View<Msg>) {
+priv fn draw_switcher(app: shrike.state.App, found: shrike.state.List<shrike.state.Hit>, page_w: f32, mut v: ui.View<Msg>) {
     let look = app.look()
     let width = box_width(page_w)
     v.stack("switcher", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }), pad: top_left((page_w - width) / 2.0, BOX_TOP) }) { mut v =>
@@ -19,11 +19,11 @@ priv fn draw_switcher(app: shrike.state.App, found: shrike.state.Switcher, page_
         v.col("panel", box_panel(width, look, mut v)) { mut v =>
             // Presses inside do not reach what is behind.
             v.on_input(|move _ev| .Take)
-            v.field("q", "Search open files", found.query, box_field(found.query, look, mut v), |move text| Msg.SwitcherQuery { text })
+            v.field("q", "Search open files", found.query, box_field(found.query, look, mut v), |move text| Msg.ListQuery { text })
             keep_shortcuts(app, mut v)
-            v.on_key(.Up, ui.Mods {}, Msg.SwitcherStep { down: false })
-            v.on_key(.Down, ui.Mods {}, Msg.SwitcherStep { down: true })
-            v.on_key(.Enter, ui.Mods {}, Msg.SwitcherGo { at: .None })
+            v.on_key(.Up, ui.Mods {}, Msg.ListStep { down: false })
+            v.on_key(.Down, ui.Mods {}, Msg.ListStep { down: true })
+            v.on_key(.Enter, ui.Mods {}, Msg.ListGo { at: .None })
             v.on_key(.Escape, ui.Mods {}, Msg.Do(.SearchFiles))
             draw_results(app, found, width - 14.0, mut v)
             draw_hint("In all open files", "Enter goes there", width, look, mut v)
@@ -31,7 +31,7 @@ priv fn draw_switcher(app: shrike.state.App, found: shrike.state.Switcher, page_
     }
 }
 
-priv fn draw_results(app: shrike.state.App, found: shrike.state.Switcher, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_results(app: shrike.state.App, found: shrike.state.List<shrike.state.Hit>, width: f32, mut v: ui.View<Msg>) {
     let look = app.look()
     let light = look.light
     let n = found.hits.len()
@@ -41,7 +41,7 @@ priv fn draw_results(app: shrike.state.App, found: shrike.state.Switcher, width:
     for i in first..first + count { draw_result(app, found, i, width, mut v) }
 }
 
-priv fn draw_result(app: shrike.state.App, found: shrike.state.Switcher, i: u64, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_result(app: shrike.state.App, found: shrike.state.List<shrike.state.Hit>, i: u64, width: f32, mut v: ui.View<Msg>) {
     let look = app.look()
     let light = look.light
     let hit = found.hits[i]
@@ -51,7 +51,7 @@ priv fn draw_result(app: shrike.state.App, found: shrike.state.Switcher, i: u64,
     let strong = v.style(ui.Style { color: .Some(paper(light)), font })
     let cells = cells_in(width - 32.0, font, mut v)
     v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(RESULT_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: choice_style(i == found.at, look, mut v) }) { mut v =>
-        v.on_click(Msg.SwitcherGo { at: .Some(i) })
+        v.on_click(Msg.ListGo { at: .Some(i) })
         if hit.place is .Some(place) {
             // A third for the name, the rest for the line; the match shows whole.
             let name = ui.tokens.fit(app.files[ix].name(), cells / 3, .Middle)

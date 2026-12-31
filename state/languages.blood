@@ -118,10 +118,7 @@ pub fn OpenFile.complete_language(mut f: OpenFile) {
 
 /// Moves the choice, around the ends.
 pub fn OpenFile.step_language(mut f: OpenFile, down: bool) {
-    let .Some(l) = std.mem.replace(mut f.language, .None) else { return }
-    let n = l.choices.len()
-    if n > 0 { l.at = (l.at + (if down { 1 } else { n - 1 })) % n }
-    f.language = .Some(move l)
+    with(mut f.language) { mut l => l.at = around(l.at, l.choices.len(), down) }
 }
 
 /// Gives the block the chosen language, or number `at`, and closes the field.

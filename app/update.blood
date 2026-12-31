@@ -23,19 +23,16 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
 /// files and following links do, too, see `perform`.
 priv fn may_jump(app: shrike.state.App, msg: shrike.view.Msg) -> bool {
     match msg {
-        .SwitchTo { .. } | .SwitcherGo { .. } | .HeadingsGo { .. } => true
+        .SwitchTo { .. } => true
         .Do(command) => is_jump_command(command)
-        .PaletteGo { at } => match app.palette {
-            .Some(p) => {
-                let k = at ?? p.at
-                if k >= p.hits.len() { false } else {
-                    match p.hits[k] {
-                        .File(_) => true
-                        .Run(command) => is_jump_command(command)
-                    }
-                }
+        .ListGo { at } => match app.palette {
+            .Some(p) => match p.hits.get_cloned(at ?? p.at) {
+                .Some(.File(_)) => true
+                .Some(.Run(command)) => is_jump_command(command)
+                .None => false
             }
-            .None => false
+            // To a heading or a search result.
+            .None => true
         }
         .Find(.Query { .. } | .Step { .. }) => true
         // It only goes to the next match when none is shown; else it is an edit.
@@ -57,35 +54,18 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
     if msg is .Find(_) | .Queue(.Quit) && app.shortcuts { app.show_shortcuts(false) }
     // It covers the text, which may only just lose the keyboard: nothing goes in there.
     if msg is .Edit(_) && app.shortcuts { return }
-    if msg is .Find(_) | .Queue(.Quit) && app.switcher is .Some(_) { app.close_switcher() }
-    if msg is .Find(_) | .Queue(.Quit) && app.headings is .Some(_) { app.close_headings() }
-    if msg is .Find(_) | .Queue(_) && app.palette is .Some(_) { app.close_palette() }
+    if msg is .Find(_) | .Queue(.Quit) && (app.switcher is .Some(_) || app.headings is .Some(_)) { app.close_list() }
+    if msg is .Find(_) | .Queue(_) && app.palette is .Some(_) { app.close_list() }
     // So does what a shortcut or a button does while the commands are listed. But a file
     // dialog may be cancelled.
-    if msg is .Do(command) && !(command is .CommandPalette) && app.palette is .Some(p) {
-        if command is .OpenFile {
-            let palette = p.clone()
-            let caret = if app.box_caret.of == shrike.view.palette_field() { app.box_caret } else { shrike.state.FieldCaret {} }
-            app.close_palette()
-            app.queue_open(shrike.state.PaletteBehind { palette, caret })
-            return
-        }
-        app.close_palette()
+    if msg is .Do(command) && !(command is .CommandPalette) && std.mem.replace(mut app.palette, .None) is .Some(palette) {
+        app.close_list()
+        if command is .OpenFile { return app.queue_open(shrike.state.PaletteBehind { palette, caret: app.box_caret }) }
     }
-    if app.headings is .Some(h) && msg is .Edit(edit) {
-        // The box is up and its field may only just get the keyboard: nothing goes
-        // into the text behind it.
-        if edit is .Typed { text } {
-            app.search_headings("${h.query}${text}")
-            app.box_caret = shrike.state.FieldCaret {}
-        }
-        return
-    }
-    if app.palette is .Some(p) && msg is .Edit(edit) {
-        if edit is .Typed { text } {
-            app.search_palette("${p.query}${text}")
-            app.box_caret = shrike.state.FieldCaret {}
-        }
+    // The box is up and its field may only just get the keyboard: nothing goes into the
+    // text behind it.
+    if shrike.view.list_field(app) is .Some(_) && msg is .Edit(edit) {
+        if edit is .Typed { text } { app.type_in_list(text) }
         return
     }
     match move msg {
@@ -123,17 +103,15 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
         .SwitchTo { file } => if app.find_file(file) is .Some(ix) { app.switch_to(ix) }
         .CloseFile { file } => app.work.push(shrike.state.Job { file, work: .Close })
         .ResizeSidebar { width } => app.config.widen_sidebar(width)
-        .SwitcherQuery { text } => app.search_files(text)
-        .SwitcherStep { down } => app.step_switcher(down)
-        .SwitcherGo { at } => app.go_to_hit(at)
-        .HeadingsQuery { text } => app.search_headings(text)
-        .HeadingsStep { down } => app.step_headings(down)
-        .HeadingsGo { at } => app.go_to_choice(at)
-        .HeadingsRoll { top } => app.roll_headings(top)
-        .PaletteQuery { text } => app.search_palette(text)
-        .PaletteStep { down } => app.step_palette(down)
-        .PaletteGo { at } => if app.take_choice(at) is .Some(command) { run_command(mut app, command, mut cmds) }
-        .PaletteRoll { top } => app.roll_palette(top)
+        .ListQuery { text } => app.search_list(text)
+        .ListStep { down } => app.step_list(down)
+        .ListGo { at } => {
+            // Only what is for the open box does anything.
+            app.go_to_hit(at)
+            app.go_to_choice(at)
+            if app.take_choice(at) is .Some(command) { run_command(mut app, command, mut cmds) }
+        }
+        .ListRoll { top } => app.roll_list(top)
         .StayInField => app.files[app.active].scroll.wait_for_focus()
         .StayOpen => app.leaving = .None
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
