@@ -243,7 +243,7 @@ priv fn text_rows(text: str, width: f32, tight: f32, code: bool, look: shrike.st
 /// Code laid out and in colours, the same for the page and the editor.
 priv fn code_rows(code: str, language: str, width: f32, look: shrike.state.Look, mut v: ui.View<Msg>) -> Vec<shrike.layout.SourceRow> {
     let rows = text_rows(code, width, tight(look), true, look, mut v)
-    shrike.layout.tint(mut rows, shrike.layout.tones(code, language)) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+    shrike.layout.tint(mut rows, code, language) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
     rows
 }
 
