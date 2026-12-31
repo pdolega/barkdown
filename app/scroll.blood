@@ -64,6 +64,18 @@ priv fn note_place(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, size
     // A box with a list hides the find box, which still has its room.
     let over = if shrike.view.list_field(app) is .Some(_) { app.file().whereabouts.covered } else { covered(w) }
     app.files[app.active].note_whereabouts(visible(w, app, size), over, by_app)
+    // Right after a switch the other page is still the one laid out.
+    if w.rect_of(shrike.view.page_mark(app.file())) is .None { return }
+    app.files[app.active].whereabouts.sees_caret = sees_caret(w, app, 0.0)
+    app.files[app.active].whereabouts.is_caret_covered = app.file().whereabouts.sees_caret && !sees_caret(w, app, over)
+}
+
+/// Whether the caret's line is on the visible part of the page, below the first `over`
+/// of it. That may have been scrolled since it was laid out.
+priv fn sees_caret(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, over: f32) -> bool {
+    let .Some(page) = w.rect_of(shrike.view.scroll_id()) else { return false }
+    let .Some(column) = w.rect_of(shrike.view.column_id()) else { return false }
+    is_caret_in(w, app, ui.Rect.new(page.x, column.y + w.scroll_of(shrike.view.scroll_id()) + over, page.w, page.h - over))
 }
 
 /// How much of the page the find box lies over, from its upper edge.
@@ -152,6 +164,8 @@ pub fn turn_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
         app.on_page = shown
         scroll_to(mut w, page, app.file().offset)
     }
+    // The page of shortcuts opens at its top.
+    if !app.shortcuts && w.scroll_of(shrike.view.sheet_id()) != 0.0 { scroll_to(mut w, shrike.view.sheet_id(), 0.0) }
     note_caret(w, mut app)
     note_place(w, mut app, w.draft.vp())
     app.refresh_palette()
@@ -179,6 +193,8 @@ pub fn after_input(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) 
     // Right after a switch, or when a box opens, the old page may still be the
     // one laid out.
     if w.rect_of(shrike.view.page_mark(app.file())) is .None { return }
+    // Back or Forward has yet to put the page where it was.
+    if app.file().page.to_edge is .Some(_) { return }
     if std.mem.replace(mut app.reveal, false) { show_row(mut w, mut app) }
     let asked = app.file().scroll
     app.files[app.active].scroll = shrike.state.Scroll { focus_turns: asked.focus_turns }
@@ -203,21 +219,41 @@ pub fn after_input(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) 
             app.files[app.active].scroll.waited = asked.waited + 1
         }
     }
+    if asked.to_caret && !app.file().scroll.to_caret { app.arrived() }
     if asked.drag is .Some((x, y)) && app.file().dragging { follow_drag(mut w, mut app, x, y, asked.behind, view, column) }
+    if asked.travel is .Some(way) && app.shortcuts { return travel_sheet(mut w, mut app, way) }
     if asked.travel is .Some(way) {
-        let line = shrike.layout.LINE_H * app.look().scale
-        let step = match way.by {
-            .Line => 2.0 * line
-            // Two lines stay in sight to read on from.
-            .Page => view.h - 2.0 * line
-            .All => column.h + view.h
-        }
-        scroll_by(mut w, mut app, view, if way.down { step } else { -step })
+        scroll_by(mut w, mut app, view, travel_step(way, shrike.layout.LINE_H * app.look().scale, view.h, column.h))
         if way.by is .All {
             be_there(mut w, page)
             // The end may turn out to be elsewhere once it is drawn.
             if way.down { app.files[app.active].page.to_end = .Some(w.scroll_of(page)) }
         }
+    }
+}
+
+/// How far `way` goes, down being positive, where a line is `line` tall and `view_h` of
+/// `all_h` is in sight.
+priv fn travel_step(way: shrike.state.Travel, line: f32, view_h: f32, all_h: f32) -> f32 {
+    let step = match way.by {
+        .Line => 2.0 * line
+        // Two lines stay in sight to read on from.
+        .Page => std.num.max(view_h - 2.0 * line, line)
+        .All => all_h + view_h
+    }
+    if way.down { step } else { -step }
+}
+
+/// Moves the page of shortcuts, which lies over the text. Not by a wheel step: that is
+/// for what is painted there, which right after it opened is still the text.
+priv fn travel_sheet(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, way: shrike.state.Travel) {
+    let sheet = shrike.view.sheet_id()
+    if w.rect_of(sheet) is .Some(view) && w.rect_of(shrike.view.sheet_list_id()) is .Some(list) {
+        let to = w.scroll_of(sheet) + travel_step(way, shrike.view.SHORTCUT_H, view.h, list.h)
+        scroll_to(mut w, sheet, std.num.clamp(to, 0.0, std.num.max(list.h - view.h, 0.0)))
+    } else {
+        // It is drawn in the next turn.
+        app.files[app.active].scroll.travel = .Some(way)
     }
 }
 
@@ -274,13 +310,25 @@ priv fn retry_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App,
     put_caret(mut w, mut app)
 }
 
-/// Gives the keyboard to the field over a list once that is drawn.
+/// Gives the keyboard to the box or the page over the text once that is drawn.
 fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
-    let .Some(id) = shrike.view.list_field(app) else { return }
-    if w.focused() == id || w.control(id) is .None { return }
+    let id = shrike.view.focus_target(app)
+    if id.is_none() || w.focused() == id || w.control(id) is .None { return }
     app.files[app.active].scroll.focus_turns = 0
     w.input_with(mut app, ui.Input.Focus { id }, shrike.view.draw, on_cmd)
     put_caret(mut w, mut app)
+}
+
+/// Gives the keyboard back to what the page of shortcuts covered, before the next key,
+/// which may be there already.
+fn go_on_typing(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    w.eph.focus = shrike.view.focus_target(app)
+    w.eph.focus_owner = .None
+    app.back_to_find = .No
+    if is_in_find(w, app) {
+        w.eph.caret = app.find_caret.caret
+        w.eph.selection = app.find_caret.selection
+    }
 }
 
 /// Puts the caret back in the field that just got the keyboard again.

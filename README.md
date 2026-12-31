@@ -76,6 +76,7 @@ The prompt comes back at once. When Shrike is running already, its window takes 
 | Cmd+S, Cmd+Shift+S | Save, save as |
 | Cmd+W | Close the file |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next and previous file |
+| Cmd+[, Cmd+] | Back to where you were before a jump, and forward again |
 | Cmd+1 | Show or hide the sidebar |
 | Cmd+K | Command palette: type to find a command, with its shortcut, or an open file; Enter runs or opens it |
 | Cmd+P | Search all open files, by name or by what they say |
@@ -87,16 +88,18 @@ The prompt comes back at once. When Shrike is running already, its window takes 
 | Double-click, Esc | Write where you clicked, back to reading |
 | Cmd+Shift+L, Cmd+Shift+F | Light or dark, mono or serif |
 | Cmd+=, Cmd+-, Cmd+0 | Text size |
+| Cmd+/ | List all shortcuts, as they are set now |
 | Shift+click | Select from the last click to here |
 | Cmd+click | Follow a link while editing |
 
 Good to know:
 
-- **About Shrike** in the menu bar, under **Shrike**, tells which Shrike you are running.
+- **About Shrike** in the menu bar, under **Shrike**, tells which Shrike you are running. **Keyboard Shortcuts** in the same menu, or the keyboard at the bottom right of the window, lists the shortcuts with your own changes marked.
 - In the sidebar `●` marks unsaved edits, `!` a file that another program changed as well.
 - **Edits are saved by themselves when you move on** to another file or another app. `autosave = off` turns that off. Closing and quitting always ask.
 - Three backticks open a code block and ask for its language: type it, Tab takes the suggestion, Enter goes on to the code. Down leaves the block.
 - Click the strip over the code to pick another language. Any name can be typed there, also one without colours.
+- Cmd+[ returns to the spot you left when you went to another file, followed a link, or jumped to a heading or to a match. A file you closed since is opened again. Typing and scrolling are not remembered.
 - Links to Markdown files open beside the file they are in. Other files are shown in Finder, never run.
 
 ## Settings
@@ -127,6 +130,7 @@ zoom_reset = none          # no shortcut
 | `mode` | `read` | how a file you open starts: `read` or `edit`. A blank page always starts in edit. Switching an opened file, with Cmd+E or otherwise, is remembered |
 | `autosave` | `on` | `off` saves only with Cmd+S |
 | `next_file`, `previous_file` | `ctrl+tab`, `ctrl+shift+tab` | |
+| `go_back`, `go_forward` | `cmd+[`, `cmd+]` | |
 | `new_file`, `open_file`, `close_file` | `cmd+n`, `cmd+o`, `cmd+w` | |
 | `save`, `save_as` | `cmd+s`, `cmd+shift+s` | |
 | `toggle_sidebar` | `cmd+1` | |
@@ -137,6 +141,7 @@ zoom_reset = none          # no shortcut
 | `toggle_reading` | `cmd+e` | |
 | `toggle_theme`, `toggle_font` | `cmd+shift+l`, `cmd+shift+f` | |
 | `zoom_in`, `zoom_out`, `zoom_reset` | `cmd+=`, `cmd+-`, `cmd+0` | |
+| `keyboard_shortcuts` | `cmd+/` | gives way when you set `cmd+/` for something else |
 
 A shortcut is `cmd`, `ctrl`, `opt` and `shift` with a character, `f1` to `f12`, `plus`, or `tab`, `enter`, `escape`, `space`, `backspace`, `delete`, `home`, `end`, `pageup`, `pagedown`, `left`, `right`, `up`, `down`. Keys that type, edit or belong to macOS cannot be taken, and two commands cannot share one.
 

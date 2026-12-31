@@ -1,0 +1,245 @@
+/// The page over the text that lists the keyboard shortcuts as they are set now.
+namespace shrike.view
+
+priv const SHEET_TITLE: str = "Keyboard shortcuts"
+priv const NO_KEYS: str = "no shortcut"
+priv const SHEET_W: f32 = 760.0
+/// From this width on there is room for two columns.
+priv const TWO_COLUMNS_W: f32 = 520.0
+pub const SHORTCUT_H: f32 = 28.0
+priv const GROUP_GAP: f32 = 20.0
+/// A key: how wide at least, and how much of its edge shows under its face.
+priv const KEY_W: f32 = 25.0
+priv const KEY_H: f32 = 24.0
+priv const KEY_EDGE: f32 = 2.0
+priv const KEY_GAP: f32 = 4.0
+
+pub fn shortcuts_id() -> ui.Id { ui.key("root").child("body").child("page").child("shortcuts") }
+
+/// The area that scrolls, and all that is in it.
+pub fn sheet_id() -> ui.Id { shortcuts_id().child("sheet") }
+pub fn sheet_list_id() -> ui.Id { sheet_id().child("list") }
+
+priv struct ShortcutLine { name: str, keys: Option<shrike.config.Chord>, is_changed: bool = false }
+
+priv struct ShortcutGroup { title: str, lines: Vec<ShortcutLine> }
+
+/// A command, with its keys as they are in the config.
+priv fn of_config(app: shrike.state.App, name: str, command: shrike.config.Command) -> ShortcutLine {
+    for s in app.config.shortcuts { if s.command == command { return ShortcutLine { name: name.clone(), keys: s.keys, is_changed: s.is_changed() } } }
+    ShortcutLine { name: name.clone(), keys: .None }
+}
+
+/// These cannot be changed; they are bound in `page.blood` and `input.blood`.
+priv fn always(name: str, keys: str) -> ShortcutLine { ShortcutLine { name: name.clone(), keys: shrike.config.Chord.from_text(keys) } }
+
+/// What is listed, in two columns or one below the other.
+priv fn shortcut_columns(app: shrike.state.App) -> Vec<Vec<ShortcutGroup>> {
+    [
+        [
+            ShortcutGroup { title: "Files", lines: [
+                of_config(app, "New file", .NewFile)
+                of_config(app, "Open…", .OpenFile)
+                of_config(app, "Save", .Save)
+                of_config(app, "Save as…", .SaveAs)
+                of_config(app, "Close file", .CloseFile)
+                of_config(app, "Next file", .NextFile)
+                of_config(app, "Previous file", .PreviousFile)
+                of_config(app, "Go back", .GoBack)
+                of_config(app, "Go forward", .GoForward)
+            ] }
+            ShortcutGroup { title: "Find", lines: [
+                of_config(app, "Command palette", .CommandPalette)
+                of_config(app, "Search open files", .SearchFiles)
+                of_config(app, "Jump to heading", .JumpToHeading)
+                of_config(app, "Find", .Find)
+                of_config(app, "Replace", .Replace)
+                always("Next match", "cmd+g")
+                always("Previous match", "cmd+shift+g")
+            ] }
+        ]
+        [
+            ShortcutGroup { title: "View", lines: [
+                of_config(app, "Read or edit", .ToggleReading)
+                of_config(app, "Sidebar", .ToggleSidebar)
+                of_config(app, "Light or dark", .ToggleTheme)
+                of_config(app, "Mono or serif", .ToggleFont)
+                of_config(app, "Larger text", .ZoomIn)
+                of_config(app, "Smaller text", .ZoomOut)
+                of_config(app, "Normal size", .ZoomReset)
+                of_config(app, "Keyboard shortcuts", .KeyboardShortcuts)
+            ] }
+            ShortcutGroup { title: "Writing", lines: [
+                always("Bold", "cmd+b")
+                always("Italic", "cmd+i")
+                always("Previous paragraph", "opt+up")
+                always("Next paragraph", "opt+down")
+            ] }
+        ]
+    ]
+}
+
+/// Whether each name has room for its keys beside it in a column this wide.
+priv fn fits_beside(columns: Vec<Vec<ShortcutGroup>>, width: f32, font: ui.Font, mut v: ui.View<Msg>) -> bool {
+    for groups in columns {
+        for g in groups {
+            for line in g.lines {
+                if v.measure_text(line.name, font) + 26.0 + keys_width(line, font, mut v) > width { return false }
+            }
+        }
+    }
+    true
+}
+
+priv fn draw_shortcuts(app: shrike.state.App, page_w: f32, mut v: ui.View<Msg>) {
+    let look = app.look()
+    let light = look.light
+    let width = std.num.max(std.num.min(SHEET_W, page_w - 2.0 * SIDE_PAD), 0.0)
+    let columns = shortcut_columns(app)
+    let font = bar_font(look, STATUS_PT)
+    let gap = std.num.clamp(width - TWO_COLUMNS_W, 32.0, 56.0)
+    let is_wide = width >= TWO_COLUMNS_W && fits_beside(columns, (width - gap) / 2.0, font, mut v)
+    let is_beside = is_wide || fits_beside(columns, width, font, mut v)
+    v.col("shortcuts", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(bg(light)) }) }) { mut v =>
+        v.scroll("sheet", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy((page_w - width) / 2.0, 0.0) }) { mut v =>
+            v.col("list", ui.Box { w: .Fixed(width), h: .Hug, pad: ui.Insets { left: 0.0, top: 24.0, right: 0.0, bottom: 20.0, specified: true } }) { mut v =>
+                draw_sheet_head(width, look, mut v)
+                if is_wide {
+                    v.row("columns", ui.Box { w: .Fill, h: .Hug, gap }) { mut v =>
+                        for i in 0..columns.len() { draw_column(look, i, columns[i], (width - gap) / 2.0, is_beside, mut v) }
+                    }
+                } else {
+                    v.col("columns", ui.Box { w: .Fill, h: .Hug, gap: GROUP_GAP }) { mut v =>
+                        for i in 0..columns.len() { draw_column(look, i, columns[i], width, is_beside, mut v) }
+                    }
+                }
+                if app.config.shortcuts.any({ s => s.is_changed() }) {
+                    v.row("changed", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets { left: 0.0, top: 16.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                        draw_changed(light, mut v)
+                        v.text_box("what", "Changed in your config", .Fill, .Hug, v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, 12.0) }))
+                    }
+                }
+            }
+        }
+    }
+    // It covers the text, so nothing here reaches that, and the keyboard stays.
+    // Shortcuts and Escape go on.
+    v.on_input(|move ev| match ev.kind {
+        .Down { .. } => .Take
+        .Key { key: .Tab, .. } if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.opt => .Take
+        _ => .Pass
+    })
+}
+
+/// The title, and how to leave: beside it, or below where there is no room for that.
+priv fn draw_sheet_head(width: f32, look: shrike.state.Look, mut v: ui.View<Msg>) {
+    let font = mono_font(shrike.blocks.RunStyle { bold: true }, look, if width >= TWO_COLUMNS_W { 20.0 } else { 18.0 })
+    if v.measure_text(SHEET_TITLE, font) + 110.0 <= width {
+        v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center, pad: bottom_pad(18.0) }) { mut v =>
+            draw_sheet_title(look, font, mut v)
+            v.space()
+            draw_way_out(look, mut v)
+        }
+    } else {
+        v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: bottom_pad(18.0) }) { mut v =>
+            draw_sheet_title(look, font, mut v)
+            draw_way_out(look, mut v)
+        }
+    }
+}
+
+priv fn draw_sheet_title(look: shrike.state.Look, font: ui.Font, mut v: ui.View<Msg>) {
+    v.text("title", SHEET_TITLE, v.style(ui.Style { color: .Some(strong(look.light)), font }))
+    v.describe_heading()
+}
+
+priv fn draw_way_out(look: shrike.state.Look, mut v: ui.View<Msg>) {
+    v.row("close", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.on_click(Msg.Do(.KeyboardShortcuts))
+        draw_keys(["esc"], look.light, mut v)
+        v.text("closes", "closes", v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, 12.0) }))
+    }
+}
+
+priv fn draw_column(look: shrike.state.Look, ix: u64, groups: Vec<ShortcutGroup>, width: f32, is_beside: bool, mut v: ui.View<Msg>) {
+    let light = look.light
+    v.col_ix(ix, ui.Box { w: .Fixed(width), h: .Hug, gap: GROUP_GAP }) { mut v =>
+        for g in 0..groups.len() {
+            v.col_ix(g, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                v.text("title", groups[g].title, v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, 12.0), pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 6.0, specified: true } }))
+                v.describe_heading()
+                v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(light)) }) })
+                v.spacer("gap", .Fill, .Fixed(4.0))
+                for i in 0..groups[g].lines.len() {
+                    if is_beside { draw_line(look, i, groups[g].lines[i], mut v) } else { draw_narrow_line(look, i, groups[g].lines[i], mut v) }
+                }
+            }
+        }
+    }
+}
+
+/// One line: what it does, and its keys at the other end.
+priv fn draw_line(look: shrike.state.Look, ix: u64, line: ShortcutLine, mut v: ui.View<Msg>) {
+    v.row_ix(ix, ui.Box { w: .Fill, h: .Fixed(SHORTCUT_H), align: .Center }) { mut v =>
+        draw_name(look, line, mut v)
+        if line.is_changed {
+            v.spacer("beside", .Fixed(8.0), .Fixed(1.0))
+            draw_changed(look.light, mut v)
+        }
+        v.space()
+        draw_line_keys(look, line, mut v)
+    }
+}
+
+/// The same with the keys below, where they have no room beside it.
+priv fn draw_narrow_line(look: shrike.state.Look, ix: u64, line: ShortcutLine, mut v: ui.View<Msg>) {
+    v.col_ix(ix, ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+        draw_name(look, line, mut v)
+        v.row("below", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+            draw_line_keys(look, line, mut v)
+            if line.is_changed { draw_changed(look.light, mut v) }
+        }
+    }
+}
+
+/// A screen reader says all of the line here, the keys by their names.
+priv fn draw_name(look: shrike.state.Look, line: ShortcutLine, mut v: ui.View<Msg>) {
+    v.text("name", line.name, v.style(ui.Style { color: .Some(paper(look.light)), font: bar_font(look, STATUS_PT) }))
+    v.describe(0u8, "${if line.keys is .Some(c) { c.spoken() } else { NO_KEYS.clone() }}${if line.is_changed { ", changed in your config" } else { "" }}")
+}
+
+priv fn draw_line_keys(look: shrike.state.Look, line: ShortcutLine, mut v: ui.View<Msg>) {
+    if line.keys is .Some(c) { draw_keys(c.caps(), look.light, mut v) } else { v.text("none", NO_KEYS, v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, STATUS_PT) })) }
+    v.decorative()
+}
+
+priv fn keys_width(line: ShortcutLine, font: ui.Font, mut v: ui.View<Msg>) -> f32 {
+    if line.keys is .Some(c) { c.caps().fold(-KEY_GAP) { sum, cap => sum + KEY_GAP + key_width(cap, mut v) } } else { v.measure_text(NO_KEYS, font) }
+}
+
+/// The dot at what the user changed.
+priv fn draw_changed(light: bool, mut v: ui.View<Msg>) {
+    v.rect("dot", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(link(light)), radius: 3.0 }) })
+    v.decorative()
+}
+
+/// The system's face has the signs of the modifiers as they are on a keyboard.
+priv fn key_font(cap: str) -> ui.Font { ui.Font.sized(if std.text.char_count(cap) > 2 { 11.5 } else { 13.0 }, ui.FACE_MEDIUM) }
+
+priv fn key_width(cap: str, mut v: ui.View<Msg>) -> f32 { std.num.max(v.measure_text(cap, key_font(cap)) + 14.0, KEY_W) }
+
+/// Keys as they are on a keyboard, next to each other: each has its face on a darker
+/// edge.
+priv fn draw_keys(caps: Vec<str>, light: bool, mut v: ui.View<Msg>) {
+    v.row("keys", ui.Box { w: .Hug, h: .Fixed(KEY_H), gap: KEY_GAP }) { mut v =>
+        let edge = v.style(ui.Style { bg: .Some(key_edge(light)), radius: 6.0 })
+        let face = v.style(ui.Style { bg: .Some(key_face(light)), border_w: 1.0, border: .Some(key_rim(light)), radius: 6.0 })
+        for i in 0..caps.len() {
+            v.col_ix(i, ui.Box { w: .Fixed(key_width(caps[i], mut v)), h: .Fixed(KEY_H), style: edge }) { mut v =>
+                v.row("face", ui.Box { w: .Fill, h: .Fixed(KEY_H - KEY_EDGE), align: .Center, justify: .Center, style: face }) { mut v =>
+                    v.text("cap", caps[i], v.style(ui.Style { color: .Some(key_ink(light)), font: key_font(caps[i]) }))
+                }
+            }
+        }
+    }
+}

@@ -38,3 +38,21 @@ pub fn App.show_about(mut app: App, on: bool) {
     app.about = on
     app.files[app.active].scroll.wait_for_focus()
 }
+
+/// Opens or closes the page that lists the keyboard shortcuts. The caret, what is
+/// selected and what is in sight stay as they are behind it.
+pub fn App.show_shortcuts(mut app: App, on: bool) {
+    if on {
+        let ix = app.active
+        app.files[ix].dragging = false
+        app.files[ix].pressed = .None
+        app.files[ix].doc.compose("", 0)
+        app.scrollbar.held = .None
+        app.switcher = .None
+        app.headings = .None
+        app.about = false
+    }
+    app.shortcuts = on
+    app.back_to_find = if on { .No } else { .Due }
+    app.files[app.active].scroll.wait_for_focus()
+}

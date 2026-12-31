@@ -53,6 +53,10 @@ pub struct App {
     /// The picture in it, an empty one when it cannot be read; `.None` until
     /// the panel first opens.
     pub painting: Option<ui.ImageId> = .None
+    /// Where Back and Forward go.
+    pub trail: Trail = Trail {}
+    /// The page that lists the keyboard shortcuts lies over the text.
+    pub shortcuts: bool = false
     /// The list has to scroll to the file being shown.
     pub reveal: bool = false
     /// Pictures of closed files that the window still holds.
@@ -80,6 +84,8 @@ pub enum Work {
     KeepMine
     LoadTheirs
     FollowLink(str)
+    /// Back to where the user was, or forward again.
+    Go { back: bool }
     Close
     Quit
     /// The answers to the question about unsaved text.
@@ -105,9 +111,10 @@ pub fn App.close_boxes(mut app: App) {
     app.palette = .None
     app.palette_behind = .None
     app.about = false
+    app.shortcuts = false
 }
 
-pub fn App.has_box(app: App) -> bool { app.switcher is .Some(_) || app.headings is .Some(_) || app.palette is .Some(_) || app.about }
+pub fn App.has_box(app: App) -> bool { app.switcher is .Some(_) || app.headings is .Some(_) || app.palette is .Some(_) || app.about || app.shortcuts }
 
 /// Whether the find box gets its caret back, now that nothing lies over it.
 pub fn App.waits_for_find(app: App) -> bool { app.back_to_find == .Due && app.file().scroll.focus_turns > 0 && !app.has_box() && app.file().in_find && app.is_find_caret_valid() }

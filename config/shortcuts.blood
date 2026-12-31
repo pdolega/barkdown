@@ -10,6 +10,9 @@ pub enum Command {
     CloseFile
     NextFile
     PreviousFile
+    /// Through the places the user jumped from, in all files.
+    GoBack
+    GoForward
     ToggleSidebar
     SearchFiles
     JumpToHeading
@@ -26,6 +29,8 @@ pub enum Command {
     CycleWidth
     /// Is in the application menu, see `mac.m`.
     About
+    /// The page that lists all of these. In the application menu, too.
+    KeyboardShortcuts
 }
 
 pub struct Shortcut {
@@ -53,6 +58,8 @@ priv fn default_shortcuts() -> Vec<Shortcut> {
         (Command.CloseFile, "close_file", "cmd+w")
         (Command.NextFile, "next_file", "ctrl+tab")
         (Command.PreviousFile, "previous_file", "ctrl+shift+tab")
+        (Command.GoBack, "go_back", "cmd+[")
+        (Command.GoForward, "go_forward", "cmd+]")
         (Command.ToggleSidebar, "toggle_sidebar", "cmd+1")
         (Command.SearchFiles, "search_files", "cmd+p")
         (Command.JumpToHeading, "jump_to_heading", "cmd+shift+o")
@@ -65,6 +72,7 @@ priv fn default_shortcuts() -> Vec<Shortcut> {
         (Command.ZoomOut, "zoom_out", "cmd+-")
         (Command.ZoomReset, "zoom_reset", "cmd+0")
         (Command.CommandPalette, "command_palette", "cmd+k")
+        (Command.KeyboardShortcuts, "keyboard_shortcuts", "cmd+/")
     ] {
         let chord = Chord.from_text(keys)
         out.push(Shortcut { command, name: name.clone(), keys: chord, standard: chord })
@@ -82,6 +90,8 @@ pub fn Command.title(c: Command) -> str {
         .CloseFile => "Close File"
         .NextFile => "Next File"
         .PreviousFile => "Previous File"
+        .GoBack => "Go Back"
+        .GoForward => "Go Forward"
         .ToggleSidebar => "Toggle Sidebar"
         .SearchFiles => "Search Open Files"
         .JumpToHeading => "Jump to Heading"
@@ -94,6 +104,7 @@ pub fn Command.title(c: Command) -> str {
         .ZoomOut => "Zoom Out"
         .ZoomReset => "Reset Zoom"
         .CommandPalette => "Command Palette"
+        .KeyboardShortcuts => "Keyboard Shortcuts"
         .CycleWidth => "Change Text Width"
         .About => "About Shrike"
     }
@@ -106,6 +117,9 @@ pub fn Config.commands(c: Config) -> Vec<Command> {
     out.push(.About)
     out
 }
+
+/// Whether the user gave it other keys, or none.
+pub fn Shortcut.is_changed(s: Shortcut) -> bool { s.keys != s.standard }
 
 /// The keys of `command` as the config file has them, "" without any.
 pub fn Config.keys_text(c: Config, command: Command) -> str {
@@ -158,6 +172,58 @@ priv fn key_text(key: ui.KeyIn) -> str {
         .Char { ch } => std.text.from_scalar(ch)
         .F { n } => "f${n}"
         _ => ""
+    }
+}
+
+/// What is on each key that is pressed for it, in the order and with the signs that
+/// macOS has for them.
+pub fn Chord.caps(c: Chord) -> Vec<str> {
+    let out: Vec<str> = []
+    for (held, sign) in [(c.mods.ctrl, "⌃"), (c.mods.opt, "⌥"), (c.mods.shift, "⇧"), (c.mods.cmd, "⌘")] {
+        if held { out.push(sign.clone()) }
+    }
+    let (sign, _) = signs(c.key)
+    out.push(move sign)
+    out
+}
+
+/// The same to be said aloud.
+pub fn Chord.spoken(c: Chord) -> str {
+    let out = ""
+    for (held, name) in [(c.mods.ctrl, "Control "), (c.mods.opt, "Option "), (c.mods.shift, "Shift "), (c.mods.cmd, "Command ")] {
+        if held { out.push(name) }
+    }
+    let (_, name) = signs(c.key)
+    out.push(name)
+    out
+}
+
+/// What is on a key, and what it is called.
+priv fn signs(key: ui.KeyIn) -> (str, str) {
+    match key {
+        .Tab => ("⇥", "Tab")
+        .Enter => ("↩", "Return")
+        .Escape => ("esc", "Escape")
+        .Space => ("space", "Space")
+        .Backspace => ("⌫", "Delete")
+        .Delete => ("⌦", "Forward Delete")
+        .Home => ("↖", "Home")
+        .End => ("↘", "End")
+        .PageUp => ("⇞", "Page Up")
+        .PageDown => ("⇟", "Page Down")
+        .Left => ("←", "Left Arrow")
+        .Right => ("→", "Right Arrow")
+        .Up => ("↑", "Up Arrow")
+        .Down => ("↓", "Down Arrow")
+        .Char { ch: 43 } => ("+", "Plus")
+        // The hyphen is too short to see on a key.
+        .Char { ch: 45 } => ("−", "Minus")
+        .Char { ch: 61 } => ("=", "Equals")
+        .Char { ch: 47 } => ("/", "Slash")
+        _ => {
+            let text = std.text.upper(key_text(key))
+            (text.clone(), text)
+        }
     }
 }
 

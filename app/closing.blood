@@ -28,7 +28,10 @@ priv fn go_on_leaving(mut app: shrike.state.App) needs { std.sys.Fs } {
         return
     }
     match leaving.only {
-        .Some(id) => if app.find_file(id) is .Some(ix) { app.remove(ix) }
+        .Some(id) => if app.find_file(id) is .Some(ix) {
+            let shifts = if app.files[ix].doc.file.dirty && app.trail.has(id) { app.files[ix].doc.shifts_to_file() } else { [] }
+            app.remove(ix, shifts)
+        }
         .None => app.quit = true
     }
 }

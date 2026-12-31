@@ -13,6 +13,7 @@ pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys
             if picked.is_empty() && behind is .Some(p) { app.reopen_palette(p.clone()) }
             return open_all(mut app, picked)
         }
+        .Go { back } => return go(mut app, back)
         .Close => return leave(mut app, .Some(job.file))
         .Quit => return leave(mut app, .None)
         .SaveFirst => return save_asked(mut app)
@@ -30,7 +31,11 @@ pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys
             if taken { followed_file(mut app.files[ix]) }
             tell(mut app, ix, if taken { "Loaded the file - Cmd+Z brings yours back" } else { "The file cannot be read as text" })
         }
-        .FollowLink(target) => follow_link(mut app, ix, target)
+        .FollowLink(target) => {
+            let here = app.here()
+            follow_link(mut app, ix, target)
+            let _ = app.departed(move here)
+        }
         _ => ()
     }
     // Any of these may have settled the file a close is waiting for.
@@ -58,6 +63,7 @@ pub fn paste(mut app: shrike.state.App, file: u64, text: str) {
 /// Opens `paths` beside the files that are open already and shows the first of
 /// them. The ones that cannot be opened are named and change nothing.
 pub fn open_all(mut app: shrike.state.App, paths: Vec<str>) needs { std.sys.Fs } {
+    let here = app.here()
     let first: Option<u64> = .None
     let failed: Vec<str> = []
     for path in paths {
@@ -69,6 +75,16 @@ pub fn open_all(mut app: shrike.state.App, paths: Vec<str>) needs { std.sys.Fs }
         app.status = "Opened"
     }
     if !failed.is_empty() { app.status = std.text.join(failed, "; ") }
+    let _ = app.departed(move here)
+}
+
+/// Goes to where the user jumped from, or forward again, and opens the file there if
+/// that was closed since. One that cannot be opened is left out.
+priv fn go(mut app: shrike.state.App, back: bool) needs { std.sys.Fs } {
+    let here = app.here()
+    while app.go(back, here) is .Some(path) {
+        if open(mut app, path).is_empty() { app.trail.opened(app.file().id, path) } else { let _ = app.trail.next(back) }
+    }
 }
 
 /// Opens `path`, or switches to it when it is open. Answers why it could not.
@@ -80,6 +96,8 @@ priv fn open(mut app: shrike.state.App, given: str) -> str needs { std.sys.Fs } 
     }
     try {
         app.add(shrike.document.Document.load(path)?)
+        // Its places on the trail are in this text again.
+        for p in app.trail.closed_paths() { if shrike.paths.same_file(p, path) { app.trail.opened(app.file().id, p) } }
         ""
     } catch {
         std.sys.IoError { .. } => "Could not open ${path}"

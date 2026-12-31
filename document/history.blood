@@ -27,6 +27,8 @@ priv struct Mark {
     crlf: bool
     /// Which version of the file the text descends from, see `File`.
     epoch: u64
+    /// Which text it was.
+    text: u64
 }
 
 priv struct Step {
@@ -55,8 +57,11 @@ priv struct History {
 }
 
 priv fn mark(d: Document) -> Mark {
-    Mark { caret: (d.selection() ?? (0, 0)).1, crlf: d.file.crlf, epoch: d.file.epoch }
+    Mark { caret: (d.selection() ?? (0, 0)).1, crlf: d.file.crlf, epoch: d.file.epoch, text: d.text_id }
 }
+
+/// Whether the text with this number can come back: by undo or redo, or from the file.
+pub fn Document.can_return_to(d: Document, text: u64) -> bool { d.file.text_id == text || d.history.undo.any({ s => s.mark.text == text }) || d.history.redo.any({ s => s.mark.text == text }) }
 
 /// Runs `edit`, all changes of which are one undo step. One that carries on a
 /// `streak` joins the step before it.
@@ -104,6 +109,7 @@ priv fn step_history(mut d: Document, back: bool) -> Outcome {
     d.history.streak = .None
     d.file.crlf = target.crlf
     d.file.epoch = target.epoch
+    d.text_id = target.text
     d.file.dirty = true
     // Back past a reload: saving would drop the other program's text.
     if d.file.epoch != d.file.disk_epoch { d.file.conflict = true }
