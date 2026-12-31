@@ -820,6 +820,29 @@ test "a file opened again through a link has its places" {
         assert d.app.files.len() == 2 && d.app.file().doc.selection() == .Some((caret + 5, caret + 5))
     }
 }
+test "a file opened again through Back has the places that Forward leads to as well" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        put_caret_in(mut d, 3, 2)
+        next(mut d)
+        next(mut d)
+        put_caret_in(mut d, 20, 2)
+        next(mut d)
+        let first = d.app.files[0].id
+        go_back(mut d)
+        let (_, caret) = d.app.file().doc.selection() ?? (0, 0)
+        go_back(mut d)
+        assert title(d) == "b.md" && trail(d) == (1, 2)
+        d.app.work.push(shrike.state.Job { file: first, work: .Close })
+        work(mut d)
+        go_back(mut d)
+        assert title(d) == "a.md" && d.app.file().id != first
+        d.app.files[d.app.active].doc.replace([(0, 0)], "new\n\n")
+        go_forward(mut d)
+        go_forward(mut d)
+        assert title(d) == "a.md" && d.app.file().doc.selection() == .Some((caret + 5, caret + 5))
+    }
+}
 test "a place that Forward leads to follows edits, and its file opens again" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = with_files(["a.md", "b.md"])?

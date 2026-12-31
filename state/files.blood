@@ -102,7 +102,7 @@ pub fn App.step(mut app: App, forward: bool) {
 pub fn App.remove(mut app: App, ix: u64, shifts: Vec<shrike.document.Shift> = []) {
     app.follow_edits()
     let .Some(gone) = app.files.try_remove(ix) else { return }
-    app.trail.closed(gone, shifts)
+    app.trail.close(gone, shifts)
     for p in gone.pictures { app.free_picture(p) }
     if app.files.is_empty() {
         app.files.push(OpenFile { id: app.next_id, doc: shrike.document.Document.blank() })
