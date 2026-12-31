@@ -57,17 +57,13 @@ bool shrike_detach(void) {
         }
         strlcpy(path, real, sizeof path);
     }
-    posix_spawn_file_actions_t files;
-    posix_spawnattr_t attr;
-    if (posix_spawn_file_actions_init(&files) != 0) return false;
-    if (posix_spawnattr_init(&attr) != 0) {
-        posix_spawn_file_actions_destroy(&files);
-        return false;
-    }
+    // One that cannot be made stays NULL, which the other calls take for an error.
+    posix_spawn_file_actions_t files = NULL;
+    posix_spawnattr_t attr = NULL;
+    int bad = posix_spawn_file_actions_init(&files);
+    bad |= posix_spawnattr_init(&attr);
     // Without a terminal on any of these the new process does not do this again.
-    int bad = posix_spawn_file_actions_addopen(&files, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-    bad |= posix_spawn_file_actions_addopen(&files, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
-    bad |= posix_spawn_file_actions_addopen(&files, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    for (int fd = STDIN_FILENO; fd <= STDERR_FILENO; fd++) bad |= posix_spawn_file_actions_addopen(&files, fd, "/dev/null", O_RDWR, 0);
     bad |= posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID);
     pid_t pid = 0;
     bool ok = bad == 0 && posix_spawn(&pid, path, &files, &attr, *_NSGetArgv(), *_NSGetEnviron()) == 0;
