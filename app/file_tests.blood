@@ -202,6 +202,19 @@ test "redoing a reload settles it" {
         assert !m.files[0].doc.file.conflict
     }
 }
+test "of several versions from outside only the last one is the file's" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "one")?
+        for text in ["two", "three"] {
+            write("/a.md", text)?
+            assert shrike.app.check_files(mut m)
+        }
+        undo(mut m.files[0].doc)
+        assert m.files[0].doc.text == "two"
+        save(mut m)
+        assert read("/a.md") == "three" && m.files[0].doc.file.conflict
+    }
+}
 test "undo across a reload brings the line ends back too" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let m = opened("/a.md", "a\r\nb")?

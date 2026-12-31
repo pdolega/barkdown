@@ -79,6 +79,18 @@ test "the command palette has its shortcut like any other command" {
     let freed = shrike.config.parse("command_palette = none\nfind = cmd+k")
     assert freed.problems.is_empty() && keys_of(freed, "find") == "cmd+k" && keys_of(freed, "command_palette") == "none"
 }
+test "a config written for an older version still means the same" {
+    let known: Vec<str> = [
+        "new_file cmd+n", "open_file cmd+o", "save cmd+s", "save_as cmd+shift+s", "close_file cmd+w"
+        "next_file ctrl+tab", "previous_file ctrl+shift+tab", "go_back cmd+[", "go_forward cmd+]"
+        "toggle_sidebar cmd+1", "search_files cmd+p", "jump_to_heading cmd+shift+o", "find cmd+f", "replace cmd+r"
+        "toggle_reading cmd+e", "toggle_theme cmd+shift+l", "toggle_font cmd+shift+f"
+        "zoom_in cmd+=", "zoom_out cmd+-", "zoom_reset cmd+0", "command_palette cmd+k", "keyboard_shortcuts cmd+/"
+    ]
+    let c = shrike.config.parse("")
+    let now = ["${s.name} ${keys_of(c, s.name)}" for s in c.shortcuts]
+    assert std.text.join(now, ", ") == std.text.join(known, ", ")
+}
 test "every command has a name of its own" {
     let all = shrike.config.Config {}.commands()
     for i in 0..all.len() { for k in 0..i { assert all[i] != all[k] && all[i].title() != all[k].title() } }
