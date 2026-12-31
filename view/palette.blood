@@ -61,15 +61,9 @@ priv fn draw_choice(app: shrike.state.App, p: shrike.state.List<shrike.state.Tar
 /// The part from `from` to `to`, and all of the letters that it begins or ends in: an
 /// accent or a part of an emoji cannot be drawn on its own.
 fn whole_letters(name: str, from: u64, to: u64) -> (u64, u64) {
-    let (first, last) = (from, from)
-    let at: u64 = 0
-    while at < name.len() && at < to {
-        let next = std.text.next_grapheme(name, at)
-        if at <= from { first = at }
-        at = next
-        last = next
-    }
-    if from == to { (from, to) } else { (first, last) }
+    if from == to { return (from, to) }
+    let first = std.text.prev_grapheme(name, from + std.text.decode_char(name, from).len)
+    (first, std.text.next_grapheme(name, std.text.prev_grapheme(name, to)))
 }
 
 /// `name` in `cells` characters at most, as what is before `from`, up to `to` and after
