@@ -40,59 +40,49 @@ pub fn tones(code: str, language: str) -> Vec<syntax.Span> {
     out
 }
 
-/// Whether any piece in `r` crosses a tone boundary and needs splitting.
-priv fn row_splits(r: SourceRow, tones: [syntax.Span], start_k: u64) -> bool {
-    let tk = start_k
-    let scan_at = r.start
-    for p in r.pieces {
-        let end = scan_at + p.text.len()
-        while tk < tones.len() && tones[tk].end <= scan_at { tk += 1 }
-        if !p.is_space && !(p.ink is .Emoji) && tk < tones.len() && tones[tk].end < end { return true }
-        scan_at = end
-    }
-    false
+/// The stretch from `at` on that has one tone. `k` is how far the search for it went
+/// through `tones`: the next one starts there.
+priv fn tone_from(tones: [syntax.Span], mut k: u64, at: u64) -> syntax.Span {
+    while k < tones.len && tones[k].end <= at { k += 1 }
+    if k == tones.len { return syntax.Span { start: at, end: std.u64.MAX, tone: .Plain } }
+    syntax.Span { start: at, end: tones[k].end, tone: if tones[k].start <= at { tones[k].tone } else { .Plain } }
 }
+
+/// Emoji and spaces have none, so they stay whole.
+priv fn has_ink(p: Piece) -> bool { !p.is_space && !(p.ink is .Emoji) }
 
 /// Gives the pieces of `rows`, which lay out the same code, their `tones`.
 pub fn tint(mut rows: Vec<SourceRow>, tones: Vec<syntax.Span>, measure: (str, shrike.blocks.RunStyle, f32) -> f32) {
     if tones.is_empty() { return }
     let k: u64 = 0
     for r in mut rows {
-        if !row_splits(r, tones, k) {
-            let at = r.start
-            for p in mut r.pieces {
-                while k < tones.len() && tones[k].end <= at { k += 1 }
-                p.tone = if k < tones.len() && tones[k].start <= at { tones[k].tone } else { .Plain }
-                at += p.text.len()
-            }
-            continue
+        let (at, first) = (r.start, k)
+        let has_cuts = false
+        for p in mut r.pieces {
+            let s = tone_from(tones, mut k, at)
+            p.tone = s.tone
+            at += p.text.len()
+            has_cuts = has_cuts || s.end < at && has_ink(p)
         }
-        let at = r.start
+        if !has_cuts { continue }
+        at = r.start
+        k = first
         let out = Vec.with_capacity<Piece>(r.pieces.len() + 4)
         for p in move std.mem.take(mut r.pieces) {
             let end = at + p.text.len()
-            let from: u64 = 0
-            let left = p.w
-            while at < end {
-                while k < tones.len() && tones[k].end <= at { k += 1 }
-                // Emoji and spaces stay whole: they have no ink.
-                let whole = p.is_space || p.ink is .Emoji || k >= tones.len()
-                let to = if whole { end } else { std.num.min(tones[k].end, end) }
-                let len = to - at
-                let tone: syntax.Tone = if k < tones.len() && tones[k].start <= at { tones[k].tone } else { .Plain }
-                if len == p.text.len() {
-                    p.tone = tone
-                    out.push(move p)
-                    at = to
-                    break
-                }
+            let s = tone_from(tones, mut k, at)
+            while s.end < end && has_ink(p) {
+                let len = s.end - at
+                let w = measure(p.text[0..len].clone(), p.style, r.size)
+                out.push(Piece { tone: s.tone, ..p.part(0, len, w) })
                 // The last part takes what is left, so the widths add up.
-                let w = if to == end { left } else { measure(p.text[from..from + len].clone(), p.style, r.size) }
-                left -= w
-                out.push(Piece { tone, ..p.part(from, from + len, w) })
-                from += len
-                at = to
+                p = p.part(len, p.text.len(), p.w - w)
+                at = s.end
+                s = tone_from(tones, mut k, at)
             }
+            p.tone = s.tone
+            out.push(move p)
+            at = end
         }
         r.pieces = move out
     }
