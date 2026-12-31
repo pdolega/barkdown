@@ -210,29 +210,18 @@ priv fn render_line(line: Vec<shrike.layout.Piece>, box: ui.Rect, size: f32, qui
 /// What goes behind the words of a line, spaces between them included: the
 /// box of code, the line under a link, the one through struck text.
 priv fn paint_marks(line: Vec<shrike.layout.Piece>, box: ui.Rect, size: f32, quiet: bool, look: shrike.state.Look, mut v: ui.View<Msg>) {
-    let (has_code, has_link, has_strike) = (false, false, false)
-    for p in line {
-        if p.style.code { has_code = true }
-        if p.style.link { has_link = true }
-        if p.style.strike { has_strike = true }
-    }
-    if !has_code && !has_link && !has_strike { return }
+    // Most lines have none of them.
+    if !line.any({ p => p.style.code || p.style.link || p.style.strike }) { return }
     let mid = box.y + box.h / 2.0 + sink(look, size)
-    if has_code {
-        for (x, w) in shrike.layout.stretches(line, { s => s.code }) {
-            let h = shrike.layout.letter_height(size)
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(box.x + x - 2.0, mid - h / 2.0, w + 4.0, h), fill: code_bg(look.light), radius: 4.0 })
-        }
+    for (x, w) in shrike.layout.stretches(line, { s => s.code }) {
+        let h = shrike.layout.letter_height(size)
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(box.x + x - 2.0, mid - h / 2.0, w + 4.0, h), fill: code_bg(look.light), radius: 4.0 })
     }
-    if has_link {
-        for (x, w) in shrike.layout.stretches(line, { s => s.link }) {
-            fill(ui.Rect.new(box.x + x, mid + size * 0.55, w, 1.0), link_line(look.light), mut v)
-        }
+    for (x, w) in shrike.layout.stretches(line, { s => s.link }) {
+        fill(ui.Rect.new(box.x + x, mid + size * 0.55, w, 1.0), link_line(look.light), mut v)
     }
-    if has_strike {
-        for (x, w) in shrike.layout.stretches(line, { s => s.strike }) {
-            fill(ui.Rect.new(box.x + x, mid + 1.0, w, 1.0), ink_for(shrike.blocks.RunStyle {}, quiet, look), mut v)
-        }
+    for (x, w) in shrike.layout.stretches(line, { s => s.strike }) {
+        fill(ui.Rect.new(box.x + x, mid + 1.0, w, 1.0), ink_for(shrike.blocks.RunStyle {}, quiet, look), mut v)
     }
 }
 
