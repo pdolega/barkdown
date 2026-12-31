@@ -8,10 +8,6 @@ pub enum Target {
     File(u64)
 }
 
-/// How well a query fits a name, the best first: it is all of it, its beginning, the
-/// beginning of a word in it, or somewhere inside.
-priv const FITS: u64 = 4
-
 /// Opens the box with every command in it.
 pub fn App.open_palette(mut app: App) {
     app.close_boxes()
@@ -42,18 +38,17 @@ pub fn App.search_palette(mut app: App, query: str) {
 }
 
 priv fn App.targets(app: App, wanted: str) -> Vec<Target> {
-    let found: Vec<Vec<Target>> = [[] for _ in 0..FITS]
+    let found: Vec<(u64, Target)> = []
     if !wanted.is_empty() {
-        for f in app.files { if fit(f.name(), wanted) is .Some((rank, _, _)) { found[rank].push(.File(f.id)) } }
+        for f in app.files { if fit(f.name(), wanted) is .Some((rank, _, _)) { found.push((rank, .File(f.id))) } }
     }
     for command in app.config.commands() {
         // It is open already, and About waits for the question about unsaved text.
         if command is .CommandPalette || command is .About && app.leaving is .Some(_) { continue }
-        if wanted.is_empty() { found[0].push(.Run(command)) } else if fit(command.title(), wanted) is .Some((rank, _, _)) { found[rank].push(.Run(command)) }
+        if wanted.is_empty() { found.push((0, .Run(command))) } else if fit(command.title(), wanted) is .Some((rank, _, _)) { found.push((rank, .Run(command))) }
     }
-    let out: Vec<Target> = []
-    for rank in found { for t in rank { out.push(t) } }
-    out
+    found.sort_by_key({ f => f.0 })
+    [f.1 for f in found]
 }
 
 /// Brings the list up to date with the open files, which may be closed or saved under
@@ -64,7 +59,9 @@ pub fn App.refresh_palette(mut app: App) {
     app.palette = .Some(move p)
 }
 
-/// The best place of `query` in `name`: its rank, and from where to where it goes.
+/// The best place of `query` in `name`: its rank, and from where to where it goes. The
+/// rank is 0 for all of the name, 1 for its beginning, 2 for the beginning of a word in
+/// it, and 3 for somewhere inside.
 pub fn fit(name: str, query: str) -> Option<(u64, u64, u64)> {
     let best: Option<(u64, u64, u64)> = .None
     let at: u64 = 0
