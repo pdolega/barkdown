@@ -41,23 +41,18 @@ priv fn reach(mut d: Document, to: u64) -> Option<u64> {
     let caret = std.num.min(to, d.text.len())
     let home = block_at(d, from)
     let (a, b) = edit_range(d, home)
-    let is_inside = from >= a && from <= b
     // From code to code of the same block: without its fences, or the next edit
     // would break it.
-    if is_inside && home == block_at(d, caret) && is_closed_fence(d, home) { caret = std.num.clamp(caret, a, b) }
+    if from >= a && from <= b && home == block_at(d, caret) && is_closed_fence(d, home) { caret = std.num.clamp(caret, a, b) }
     if from == caret { return .Some(caret) }
-    let hi = std.num.max(from, caret)
-    let first = block_at(d, std.num.min(from, caret))
-    let last = block_at(d, hi)
-    let is_one = first == last && is_inside && caret >= a && caret <= b
-    // From a blank line before the first block, when it began on one, and up to one
-    // after the last block, when it ends there.
-    select_in(mut d, if is_one { editor_on(d, first, 0) } else { editor_over(d, first, last, std.num.min(d.blocks[first].start, from), std.num.max(content_end(d, last), hi)) }, from, caret)
+    // From a blank line before the first block only when it began on one: the caret
+    // does not go up to there.
+    select_exactly(mut d, from, std.num.max(caret, std.num.min(d.blocks[0].start, from)))
     .None
 }
 
-/// Selects from `anchor` to `caret`, which are apart, and nothing but that: blank
-/// lines and the fences of code, too, unless it is all inside one block's text.
+/// Selects from `anchor` to `caret` and nothing but that: blank lines and the fences
+/// of code, too, unless it is all inside one block's text.
 priv fn select_exactly(mut d: Document, anchor: u64, caret: u64) {
     let (lo, hi) = (std.num.min(anchor, caret), std.num.max(anchor, caret))
     let first = block_at(d, lo)
