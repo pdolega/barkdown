@@ -5,16 +5,13 @@ namespace shrike.app
 /// touches the window.
 priv const LOOK_EVERY_NS: u64 = 1_000_000_000
 
-priv const NOTHING: (u64, u64, str) = (std.u64.MAX, 0, "")
-
 /// What the loop remembers between turns.
 struct Turn {
     /// The page has been laid out since the last message.
     laid_out: bool = false
     has_window: bool = false
-    size: ui.Size = ui.Size { w: 0.0, h: 0.0 }
-    /// The window has the keyboard.
-    focused: bool = false
+    /// Its size, and whether it had the keyboard.
+    window: ui.WindowInfo = ui.WindowInfo {}
     looked_at: u64 = 0
     /// Whose way of writing numbers to use; the user's when empty.
     locale: str = ""
@@ -26,7 +23,7 @@ struct Turn {
     /// What a screen reader was last told about the list in a box.
     told: str = ""
     /// What the pictures were last gathered for: a file, its text and its place.
-    pictured: (u64, u64, str) = NOTHING
+    pictured: Option<(u64, u64, str)> = .None
     /// Those still to load, the next one last.
     wanted: Vec<str> = []
     /// Input waits for the place that Back or Forward leads to.
@@ -37,10 +34,7 @@ priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.Window
     let r = ui.app.Runner.open<ui.app.Main, shrike.view.Msg>()
     defer r.close()
     let t = Turn {}
-    let whole = true
-    defer { if !whole { r.abort_turn() } }
     while !r.should_exit() && !app.quit {
-        whole = false
         let wish = shrike.state.Wish.of_bits(Mac.scrollbar_wish())
         if wish != app.scrollbar.wish {
             app.scrollbar.wish = wish
@@ -54,14 +48,10 @@ priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.Window
             if t.has_window { Mac.setup_window(r.window_handle(ui.app.MAIN), name) }
         }
         if t.has_window { show_keys(app, mut t) }
-        let is_gone = pump(mut r, mut app, mut t)
-        if !is_gone {
-            finish_turn(mut r, mut app, mut t)
-            // Before the next key: it should find the settings reloaded.
-            take_calls(mut r, mut app, mut t)
-        }
-        whole = true
-        if is_gone { break }
+        if pump(mut r, mut app, mut t) { break }
+        finish_turn(mut r, mut app, mut t)
+        // Before the next key: it should find the settings reloaded.
+        take_calls(mut r, mut app, mut t)
     }
     if !app.quit { save_on_exit(mut app) }
     let _ = save_settings(mut app, true)
@@ -82,14 +72,19 @@ fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrik
     if chosen & 1 != 0 { open_about(mut app) }
     // The menu takes the shortcut before the window sees that: opens the box or closes it.
     if chosen & 8 != 0 { on(mut app, .Do(.JumpToHeading), mut ui.Cmds.new<shrike.view.Msg>()) }
-    if chosen & 16 != 0 && r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
-        defer r.restore_slot(slot, move lease)
-        turn_shortcuts(mut lease.session.scene, mut app, mut ui.Cmds.new<shrike.view.Msg>())
-    }
+    if chosen & 16 != 0 { with_scene(mut r) { mut w => turn_shortcuts(mut w, mut app, mut ui.Cmds.new<shrike.view.Msg>()) } }
     if is_handed || chosen != 0 {
         t.laid_out = false
         redraw(mut r)
     }
+}
+
+/// Has `body` at what the window shows, once there is one.
+priv fn with_scene(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, body: |mut ui.Scene<shrike.view.Msg>| -> ()) {
+    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return }
+    let .Some(lease) = r.take_slot(slot) else { return }
+    defer r.restore_slot(slot, move lease)
+    body(mut lease.session.scene)
 }
 
 /// How long the loop may sleep, in milliseconds: until the scrollbar has to hide,
@@ -139,14 +134,13 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 hand_over(mut r, mut app)
                 step = r.poll_and_begin_route()
             }
-            .Draw { slot } => {
-                if move r.take_slot(slot) is .Some(lease) {
-                    defer r.restore_slot(slot, move lease)
+            .Draw { .. } => {
+                with_scene(mut r) { mut w =>
                     // A probe is thrown away: the change would never be shown.
-                    if !lease.session.scene.draft.is_probe { let _ = write_count(mut app, t.locale, false) }
-                    if lease.session.scene.draft.is_probe && lease.session.scene.focused() != shrike.view.scrollbar_id() { t.typing = typing_in(lease.session.scene, app) }
-                    give_find_back(mut lease.session.scene, mut app)
-                    draw_page(mut lease.session.scene, mut app)
+                    if !w.draft.is_probe { let _ = write_count(mut app, t.locale, false) }
+                    if w.draft.is_probe && w.focused() != shrike.view.scrollbar_id() { t.typing = typing_in(w, app) }
+                    give_find_back(mut w, mut app)
+                    draw_page(mut w, mut app)
                 }
                 t.laid_out = true
                 step = r.after_draw()
@@ -154,26 +148,21 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
             .On { slot, msg } => {
                 let cmds = r.begin_on_any(slot)
                 let is_press = msg is .Scrollbar(.Press { .. } | .Other)
-                if move r.take_slot(slot ?? 0) is .Some(lease) {
-                    defer r.restore_slot(slot ?? 0, move lease)
-                    note_find_caret(lease.session.scene, mut app)
+                with_scene(mut r) { mut w =>
+                    note_find_caret(w, mut app)
                     // That one comes back when the dialog is cancelled.
                     if msg is .Do(.OpenFile) {
-                        let _ = note_box_caret(lease.session.scene, mut app)
-                        let _ = note_field(lease.session.scene, mut app)
+                        let _ = note_box_caret(w, mut app)
+                        let _ = note_field(w, mut app)
                     }
                 }
                 settle_page(mut app)
-                if msg is .Do(.KeyboardShortcuts) && slot is .Some(ix) && move r.take_slot(ix) is .Some(lease) {
-                    defer r.restore_slot(ix, move lease)
-                    turn_shortcuts(mut lease.session.scene, mut app, mut cmds)
+                if msg is .Do(.KeyboardShortcuts) {
+                    with_scene(mut r) { mut w => turn_shortcuts(mut w, mut app, mut cmds) }
                 } else {
                     on(mut app, move msg, mut cmds)
                 }
-                if is_press && t.typing is .Some(typing) && slot is .Some(ix) && move r.take_slot(ix) is .Some(lease) {
-                    defer r.restore_slot(ix, move lease)
-                    give_back(mut lease.session.scene, mut app, typing)
-                }
+                if is_press && t.typing is .Some(typing) { with_scene(mut r) { mut w => give_back(mut w, mut app, typing) } }
                 t.laid_out = false
                 if app.is_going() || app.is_opening() {
                     // What comes after it is for the place it leads to or for after the
@@ -193,29 +182,27 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
 fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     // A resize lays out against the previous viewport for one frame; draw
     // again once the size settles, so the column centers.
-    if r.window(ui.app.MAIN) is .Some(info) && (info.w != t.size.w || info.h != t.size.h) {
-        t.size = ui.Size { w: info.w, h: info.h }
-        r.invalidate(ui.app.MAIN)
-    }
+    let window = r.window(ui.app.MAIN) ?? ui.WindowInfo {}
+    if window.w != t.window.w || window.h != t.window.h { r.invalidate(ui.app.MAIN) }
     tell_choice(mut r, app, mut t)
     // Moving on to another app counts as leaving the file.
-    let focused = if r.window(ui.app.MAIN) is .Some(info) { info.focused } else { false }
-    if t.focused && !focused { app.save_left() }
-    t.focused = focused
+    if t.window.focused && !window.focused { app.save_left() }
+    t.window = window
     let is_waiting = app.is_scroll_pending()
     let run_out = false
-    if r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
-        defer r.restore_slot(slot, move lease)
-        let _ = lease.sh.set_cursor(pointer_over(lease.session.scene, app))
-        if is_waiting && t.laid_out { after_input(mut lease.session.scene, mut app) }
+    let cursor = ui.PointerCursor.Default
+    with_scene(mut r) { mut w =>
+        cursor = pointer_over(w, app)
+        if is_waiting && t.laid_out { after_input(mut w, mut app) }
         // A caret that moves in a field has nothing drawn again.
-        note_caret(lease.session.scene, mut app)
-        let is_news = note_shown(lease.session.scene, mut app)
-        run_out = has_run_out(lease.session.scene, app) || is_news
+        note_caret(w, mut app)
+        let is_news = note_shown(w, mut app)
+        run_out = has_run_out(w, app) || is_news
         // After a wheel step, before that is painted.
-        if place_thumb(mut lease.session.scene, mut app) { run_out = true }
-        show_thumb(mut lease.session.scene, mut app, ui.WindowHost.now_ns())
+        if place_thumb(mut w, mut app) { run_out = true }
+        show_thumb(mut w, mut app, ui.WindowHost.now_ns())
     }
+    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.set_cursor(cursor) } }
     if is_waiting || run_out { redraw(mut r) }
     let now = ui.WindowHost.now_ns()
     let look = now - t.looked_at > LOOK_EVERY_NS
@@ -234,7 +221,10 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
         use_clipboard(r.window_handle(ui.app.MAIN), mut app, job)
         provide { Dialogs } { perform(mut app, job) }
     }
-    if load_painting(mut r, mut app) { changed = true }
+    if app.about && app.painting is .None {
+        app.painting = .Some(load_picture(mut r, "assets/about.jpg").id)
+        changed = true
+    }
     if load_pictures(mut r, mut app, mut t, look) || changed {
         t.laid_out = false
         redraw(mut r)
@@ -323,10 +313,7 @@ priv fn turn_shortcuts(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.A
 /// was drawn just now, and the keys that wait are for that already.
 priv fn hand_over(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) {
     if shrike.view.list_field(app) is .None && !app.shortcuts && !app.after_open || app.file().scroll.focus_turns == 0 { return }
-    if r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
-        defer r.restore_slot(slot, move lease)
-        focus_box(mut lease.session.scene, mut app)
-    }
+    with_scene(mut r) { mut w => focus_box(mut w, mut app) }
 }
 
 /// Has a screen reader say what is chosen in a list, when that is another one: it
@@ -347,23 +334,23 @@ fn show_keys(app: shrike.state.App, mut t: Turn) needs { Mac } {
     t.menu_keys = .Some((headings, shortcuts))
 }
 
-/// The picture for the About panel, once that is open. True when it is new.
-priv fn load_painting(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) -> bool needs { ui.WindowHost, std.sys.Fs } {
-    if !app.about || app.painting is .Some(_) { return false }
-    let id = ui.ImageId.none()
-    if shrike.pictures.read("assets/about.jpg") is .Some(decoded) {
-        let px = decoded.pixels
-        let _ = r.with_window(ui.app.MAIN) { mut sh => id = sh.upload_image(px.pixels.view_of(), px.w.to_u64(), px.h.to_u64()) }
-    }
-    app.painting = .Some(id)
-    true
+/// Reads the picture at `path` and hands it to the window. Without an `id` when it
+/// cannot be read.
+priv fn load_picture(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, path: str) -> shrike.pictures.Picture needs { ui.WindowHost, std.sys.Fs } {
+    let p = shrike.pictures.Picture { path: path.clone(), stamp: shrike.paths.stamp(path) }
+    let .Some(decoded) = shrike.pictures.read(path) else { return p }
+    p.w = decoded.w
+    p.h = decoded.h
+    let px = decoded.pixels
+    let _ = r.with_window(ui.app.MAIN) { mut sh => p.id = sh.upload_image(px.pixels.view_of(), px.w.to_u64(), px.h.to_u64()) }
+    p
 }
 
 /// Brings the window's pictures in line with the file being shown, loading one
 /// per turn so that a page full of them stays usable. True when something changed.
 priv fn load_pictures(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn, look: bool) -> bool needs { ui.WindowHost, std.sys.Fs } {
     let ix = app.active
-    let now = (app.files[ix].id, app.files[ix].doc.version, app.files[ix].doc.file.path.clone() ?? "")
+    let now = Option.Some((app.files[ix].id, app.files[ix].doc.version, app.files[ix].doc.file.path.clone() ?? ""))
     if look || t.pictured != now {
         let shown = shrike.pictures.shown(app.files[ix].doc.blocks, app.files[ix].doc.text, app.files[ix].doc.file.path)
         app.drop_stale_pictures(ix, shown)
@@ -378,15 +365,7 @@ priv fn load_pictures(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut ap
         let free = std.mem.take(mut app.free_pictures)
         let _ = r.with_window(ui.app.MAIN) { mut sh => for id in free { sh.release_image(id) } }
     }
-    let path = t.wanted.pop() ?? ""
-    if path.is_empty() { return changed }
-    let p = shrike.pictures.Picture { path: path.clone(), stamp: shrike.paths.stamp(path) }
-    if shrike.pictures.read(path) is .Some(decoded) {
-        p.w = decoded.w
-        p.h = decoded.h
-        let px = decoded.pixels
-        let _ = r.with_window(ui.app.MAIN) { mut sh => p.id = sh.upload_image(px.pixels.view_of(), px.w.to_u64(), px.h.to_u64()) }
-    }
-    app.files[ix].pictures.push(move p)
+    let .Some(path) = t.wanted.try_pop() else { return changed }
+    app.files[ix].pictures.push(load_picture(mut r, path))
     true
 }
