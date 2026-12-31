@@ -13,6 +13,17 @@ pub enum Spaces {
 /// Breaks `pieces` into lines at most `max_w` wide where they can break. A line
 /// with a forced break keeps that as its last piece.
 pub fn wrap(move pieces: Vec<Piece>, max_w: f32, spaces: Spaces) -> Vec<Vec<Piece>> {
+    // Fast path: everything fits on one line with no forced breaks or trimmed leading space.
+    if pieces.is_empty() { return [move pieces] }
+    if !(spaces is .Trim && pieces[0].is_space) {
+        let total: f32 = 0.0
+        let single = for p in pieces {
+            if p.hard { break false }
+            total += p.w
+            if total > max_w { break false }
+        } else { true }
+        if single { return [move pieces] }
+    }
     let lines: Vec<Vec<Piece>> = []
     let line: Vec<Piece> = []
     let w: f32 = 0.0

@@ -62,3 +62,15 @@ test "matches follow edits, and stepping goes on from a moved caret" {
     f.step(mut d, true)
     assert f.label() == "2 of 3"
 }
+test "cached find matches refresh when query or document changes" {
+    let (f, d) = search("alpha beta alpha gamma alpha", "alpha")
+    assert f.label() == "1 of 3"
+    f.step(mut d, true)
+    assert f.label() == "2 of 3"
+    f.query = "beta"
+    f.step(mut d, true)
+    assert f.label() == "1 of 1" && picked(d) == "beta"
+    f.with = "BETA"
+    f.replace(mut d)
+    assert d.text == "alpha BETA alpha gamma alpha"
+}

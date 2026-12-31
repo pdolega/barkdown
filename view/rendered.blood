@@ -18,6 +18,7 @@ struct Pen {
     block: u64
     tasks: u64 = 0
     rows: Vec<shrike.layout.RenderedRow> = []
+    diagrams: Vec<shrike.state.CachedDiagram> = []
 }
 
 /// Where a node draws inside its block, and how its text sits.
@@ -41,12 +42,12 @@ fn noting(move group: ui.Group, mut v: ui.View<Msg>, draw: |mut ui.View<Msg>| ->
 }
 
 /// Draws `node` and returns its height.
-fn Pen.render(mut p: Pen, node: shrike.blocks.Node, at: Spot, mut v: ui.View<Msg>) -> f32 {
+fn Pen.render(mut p: Pen, move node: shrike.blocks.Node, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
     let scale = look.scale
-    match node {
-        .Heading { level, runs } => p.render_runs(in_bold(runs), shrike.layout.text_size(level, scale), at, mut v)
-        .Para { runs, .. } => p.render_runs(runs, shrike.layout.text_size(0, scale), at, mut v)
+    match move node {
+        .Heading { level, runs } => p.render_runs(in_bold(move runs), shrike.layout.text_size(level, scale), at, mut v)
+        .Para { runs, .. } => p.render_runs(move runs, shrike.layout.text_size(0, scale), at, mut v)
         .Code { text, lines, language } => p.render_code(text, lines, language, "", at, mut v)
         .Diagram { text, lines, language } => p.render_diagram(text, lines, language, at, mut v)
         .Raw { text, lines } => p.render_raw(text, lines, at, mut v)
@@ -62,7 +63,7 @@ fn Pen.render(mut p: Pen, node: shrike.blocks.Node, at: Spot, mut v: ui.View<Msg
             let inner = Spot { x: at.x + shrike.layout.QUOTE_INDENT, width: at.width - shrike.layout.QUOTE_INDENT, quiet: true, ..at }
             let h: f32 = 0.0
             noting(v.open_stack("q", ui.Box { w: .Fixed(at.width), h: .Hug }), mut v) { mut v =>
-                noting(v.open_col("in", ui.Box { w: .Fill, pad: top_left(shrike.layout.QUOTE_INDENT, 0.0) }), mut v) { mut v => h = p.render_all(children, .None, inner, mut v) }
+                noting(v.open_col("in", ui.Box { w: .Fill, pad: top_left(shrike.layout.QUOTE_INDENT, 0.0) }), mut v) { mut v => h = p.render_all(move children, .None, inner, mut v) }
                 // One with nothing in it is a line tall.
                 h = std.num.max(h, shrike.layout.LINE_H * scale)
                 draw_bar(h, look.light, mut v)
@@ -72,26 +73,30 @@ fn Pen.render(mut p: Pen, node: shrike.blocks.Node, at: Spot, mut v: ui.View<Msg
         .List { ordered, start, items, tight } => {
             let gap = if tight { shrike.layout.ITEM_SPACE } else { shrike.layout.SPACE }
             let marks = [if ordered { "${start + i}." } else { BULLET.clone() } for i in 0..items.len()]
-            p.render_list(items, marks, gap * scale, at, mut v)
+            p.render_list(move items, marks, gap * scale, at, mut v)
         }
-        .Table { rows, aligns } => p.render_table(rows, aligns, at, mut v)
+        .Table { rows, aligns } => p.render_table(move rows, aligns, at, mut v)
     }
 }
 
 /// Draws `nodes` below each other and returns their height. Between them is
 /// `gap`, or what each two ask for.
-priv fn Pen.render_all(mut p: Pen, nodes: Vec<shrike.blocks.Node>, gap: Option<f32>, at: Spot, mut v: ui.View<Msg>) -> f32 {
+priv fn Pen.render_all(mut p: Pen, move nodes: Vec<shrike.blocks.Node>, gap: Option<f32>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let y = at.y
-    for i in 0..nodes.len() {
+    let n = nodes.len()
+    let kinds = [node.kind() for node in nodes]
+    let i: u64 = 0
+    for node in move nodes {
         // Its own group: two paragraphs side by side must not share ids.
         noting(v.open_col_ix(i, ui.Box { w: .Fill }), mut v) { mut v =>
-            y += p.render(nodes[i], Spot { y, ..at }, mut v)
-            if i + 1 < nodes.len() {
-                let space = gap ?? shrike.layout.space_between(nodes[i].kind(), nodes[i + 1].kind(), p.app.look().scale)
+            y += p.render(move node, Spot { y, ..at }, mut v)
+            if i + 1 < n {
+                let space = gap ?? shrike.layout.space_between(kinds[i], kinds[i + 1], p.app.look().scale)
                 v.spacer("after", .Fill, .Fixed(space))
                 y += space
             }
         }
+        i += 1
     }
     y - at.y
 }
@@ -110,7 +115,7 @@ priv fn draw_dot(x: f32, y: f32, look: shrike.state.Look, mut v: ui.View<Msg>) {
 }
 
 /// `marks` are the items' numbers or bullets, `gap` the space between items.
-priv fn Pen.render_list(mut p: Pen, items: Vec<shrike.blocks.Item>, marks: Vec<str>, gap: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
+priv fn Pen.render_list(mut p: Pen, move items: Vec<shrike.blocks.Item>, marks: Vec<str>, gap: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
     let line_h = shrike.layout.LINE_H * look.scale
     let font = bar_font(look, shrike.layout.BODY_PT * look.scale)
@@ -121,13 +126,15 @@ priv fn Pen.render_list(mut p: Pen, items: Vec<shrike.blocks.Item>, marks: Vec<s
     if items.any({ item => !(item.task is .None) }) { indent = std.num.max(indent, space + TASK_W) }
     let sunk = top_left(0.0, 2.0 * sink(look, shrike.layout.BODY_PT * look.scale))
     let y = at.y
-    for i in 0..items.len() {
+    let n = items.len()
+    let i: u64 = 0
+    for item in move items {
         let h = line_h
-        let after = if i + 1 < items.len() { gap } else { 0.0 }
+        let after = if i + 1 < n { gap } else { 0.0 }
         noting(v.open_row_ix(i, ui.Box { w: .Fixed(at.width), align: .Start, pad: bottom_pad(after) }), mut v) { mut v =>
             noting(v.open_row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: .Center, pad: sunk }), mut v) { mut v =>
-                if !(items[i].task is .None) {
-                    p.render_task_box(items[i].task is .Checked, mut v)
+                if !(item.task is .None) {
+                    p.render_task_box(item.task is .Checked, mut v)
                 } else if marks[i] == BULLET {
                     draw_dot(v.measure_text(BULLET, font) / 2.0, line_h / 2.0, look, mut v)
                 } else {
@@ -135,10 +142,11 @@ priv fn Pen.render_list(mut p: Pen, items: Vec<shrike.blocks.Item>, marks: Vec<s
                 }
             }
             noting(v.open_col("c", ui.Box { w: .Fixed(at.width - indent), min_h: line_h }), mut v) { mut v =>
-                h = std.num.max(h, p.render_all(items[i].children, .Some(gap), Spot { x: at.x + indent, y, width: at.width - indent, ..at }, mut v))
+                h = std.num.max(h, p.render_all(move item.children, .Some(gap), Spot { x: at.x + indent, y, width: at.width - indent, ..at }, mut v))
             }
         }
         y += h + after
+        i += 1
     }
     y - at.y
 }
@@ -152,10 +160,10 @@ priv fn Pen.render_task_box(mut p: Pen, checked: bool, mut v: ui.View<Msg>) {
 }
 
 /// Wrapped text, `size` points tall.
-fn Pen.render_runs(mut p: Pen, runs: Vec<shrike.blocks.Run>, size: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
+fn Pen.render_runs(mut p: Pen, move runs: Vec<shrike.blocks.Run>, size: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
     let text_h = shrike.layout.line_height(size, look.scale, tight(look))
-    let pieces = shrike.layout.run_pieces(p.without_missing_pictures(runs), p.block_start())
+    let pieces = shrike.layout.run_pieces(p.without_missing_pictures(move runs), p.block_start())
     for piece in mut pieces {
         if piece.hard { continue }
         piece.w = v.measure_text(piece.text, font_for(piece.style, look, size))
@@ -169,16 +177,18 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<shrike.blocks.Run>, size: f32, at: Spot
     let fitted = shrike.layout.split_wide(move pieces, at.width) { t, style => v.measure_text(t, font_for(style, look, size)) }
     let lines = shrike.layout.wrap(move fitted, at.width, .Trim)
     let y = at.y
-    for i in 0..lines.len() {
-        let spare = std.num.max(at.width - shrike.layout.width_of(lines[i]), 0.0)
+    let i: u64 = 0
+    for line in move lines {
+        let spare = std.num.max(at.width - shrike.layout.width_of(line), 0.0)
         let inset: f32 = match at.align { .Right => spare, .Center => spare / 2.0, _ => 0.0 }
         // A line with a picture is as tall as the picture.
-        let h = lines[i].fold(text_h) { h, piece => std.num.max(h, piece.h) }
+        let h = line.fold(text_h) { h, piece => std.num.max(h, piece.h) }
         v.row_ix(i, ui.Box { h: .Fixed(h), align: if h > text_h { .End } else { .Start } }) { mut v =>
-            render_line(lines[i], ui.Rect.new(inset, h - text_h, at.width, text_h), size, at.quiet, look, mut v)
+            render_line(line, ui.Rect.new(inset, h - text_h, at.width, text_h), size, at.quiet, look, mut v)
         }
-        p.rows.push(shrike.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: look.serif })
+        p.rows.push(shrike.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: move line, serif: look.serif })
         y += h
+        i += 1
     }
     y - at.y
 }
@@ -200,16 +210,29 @@ priv fn render_line(line: Vec<shrike.layout.Piece>, box: ui.Rect, size: f32, qui
 /// What goes behind the words of a line, spaces between them included: the
 /// box of code, the line under a link, the one through struck text.
 priv fn paint_marks(line: Vec<shrike.layout.Piece>, box: ui.Rect, size: f32, quiet: bool, look: shrike.state.Look, mut v: ui.View<Msg>) {
+    let (has_code, has_link, has_strike) = (false, false, false)
+    for p in line {
+        if p.style.code { has_code = true }
+        if p.style.link { has_link = true }
+        if p.style.strike { has_strike = true }
+    }
+    if !has_code && !has_link && !has_strike { return }
     let mid = box.y + box.h / 2.0 + sink(look, size)
-    for (x, w) in shrike.layout.stretches(line, { s => s.code }) {
-        let h = shrike.layout.letter_height(size)
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(box.x + x - 2.0, mid - h / 2.0, w + 4.0, h), fill: code_bg(look.light), radius: 4.0 })
+    if has_code {
+        for (x, w) in shrike.layout.stretches(line, { s => s.code }) {
+            let h = shrike.layout.letter_height(size)
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(box.x + x - 2.0, mid - h / 2.0, w + 4.0, h), fill: code_bg(look.light), radius: 4.0 })
+        }
     }
-    for (x, w) in shrike.layout.stretches(line, { s => s.link }) {
-        fill(ui.Rect.new(box.x + x, mid + size * 0.55, w, 1.0), link_line(look.light), mut v)
+    if has_link {
+        for (x, w) in shrike.layout.stretches(line, { s => s.link }) {
+            fill(ui.Rect.new(box.x + x, mid + size * 0.55, w, 1.0), link_line(look.light), mut v)
+        }
     }
-    for (x, w) in shrike.layout.stretches(line, { s => s.strike }) {
-        fill(ui.Rect.new(box.x + x, mid + 1.0, w, 1.0), ink_for(shrike.blocks.RunStyle {}, quiet, look), mut v)
+    if has_strike {
+        for (x, w) in shrike.layout.stretches(line, { s => s.strike }) {
+            fill(ui.Rect.new(box.x + x, mid + 1.0, w, 1.0), ink_for(shrike.blocks.RunStyle {}, quiet, look), mut v)
+        }
     }
 }
 
@@ -279,12 +302,15 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<shrike.layout.SourceRow>, lin
     // The next source line, and where the text of the row is in the document.
     let line: u64 = 0
     let from: u64 = 0
-    for i in 0..rows.len() {
-        if !shrike.layout.is_soft_wrap(rows, i) {
+    let prev_end: u64 = 0
+    let i: u64 = 0
+    for r in move rows {
+        if i == 0 || prev_end != r.start {
             from = p.line_at(lines, line)
             line += 1
         }
-        let r = rows[i].placed_at(from)
+        prev_end = r.end
+        r.place_at(from)
         from += r.end - r.start
         end = r.y + r.h
         let style = v.style(ui.Style { color: .Some(ink), font: bar_font(p.app.look(), r.size) })
@@ -301,6 +327,7 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<shrike.layout.SourceRow>, lin
             }
         }
         p.rows.push(shrike.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: move r.pieces, at: from })
+        i += 1
     }
     end
 }
@@ -334,10 +361,11 @@ fn Pen.picture(p: Pen, target: str) -> Option<view shrike.pictures.Picture> from
 
 /// `runs` with the alt text of pictures that are not loaded in their place, to
 /// wrap like any other.
-priv fn Pen.without_missing_pictures(p: Pen, runs: Vec<shrike.blocks.Run>) -> Vec<shrike.blocks.Run> {
-    let out: Vec<shrike.blocks.Run> = []
-    for r in runs {
-        if r.image is .Some(target) && p.picture(target) is .None { out.append_cloned(r.alt) } else { out.push(r.clone()) }
+priv fn Pen.without_missing_pictures(p: Pen, move runs: Vec<shrike.blocks.Run>) -> Vec<shrike.blocks.Run> {
+    if !runs.any({ r => r.image is .Some(_) }) { return runs }
+    let out = Vec.with_capacity<shrike.blocks.Run>(runs.len())
+    for r in move runs {
+        if r.image is .Some(target) && p.picture(target) is .None { out.append_move(move r.alt) } else { out.push(move r) }
     }
     out
 }

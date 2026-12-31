@@ -42,8 +42,9 @@ pub fn rows_of_part(text: str, from: u64, to: u64, y: f32, max_w: f32, scale: f3
 
 /// Whether the line that ends at `end` is blank.
 priv fn ends_blank(text: str, end: u64) -> bool {
-    let lines = source_lines(text[shrike.source.line_start(text, end)..end], false)
-    lines[lines.len() - 1].is_blank
+    let in_fence = false
+    let in_item = false
+    source_line_at(text, shrike.source.line_start(text, end), end, false, mut in_fence, mut in_item).is_blank
 }
 
 /// `starts_apart` when the line before `text` is blank, or there is none.
@@ -51,7 +52,13 @@ priv fn rows_after(text: str, starts_apart: bool, max_w: f32, scale: f32, tight:
     let rows: Vec<SourceRow> = []
     let y: f32 = 0.0
     let after_blank = starts_apart
-    for line in move source_lines(text, code) {
+    let in_fence = false
+    let in_item = false
+    let at: u64 = 0
+    while at <= text.len() {
+        let end_at = shrike.source.line_end(text, at)
+        let line = source_line_at(text, at, end_at, code, mut in_fence, mut in_item)
+        at = end_at + 1
         let size = if code { CODE_PT * scale } else { text_size(line.level, scale) }
         let h = if code { CODE_LINE_H * scale } else { line_height(size, scale, tight) }
         // Spaced as on the rendered page: items stand apart, and an empty line
@@ -61,8 +68,15 @@ priv fn rows_after(text: str, starts_apart: bool, max_w: f32, scale: f32, tight:
         after_blank = line.is_blank
         for p in mut line.pieces { p.w = measure(p.text, p.style, size) }
         let start = line.start
-        for p in mut line.lead { p.w = if p.ink is .Quote { QUOTE_INDENT } else { measure(p.text, p.style, size) } }
-        let quotes = line.lead.filter({ p => p.ink is .Quote }).len()
+        let quotes: u64 = 0
+        for p in mut line.lead {
+            if p.ink is .Quote {
+                p.w = QUOTE_INDENT
+                quotes += 1
+            } else {
+                p.w = measure(p.text, p.style, size)
+            }
+        }
         let indent = width_of(line.lead)
         // However deep it is, some room is left.
         let room = std.num.max(max_w - indent, max_w * 0.2)
@@ -71,8 +85,11 @@ priv fn rows_after(text: str, starts_apart: bool, max_w: f32, scale: f32, tight:
             // The markers are on the first row only; the others start where its
             // text does.
             let x = if line.lead.is_empty() { indent } else { 0.0 }
-            let pieces = std.mem.take(mut line.lead)
-            pieces.append_move(move wrapped)
+            let pieces = if line.lead.is_empty() { move wrapped } else {
+                let head = std.mem.take(mut line.lead)
+                head.append_move(move wrapped)
+                head
+            }
             let end = start
             for p in pieces { end += p.text.len() }
             rows.push(SourceRow { start, end, x, w: width_of(pieces), pieces: move pieces, y, h, quotes, size })
@@ -83,14 +100,19 @@ priv fn rows_after(text: str, starts_apart: bool, max_w: f32, scale: f32, tight:
     rows
 }
 
-/// This row with its pieces knowing that they start at `at` in the document.
-pub fn SourceRow.placed_at(r: SourceRow, at: u64) -> SourceRow {
-    let out = r.clone()
+/// Updates this row's pieces in place so they know they start at `at` in the document.
+pub fn SourceRow.place_at(mut r: SourceRow, at: u64) {
     let from = at
-    for p in mut out.pieces {
+    for p in mut r.pieces {
         p.src = md.Span { start: from, end: from + p.text.len() }
         from = p.src.end
     }
+}
+
+/// This row with its pieces knowing that they start at `at` in the document.
+pub fn SourceRow.placed_at(r: SourceRow, at: u64) -> SourceRow {
+    let out = r.clone()
+    out.place_at(at)
     out
 }
 

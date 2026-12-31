@@ -10,7 +10,7 @@ priv fn forgetful(f: OpenFile) -> OpenFile {
 
 /// What one page has other than the other, "" when they are alike.
 priv fn unlike(a: Page, b: Page) -> str {
-    if a.spans != b.spans || a.text != b.text { return "spans" }
+    if a.stamps != b.stamps { return "stamps" }
     if a.heights != b.heights { return "heights" }
     if a.measured != b.measured || a.spaces != b.spaces { return "spaces" }
     if a.drawn != b.drawn { return "drawn" }

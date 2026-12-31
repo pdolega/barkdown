@@ -104,6 +104,7 @@ priv fn ends_address(b: u8) -> bool { is_blank(b) || is_one_of(b, "<>()[]\"|") }
 /// Whether a line of `text` tells where references lead, as `[name]: target`; in
 /// a quote or a list too.
 pub fn has_definition(text: str) -> bool {
+    if !text.contains("]:") { return false }
     let at: u64 = 0
     while at < text.len() {
         let end = line_end(text, at)

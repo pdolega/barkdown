@@ -65,3 +65,60 @@ test "columns keep their width when they fit, else the wide ones share" {
     assert shrike.layout.fit_columns([100.0, 150.0], 600.0) == [100.0, 150.0]
     assert shrike.layout.fit_columns([100.0, 900.0, 800.0], 600.0) == [100.0, 250.0, 250.0]
 }
+priv fn ref_rows_for(len: u64, width: f32, char_w: f32) -> f32 {
+    std.num.max((len.to_f32() * char_w / std.num.max(width, char_w)).ceil(), 1.0)
+}
+
+priv fn ref_estimate(node: shrike.blocks.Node, width: f32, scale: f32, char_w: f32, picks: bool = false) -> f32 {
+    let line = shrike.layout.LINE_H * scale
+    let code_w = char_w * shrike.layout.CODE_PT / shrike.layout.BODY_PT
+    match node {
+        .Heading { level, runs } => {
+            let size = shrike.layout.text_size(level, scale)
+            shrike.layout.line_height(size, scale) * ref_rows_for(runs.fold(0u64) { s, r => s + r.text.len() }, width, char_w * size / (shrike.layout.BODY_PT * scale))
+        }
+        .Para { runs } => line * ref_rows_for(runs.fold(0u64) { s, r => s + r.text.len() }, width, char_w)
+        .Quote { children } => std.num.max(ref_stacked(children, .None, width - shrike.layout.QUOTE_INDENT, scale, char_w), line)
+        .Code { text, lines, language } | .Diagram { text, lines, language } => shrike.layout.strip_height(language, picks, scale) + shrike.layout.CODE_LINE_H * scale * std.num.max(ref_rows_for(text.len(), width, code_w), lines.len().to_f32()) + 2.0 * shrike.layout.CODE_PAD_Y
+        .Raw { text, lines } => shrike.layout.CODE_LINE_H * scale * std.num.max(ref_rows_for(text.len(), width, code_w), lines.len().to_f32())
+        .Rule => line
+        .List { items, tight, .. } => {
+            let gap = (if tight { shrike.layout.ITEM_SPACE } else { shrike.layout.SPACE }) * scale
+            let h = gap * (std.num.max(items.len(), 1) - 1).to_f32()
+            for item in items { h += std.num.max(ref_stacked(item.children, .Some(gap), width - 27.0 * scale, scale, char_w), line) }
+            h
+        }
+        .Table { rows, .. } => {
+            let h: f32 = 0.0
+            for row in rows {
+                let share = width / std.num.max(row.len(), 1).to_f32()
+                h += line * row.fold(1.0f32) { most, cell => std.num.max(most, ref_rows_for(cell.runs.fold(0u64) { s, r => s + r.text.len() }, share, char_w)) } + 2.0 * shrike.layout.CELL_PAD_Y
+            }
+            h
+        }
+    }
+}
+
+priv fn ref_stacked(nodes: Vec<shrike.blocks.Node>, gap: Option<f32>, width: f32, scale: f32, char_w: f32) -> f32 {
+    let h: f32 = 0.0
+    for i in 0..nodes.len() {
+        h += ref_estimate(nodes[i], width, scale, char_w)
+        if i + 1 < nodes.len() { h += gap ?? shrike.layout.space_between(nodes[i].kind(), nodes[i + 1].kind(), scale) }
+    }
+    h
+}
+
+test "packed block height estimation matches unpacked node estimation" {
+    let text = "---\ntitle: demo\n---\n\n# H1\n\n## H2 with **bold**, *em*, `code`, &amp; entity, \\*esc\\*, [link](https://example.com) and ![alt text](pic.png)\n\n### H3\n\n#### H4\n\n##### H5\n\n###### H6\n\nPlain paragraph with hard break  \nsecond line.\n\n---\n\n> Quoted paragraph\n>\n> - quoted list item\n> - second quoted item\n\n- tight one\n- [ ] task open\n- [x] task done\n  - nested\n\n1. loose one\n\n2. loose two\n\n```rust\nfn main() {\n    let x = 1;\n}\n```\n\n```\nplain fence\n```\n\n```\n```\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n    indented code line 1\n    indented code line 2\n\n| Col 1 | Col 2 | Col 3 |\n|---|:---:|---:|\n| a | longer cell text here | c |\n| 1 | 2 | 3 |\n\n<div>raw html\nline two</div>\n\n[ref]: https://example.com\n\n```rust\ncut without trailing newline"
+    let blocks = shrike.blocks.parse_blocks(text)
+    assert blocks.len() >= 15
+    for picks in [false, true] {
+        for scale in [1.0f32, 1.3] {
+            for b in blocks {
+                let fast = shrike.layout.estimate_block(b, text, 520.0, scale, 8.5, picks)
+                let slow = ref_estimate(b.node(text), 520.0, scale, 8.5, picks)
+                assert fast == slow
+            }
+        }
+    }
+}

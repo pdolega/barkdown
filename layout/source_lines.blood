@@ -21,43 +21,35 @@ priv struct SourceLine {
 priv const CODE: shrike.blocks.RunStyle = shrike.blocks.RunStyle { code: true }
 priv const MONO: shrike.blocks.RunStyle = shrike.blocks.RunStyle { mono: true }
 
-/// The lines of `text`: Markdown, or plain code lines with `code`.
-priv fn source_lines(text: str, code: bool) -> Vec<SourceLine> {
-    let out: Vec<SourceLine> = []
-    let in_fence = false
-    let in_item = false
-    let at: u64 = 0
-    while at <= text.len() {
-        let end = shrike.source.line_end(text, at)
-        let line = SourceLine { start: at }
-        if !code && shrike.source.is_fence(text, at, end) {
-            in_fence = !in_fence
-            push_words(mut line.pieces, text[at..end], Piece { text: "", style: MONO, ink: .Mark })
-        } else if code || in_fence {
-            push_words(mut line.pieces, text[at..end], Piece { text: "", style: CODE })
+/// One line of `text` (`at..end`) styled, updating `in_fence` and `in_item`.
+priv fn source_line_at(text: str, at: u64, end: u64, code: bool, mut in_fence: bool, mut in_item: bool) -> SourceLine {
+    let cap = if end > at { std.num.min((end - at) / 4 + 2, 64) } else { 0 }
+    let line = SourceLine { start: at, pieces: Vec.with_capacity<Piece>(cap) }
+    if !code && shrike.source.is_fence(text, at, end) {
+        in_fence = !in_fence
+        push_words(mut line.pieces, text[at..end], Piece { text: "", style: MONO, ink: .Mark })
+    } else if code || in_fence {
+        push_words(mut line.pieces, text[at..end], Piece { text: "", style: CODE })
+    } else {
+        line.level = shrike.source.heading_level(text, at, end)
+        let body = shrike.source.text_start(text, at, end)
+        // Past the space that belongs to the last `>`.
+        let quoted = push_quotes(mut line.lead, text, at, end)
+        let mark = shrike.source.list_mark(text, shrike.source.quote_end(text, at, end), end)
+        line.is_item = mark is .Some(_)
+        // A table lines up only in mono.
+        let is_row = body < end && text.byte(body) == '|'
+        // Further paragraphs of an item are indented to stay under its text.
+        if line.is_item { in_item = true } else if body == quoted && body < end { in_item = false }
+        if line.is_item || in_item && line.level == 0 {
+            push_marker(mut line.lead, text, mark, quoted, std.num.max(body, quoted), end)
         } else {
-            line.level = shrike.source.heading_level(text, at, end)
-            let body = shrike.source.text_start(text, at, end)
-            // Past the space that belongs to the last `>`.
-            let quoted = push_quotes(mut line.lead, text, at, end)
-            let mark = shrike.source.list_mark(text, shrike.source.quote_end(text, at, end), end)
-            line.is_item = mark is .Some(_)
-            // A table lines up only in mono.
-            let is_row = body < end && text.byte(body) == '|'
-            // Further paragraphs of an item are indented to stay under its text.
-            if line.is_item { in_item = true } else if body == quoted && body < end { in_item = false }
-            if line.is_item || in_item && line.level == 0 {
-                push_marker(mut line.lead, text, mark, quoted, std.num.max(body, quoted), end)
-            } else {
-                push_marker(mut line.pieces, text, mark, quoted, std.num.max(body, quoted), end)
-            }
-            push_styled(mut line.pieces, text, std.num.max(body, quoted), end, shrike.blocks.RunStyle { bold: line.level > 0, mono: is_row })
-            line.is_blank = line.pieces.is_empty() && !line.is_item
+            push_marker(mut line.pieces, text, mark, quoted, std.num.max(body, quoted), end)
         }
-        out.push(move line)
-        at = end + 1
+        push_styled(mut line.pieces, text, std.num.max(body, quoted), end, shrike.blocks.RunStyle { bold: line.level > 0, mono: is_row })
+        line.is_blank = line.pieces.is_empty() && !line.is_item
     }
-    out
+    line
 }
 
 /// The quote markers at the start of a line, each with the space behind it.

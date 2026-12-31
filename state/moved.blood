@@ -49,7 +49,7 @@ priv const LEAST_RENAMED: i64 = 40
 /// gone. Those were there at `version`, in `blocks` blocks.
 fn OpenFile.follow(f: OpenFile, version: u64, blocks: u64, old: Vec<shrike.blocks.Heading>, new: Vec<shrike.blocks.Heading>) -> Vec<Option<u64>> {
     let n = f.doc.blocks.len()
-    let has_text = f.page.version == version && f.page.spans.len() == blocks
+    let has_text = f.page.version == version && f.page.stamps.len() == blocks
     let (a, b) = (side_of(old, blocks), side_of(new, n))
     if has_text {
         let (head, tail) = f.page.unchanged(f.doc)
@@ -60,10 +60,9 @@ fn OpenFile.follow(f: OpenFile, version: u64, blocks: u64, old: Vec<shrike.block
         let is_plain = blocks == n && head + 1 == cut || !old.any({ h => h.block >= head && h.block < cut })
             && !new.any({ k => k.block >= head && k.block < new_cut && old.any({ h => h.block < head && h.title == k.title }) })
         if is_plain { return in_place(old, new, head, cut, new_cut) }
-        let was: [u8] = f.page.text
         let now: [u8] = f.doc.text
-        for k in 0..blocks { a.blocks[k] = print_of(was[f.page.spans[k].0..f.page.spans[k].1]) }
-        for k in 0..n { b.blocks[k] = print_of(now[f.doc.blocks[k].start..f.doc.blocks[k].end]) }
+        for k in 0..blocks { a.blocks[k] = f.page.stamps[k].print() }
+        for k in 0..n { b.blocks[k] = block_print(now[f.doc.blocks[k].start..f.doc.blocks[k].end]) }
     } else {
         for i in 0..old.len() { a.blocks[old[i].block] = join(a.titles[i], old[i].level) }
         for i in 0..new.len() { b.blocks[new[i].block] = join(b.titles[i], new[i].level) }
