@@ -30,12 +30,12 @@ pub fn tint(mut rows: Vec<SourceRow>, code: str, language: str, measure: (str, s
     if !has_tones(language) { return }
     let lexer = syntax.start(lexer_name(language))
     let spans: Vec<syntax.Span> = []
-    // Where the line of the row starts, and where the row above ends.
-    let (line, above) = (0u64, std.u64.MAX)
+    // Where the line of the row starts.
+    let line: u64 = 0
     let k: u64 = 0
-    for r in mut rows {
-        if r.start != above {
-            line = r.start
+    for i in 0..rows.len() {
+        if !is_soft_wrap(rows, i) {
+            line = rows[i].start
             k = 0
             syntax.lex_line(mut lexer, code[line..shrike.source.line_end(code, line)], mut spans)
             // Names and signs keep the ink of the text, so they need no cuts.
@@ -43,24 +43,23 @@ pub fn tint(mut rows: Vec<SourceRow>, code: str, language: str, measure: (str, s
                 if s.tone is .Space | .Function | .Property | .Parameter | .Variable | .Operator | .Punctuation { s.tone = .Plain }
             }
         }
-        above = r.end
-        let (at, first) = (r.start - line, k)
-        let has_cuts = for p in mut r.pieces {
+        let (at, first) = (rows[i].start - line, k)
+        let has_cuts = for p in mut rows[i].pieces {
             let s = tone_from(spans, mut k, at)
             p.tone = s.tone
             at += p.text.len()
             if s.end < at && has_ink(p) { break true }
         } else { false }
         if !has_cuts { continue }
-        at = r.start - line
+        at = rows[i].start - line
         k = first
-        let out = Vec.with_capacity<Piece>(r.pieces.len() + 4)
-        for p in move std.mem.take(mut r.pieces) {
+        let out = Vec.with_capacity<Piece>(rows[i].pieces.len() + 4)
+        for p in move std.mem.take(mut rows[i].pieces) {
             let end = at + p.text.len()
             let s = tone_from(spans, mut k, at)
             while s.end < end && has_ink(p) {
                 let len = s.end - at
-                let w = measure(p.text[0..len].clone(), p.style, r.size)
+                let w = measure(p.text[0..len].clone(), p.style, rows[i].size)
                 out.push(Piece { tone: s.tone, ..p.part(0, len, w) })
                 // The last part takes what is left, so the widths add up.
                 p = p.part(len, p.text.len(), p.w - w)
@@ -71,6 +70,6 @@ pub fn tint(mut rows: Vec<SourceRow>, code: str, language: str, measure: (str, s
             out.push(move p)
             at = end
         }
-        r.pieces = move out
+        rows[i].pieces = move out
     }
 }
