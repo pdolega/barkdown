@@ -238,16 +238,23 @@ test "palette snapshots stay bound to their own Open request and handle errors a
         ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/d/missing.md"]))
         cancel_open(mut h, "x")
         assert h.app.palette is .Some(p) && p.query == "zox" && h.app.status.contains("Could not open")
-        // Two queued Open jobs with distinct nonzero tokens consumed in reverse order.
+        // Two queued Open jobs with distinct nonzero tokens consumed in both orders, plus token-zero isolation.
         let p_one = shrike.state.Palette { query: "one" }
         let p_two = shrike.state.Palette { query: "two" }
         let foreign = shrike.state.FieldCaret { of: shrike.view.headings_field(), caret: h.app.box_caret.caret, selection: h.app.box_caret.selection }
+        assert foreign.fits("one")
         let a = showing("ant bee")
-        a.queue_open(.Some(shrike.state.PaletteBehind { palette: p_one, caret: foreign }))
-        a.queue_open(.Some(shrike.state.PaletteBehind { palette: p_two, caret: shrike.state.FieldCaret {} }))
-        let first = a.work[0].clone()
-        let second = a.work[1].clone()
+        a.queue(.Open(0))
+        a.queue_open(.Some(shrike.state.PaletteBehind { palette: p_one.clone(), caret: foreign }))
+        a.queue_open(.Some(shrike.state.PaletteBehind { palette: p_two.clone(), caret: shrike.state.FieldCaret {} }))
+        let zero = a.work[0].clone()
+        let first = a.work[1].clone()
+        let second = a.work[2].clone()
+        assert zero.work != first.work && first.work != second.work && zero.work != second.work
         a.work.clear()
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/d/missing.md"]))
+        shrike.app.perform(mut a, zero)
+        assert a.palette is .None && a.palettes_behind.len() == 2
         shrike.app.perform(mut a, second)
         assert a.palette is .Some(r2) && r2.query == "two" && a.palettes_behind.len() == 1
         a.close_palette()
@@ -258,6 +265,18 @@ test "palette snapshots stay bound to their own Open request and handle errors a
         assert a.file().language_field() is .Some(_)
         shrike.app.perform(mut a, first)
         assert a.palette is .Some(r1) && r1.query == "one" && a.file().language_field() is .None && a.box_caret.of.is_none() && a.palettes_behind.is_empty()
+        // Also verify forward-order consumption with distinct nonzero tokens.
+        a.close_palette()
+        a.queue_open(.Some(shrike.state.PaletteBehind { palette: p_one, caret: shrike.state.FieldCaret {} }))
+        a.queue_open(.Some(shrike.state.PaletteBehind { palette: p_two, caret: shrike.state.FieldCaret {} }))
+        let fwd1 = a.work[0].clone()
+        let fwd2 = a.work[1].clone()
+        a.work.clear()
+        shrike.app.perform(mut a, fwd1)
+        assert a.palette is .Some(f1) && f1.query == "one" && a.palettes_behind.len() == 1
+        a.close_palette()
+        shrike.app.perform(mut a, fwd2)
+        assert a.palette is .Some(f2) && f2.query == "two" && a.palettes_behind.is_empty()
         // Opening Keyboard Shortcuts invalidates any pending saved palette.
         a.close_palette()
         a.queue_open(.Some(shrike.state.PaletteBehind { palette: shrike.state.Palette { query: "stale" }, caret: shrike.state.FieldCaret {} }))
@@ -296,7 +315,7 @@ test "reopened commands preserve caret across multi-byte Unicode text" {
 }
 test "Open establishes destination focus before buffered keys across files, palette success, and arrow moves" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        // B1: switching to another already-open file whose Find field is focused routes [Cmd+A, Backspace] to Find, not B's document.
+        // B1: switching to another already-open file whose editor is active and Find field is focused routes [Cmd+A, Backspace] to Find, not B's document.
         write("/d/a.md", "alpha")?
         write("/d/b.md", "keep beta")?
         let app = showing("alpha")
@@ -306,8 +325,11 @@ test "Open establishes destination focus before buffered keys across files, pale
         shrike.app.open_all(mut h.app, ["/d/b.md"])
         h.app.files[1].reading = false
         run_turns(mut h)
+        click_on(mut h, "beta")
+        assert h.app.files[1].doc.editor is .Some(_)
         key_in(mut h, 102, WITH_CMD)
-        type_in(mut h, "findme")
+        type_in(mut h, "beta")
+        assert sought(h) == "beta"
         h.app.switch_to(0)
         run_turns(mut h)
         click_on(mut h, "alpha")
@@ -333,6 +355,7 @@ test "Open establishes destination focus before buffered keys across files, pale
         defer m4.r.close()
         click_on(mut m4, "bee")
         key_in(mut m4, 107, WITH_CMD)
+        assert m4.app.palette is .Some(_)
         let t4 = shrike.app.Turn {}
         let _ = shrike.app.pump(mut m4.r, mut m4.app, mut t4)
         shrike.app.finish_turn(mut m4.r, mut m4.app, mut t4)
@@ -348,7 +371,7 @@ test "Open establishes destination focus before buffered keys across files, pale
         std.test.assert_eq("M4 first char", m4.app.file().doc.text, "ant xbee")
         type_in(mut m4, "y")
         std.test.assert_eq("M4 second char", m4.app.file().doc.text, "ant xybee")
-        // M5: [Cmd+O, Left] cancelled does not let retry_focus rewind the moved caret.
+        // M5: [Cmd+O, Left] and [Cmd+O, Shift+Left] cancelled do not let retry_focus rewind caret or selection.
         let m5 = held("ant bee")
         defer m5.r.close()
         key_in(mut m5, 107, WITH_CMD)
@@ -367,5 +390,17 @@ test "Open establishes destination focus before buffered keys across files, pale
         assert ui.desktop.MemoryDesktopCtrl.open_calls().len() == d5 + 1
         let q5 = if m5.app.palette is .Some(p) { p.query.clone() } else { "closed" }
         std.test.assert_eq("M5 caret not rewound", q5, "abc")
+        // Shift+Left right after cancelled Cmd+O selects 'c', so typing 'd' produces 'abd'.
+        let d5s = ui.desktop.MemoryDesktopCtrl.open_calls().len()
+        put(mut m5, ui.engine.EV_KEY, 111, 0, WITH_CMD)
+        put(mut m5, ui.engine.EV_KEY, 63234, 0, WITH_SHIFT)
+        let _ = shrike.app.pump(mut m5.r, mut m5.app, mut t5)
+        shrike.app.finish_turn(mut m5.r, mut m5.app, mut t5)
+        let _ = shrike.app.pump(mut m5.r, mut m5.app, mut t5)
+        shrike.app.finish_turn(mut m5.r, mut m5.app, mut t5)
+        type_in(mut m5, "d")
+        assert ui.desktop.MemoryDesktopCtrl.open_calls().len() == d5s + 1
+        let q5s = if m5.app.palette is .Some(p) { p.query.clone() } else { "closed" }
+        std.test.assert_eq("M5 selection not rewound", q5s, "adc")
     }
 }

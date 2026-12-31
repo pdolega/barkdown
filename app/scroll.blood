@@ -87,7 +87,7 @@ priv fn covered(w: ui.Scene<shrike.view.Msg>) -> f32 {
 /// A click into a field of the find box, or back on the caret's line, only moves
 /// the keyboard there. A box over the page has to know, to give it back. True when
 /// it is news.
-priv fn note_field(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
+fn note_field(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
     let f = app.active
     // On its way elsewhere.
     if app.files[f].scroll.focus_turns > 0 { return false }
@@ -313,15 +313,25 @@ priv fn retry_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App,
 /// Gives the keyboard to the box, the page over the text, or what an Open dialog just
 /// left behind once that is drawn, and stops pending retries once it is settled.
 fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
-    let id = shrike.view.focus_target(app)
+    let target = shrike.view.focus_target(app)
+    let id = target
+    let is_fallback = false
     if id.is_none() || w.control(id) is .None {
-        if app.after_open {
-            app.after_open = false
-            if id.is_none() { app.files[app.active].scroll.focus_turns = 0 }
+        if !app.after_open { return }
+        app.after_open = false
+        // Never fall back to an editor when a Find field or overlay owns the keyboard:
+        // drop stale focus from any shared block id so buffered keys cannot edit the doc.
+        if app.has_box() || app.file().in_find && app.file().find is .Some(_) {
+            w.eph.focus = ui.Id.none()
+            w.eph.focus_owner = .None
+            return
         }
-        return
+        let .Some(view) = w.rect_of(shrike.view.scroll_id()) else { return }
+        let .Some(seen) = block_in_sight(w, view, app.file()) else { return }
+        id = seen
+        is_fallback = true
     }
-    app.files[app.active].scroll.focus_turns = 0
+    if !is_fallback || target.is_none() { app.files[app.active].scroll.focus_turns = 0 }
     app.after_open = false
     if w.focused() != id { w.input_with(mut app, ui.Input.Focus { id }, shrike.view.draw, on_cmd) }
     put_caret(mut w, mut app)
