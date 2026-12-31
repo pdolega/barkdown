@@ -18,8 +18,9 @@ priv fn answer(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
     if msg is .Find(_) | .Queue(.Quit) && app.switcher is .Some(_) { app.close_switcher() }
     if msg is .Find(_) | .Queue(.Quit) && app.headings is .Some(_) { app.close_headings() }
     if msg is .Find(_) | .Queue(_) && app.palette is .Some(_) { app.close_palette() }
-    // So does what a shortcut or a button does while the commands are listed.
-    if msg is .Do(command) && !(command is .CommandPalette) && app.palette is .Some(_) { app.close_palette() }
+    // So does what a shortcut or a button does while the commands are listed. A file
+    // dialog may be cancelled, and then the list is still there.
+    if msg is .Do(command) && !(command is .CommandPalette | .OpenFile) && app.palette is .Some(_) { app.close_palette() }
     if app.headings is .Some(h) && msg is .Edit(edit) {
         // The box is up and its field may only just get the keyboard: nothing goes
         // into the text behind it.

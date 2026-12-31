@@ -240,13 +240,33 @@ void shrike_come_forward(void) {
 // by `[NSApp run]` here and does not always give that back to the window behind:
 // typing would go nowhere until a click.
 static _Thread_local uint32_t keyboard_taken;
-void shrike_take_keyboard(void) {
+static void give_keyboard(NSWindow *win) {
     keyboard_taken++;
-    @autoreleasepool { [main_window() makeKeyAndOrderFront:nil]; }
+    [win makeKeyAndOrderFront:nil];
 }
 
-// For the tests: how often this thread did that.
+void shrike_take_keyboard(void) {
+    @autoreleasepool { give_keyboard(main_window()); }
+}
+
+// For the tests: how often this thread did that, and whether a window that is given
+// the keyboard is told so. A real one can only be made on the main thread.
 uint32_t shrike_keyboard_taken(void) { return keyboard_taken; }
+
+@interface ShrikeTryWindow : NSObject
+@property bool isKey;
+@end
+@implementation ShrikeTryWindow
+- (void)makeKeyAndOrderFront:(id)sender { (void)sender; self.isKey = true; }
+@end
+
+bool shrike_try_keyboard(void) {
+    @autoreleasepool {
+        ShrikeTryWindow *win = [ShrikeTryWindow new];
+        give_keyboard((NSWindow *)(id)win);
+        return win.isKey;
+    }
+}
 
 // Opens a file in the app the user has for plain text. The config file has no
 // extension to choose one by. False when it could not be started.

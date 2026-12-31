@@ -5,6 +5,8 @@ namespace shrike.tests
 extern service Keyboard {
     /// How often the window took the keyboard back.
     fn taken() -> u32 = "shrike_keyboard_taken"
+    /// Whether that makes a window the one with the keyboard.
+    fn reaches_window() -> bool = "shrike_try_keyboard"
 }
 /// Writes that down when a dialog opens.
 const SEEN: str = "/taken-before"
@@ -25,6 +27,7 @@ test "the window takes the keyboard back after each file dialog, however that en
         let h = held("ant")
         defer h.r.close()
         write("/d/a.md", "cow")?
+        assert Keyboard.reaches_window()
         let before = Keyboard.taken()
         // Cmd+O and Cmd+Shift+S cancelled, one that fails, and one with a file chosen.
         for (key, mods, ends) in [(111i32, WITH_CMD, "cancelled"), (115, WITH_CMD | WITH_SHIFT, "cancelled"), (111, WITH_CMD, "failed"), (111, WITH_CMD, "chosen")] {
@@ -46,8 +49,10 @@ test "the window takes the keyboard back after each file dialog, however that en
 
 /// Cmd+O and Escape in the dialog: the window loses the keyboard and gets it back. It
 /// sees only that Escape comes up. What is typed next waits already.
-fn cancel_open(mut h: Held, text: str) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn cancel_open(mut h: Held, text: str) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host, ui.desktop.MemoryDesktopCtrl } {
+    let dialogs = ui.desktop.MemoryDesktopCtrl.open_calls().len()
     key_in(mut h, 111, WITH_CMD)
+    assert ui.desktop.MemoryDesktopCtrl.open_calls().len() == dialogs + 1
     let events: Vec<(u32, u32, i32, i32)> = [(ui.engine.EV_BLUR, 0, 0, 0), (ui.engine.EV_FOCUS, 0, 0, 0), (ui.engine.EV_KEY_UP, 0, 27, 0)]
     for i in 0..text.len() { events.push((ui.engine.EV_TEXT, 0, 0, text.byte(i).to_i32())) }
     batch(mut h, events)
@@ -76,6 +81,19 @@ test "after Cmd+O is cancelled, typing goes on where it was" {
         had = focused_in(mut s)
         cancel_open(mut s, "nt")
         assert focused_in(mut s) == had && s.app.switcher is .Some(b) && b.query == "ant"
+        // Among the commands, which only go once a file is open.
+        let p = held("ant bee")
+        defer p.r.close()
+        click_on(mut p, "bee")
+        key_in(mut p, 107, WITH_CMD)
+        type_in(mut p, "zo")
+        had = focused_in(mut p)
+        cancel_open(mut p, "om")
+        assert focused_in(mut p) == had && p.app.palette is .Some(c) && c.query == "zoom" && p.app.file().doc.text == "ant bee"
+        write("/d/a.md", "cow")?
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/d/a.md"]))
+        key_in(mut p, 111, WITH_CMD)
+        assert p.app.palette is .None && p.app.file().doc.text == "cow"
     }
 }
 test "after Cmd+O is cancelled, a page that is read has the keyboard as before" {
