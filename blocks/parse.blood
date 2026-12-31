@@ -195,8 +195,8 @@ priv fn Builder.pack_runs(mut b: Builder, src: str, batch: md.Batch, mut inlines
 }
 
 priv fn Builder.pack_lines(mut b: Builder, src: str, batch: md.Batch, span: md.Span) {
-    Source { batch, block: b.start, span }.lines(mut b.lines)
-    b.packer.put_source(src, span.slice(batch.text), b.lines)
+    let are_even = Source { batch, block: b.start, span }.lines(mut b.lines)
+    b.packer.put_source(src, span.slice(batch.text), b.lines, are_even)
 }
 
 /// Adds the finished block, with hidden source before it.

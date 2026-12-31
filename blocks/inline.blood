@@ -19,10 +19,18 @@ fn Source.place(s: Source, from: u64, to: u64) -> md.Span {
     md.Span { start: std.num.max(at.start, s.block) - s.block, end: std.num.max(at.end, s.block) - s.block }
 }
 
-/// Where each line of the text starts in the block.
-fn Source.lines(s: Source, mut out: Vec<u64>) {
-    line_starts(s.span.slice(s.batch.text), 0, mut out)
-    for at in mut out { at = s.place(at, at + 1).start }
+/// Where each line of the text starts in the block, and whether each does so right behind
+/// the one above it.
+fn Source.lines(s: Source, mut out: Vec<u64>) -> bool {
+    let text = s.span.slice(s.batch.text)
+    let (at, are_even) = (0u64, true)
+    out.clear()
+    while at < text.len() {
+        out.push(s.place(at, at + 1).start)
+        are_even = are_even && out[out.len() - 1] == out[0] + at
+        at = std.num.min(std.bytes.find_byte(text, at, text.len(), '\n') + 1, text.len())
+    }
+    are_even
 }
 
 /// `len` bytes of parsed text, written as `from..to`.
@@ -154,6 +162,7 @@ priv const MOST_STEPS: u64 = 64
 
 /// Adds the text that came in pieces.
 priv fn Follower.push_told(mut f: Follower, source: Source, style: RunStyle, dest: Option<str>) {
+    if f.told.is_empty() { return }
     let told = std.mem.take(mut f.told)
     f.push(source, told.view_of(), style, dest, .Prose)
     told.clear()
@@ -169,11 +178,10 @@ priv fn Follower.push(mut f: Follower, source: Source, body: [u8], style: RunSty
     let end = std.num.min(f.at + FAR, text.len())
     // Most of it is right there as it reads.
     if start + body.len() <= text.len() && text[start..start + body.len()] == body && std.bytes.find_byte3(body, 0, body.len(), '\n', '\\', '&') == body.len() {
-        f.steps.clear()
-        f.steps.push(Step { len: body.len(), from: start, to: start + body.len() })
-    } else {
-        while start < end && !(if spelling is .Address { follow_address(text, start, body, mut f.steps) } else { follow(text, start, body, spelling, mut f.steps) }) { start += 1 }
+        f.at = start + body.len()
+        return add_run(mut f.runs, Run { text: std.text.from_utf8_slice(body) ?? "", src: source.place(start, f.at), style, dest: dest.clone() })
     }
+    while start < end && !(if spelling is .Address { follow_address(text, start, body, mut f.steps) } else { follow(text, start, body, spelling, mut f.steps) }) { start += 1 }
     if start >= end {
         // Then word by word, so that not all of it is lost for one mark.
         if spelling is .Prose && std.bytes.find_byte(body, 0, body.len(), ' ') + 1 < body.len() {

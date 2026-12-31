@@ -54,6 +54,7 @@ fn Packer.put_kind(mut p: Packer, kind: Kind) {
 }
 
 /// Adds `n`, the lowest six bits first; one more bit says that others follow.
+@inline(always)
 fn Packer.put(mut p: Packer, n: u64) {
     let rest = n
     while rest > 63 {
@@ -63,13 +64,10 @@ fn Packer.put(mut p: Packer, n: u64) {
     p.out.push_byte(rest.to_u8())
 }
 
+@inline(always)
 fn Packer.put_flags(mut p: Packer, flags: [bool]) {
     let n: u64 = 0
-    let bit: u64 = 1
-    for on in flags {
-        if on { n += bit }
-        bit *= 2
-    }
+    for k in 0..flags.len() { if flags[k] { n += 1 << k } }
     p.put(n)
 }
 
@@ -103,19 +101,13 @@ fn Packer.put_runs(mut p: Packer, src: str, runs: [Run]) {
 }
 
 /// Adds lines of source, which are as they were written unless they are in a quote
-/// or list. The last one may end where the block does, before its line feed.
-fn Packer.put_source(mut p: Packer, src: str, body: [u8], lines: [u64]) {
+/// or list. The last one may end where the block does, before its line feed. `are_even`
+/// when each begins right behind the one above it there, too.
+fn Packer.put_source(mut p: Packer, src: str, body: [u8], lines: [u64], are_even: bool) {
     let from = if lines.is_empty() { 0 } else { lines[0] }
     let is_whole = p.has(src, from, body)
     let is_cut = !is_whole && !body.is_empty() && body[body.len() - 1] == '\n' && p.has(src, from, body[..body.len() - 1])
-    // Each line has to begin right behind the one above it there, too.
-    let next: u64 = 0
-    let is_written = (is_whole || is_cut) && lines.all({ at =>
-        let is_next = next < body.len() && at == from + next
-        next = std.num.min(std.bytes.find_byte(body, next, body.len(), '\n') + 1, body.len())
-        is_next
-    }) && next == body.len()
-    if is_written { return p.put_written(from, if is_cut { body.len() - 1 } else { body.len() }, is_cut) }
+    if are_even && (is_whole || is_cut) { return p.put_written(from, if is_cut { body.len() - 1 } else { body.len() }, is_cut) }
     p.put_flags([false])
     p.put_text(body)
     p.put(lines.len())
@@ -128,16 +120,6 @@ fn Packer.put_written(mut p: Packer, from: u64, len: u64, is_cut: bool) {
     p.put_flags([true, is_cut])
     p.put(from)
     p.put(len)
-}
-
-/// Where each line of `text` starts, which itself does at `from`.
-priv fn line_starts(text: [u8], from: u64, mut out: Vec<u64>) {
-    out.clear()
-    let at: u64 = 0
-    while at < text.len() {
-        out.push(from + at)
-        at = std.num.min(std.bytes.find_byte(text, at, text.len(), '\n') + 1, text.len())
-    }
 }
 
 // --- Taking out ----------------------------------------------------------------
@@ -317,7 +299,11 @@ priv fn Unpacker.source(mut u: Unpacker) -> (str, Vec<u64>) {
         let (from, len) = (u.number(), u.number())
         let text = u.written(from, len).to_owned()
         if is_on(flags, 1) { text.push("\n") }
-        line_starts(text, from, mut lines)
+        let at: u64 = 0
+        while at < text.len() {
+            lines.push(from + at)
+            at = std.num.min(std.bytes.find_byte(text, at, text.len(), '\n') + 1, text.len())
+        }
         return (text, lines)
     }
     let text = u.text()

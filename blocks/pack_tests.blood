@@ -56,13 +56,18 @@ fn any_node(mut r: u64, source: str, deep: u64) -> shrike.blocks.Node {
         }
     }
 }
+/// Whether each of the `lines` of `text` begins right behind the one above it.
+fn are_even(text: str, lines: Vec<u64>) -> bool {
+    lines.len() == [i for i in 0..text.len() if i == 0 || text.byte(i - 1) == '\n'].len()
+        && lines == [lines[0] + i for i in 0..text.len() if i == 0 || text.byte(i - 1) == '\n']
+}
 /// Packs `node` piece by piece, in the order in which the parser tells them.
 fn pack(mut p: shrike.blocks.Packer, source: str, node: shrike.blocks.Node) {
     p.put_kind(node.kind())
     match node {
         .Heading { runs, .. } | .Para { runs } => p.put_runs(source, runs)
         .Code { text, lines, language } | .Diagram { text, lines, language } => {
-            p.put_source(source, text, lines)
+            p.put_source(source, text, lines, are_even(text, lines))
             p.put_text(language)
         }
         .Rule => ()
@@ -92,7 +97,7 @@ fn pack(mut p: shrike.blocks.Packer, source: str, node: shrike.blocks.Node) {
             p.put(aligns.len())
             for a in aligns { p.put_align(a) }
         }
-        .Raw { text, lines } => p.put_source(source, text, lines)
+        .Raw { text, lines } => p.put_source(source, text, lines, are_even(text, lines))
     }
 }
 test "any node comes out of its block as it went in" {
