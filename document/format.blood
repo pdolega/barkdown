@@ -116,19 +116,13 @@ priv fn mark_rest(text: str, from: u64, to: u64, f: Format, mut edits: Vec<Edit>
     edits.push(Edit { at: b, ins: f.mark.clone() })
 }
 
-/// `lo..hi`, grown over every pair it does not hold yet but `takes`.
+/// `lo..hi`, grown over every pair it does not hold yet but `takes`. A pair that it takes
+/// it also takes when it is longer, so it does not matter which one comes first.
 priv fn grown(pairs: Vec<shrike.source.Pair>, lo: u64, hi: u64, takes: |shrike.source.Pair, u64, u64| -> bool) -> (u64, u64) {
-    let a = lo
-    let b = hi
-    let moved = true
-    while moved {
-        moved = false
-        for p in pairs {
-            if p.open >= a && p.end <= b || !takes(p, a, b) { continue }
-            a = std.num.min(a, p.open)
-            b = std.num.max(b, p.end)
-            moved = true
-        }
+    let (a, b) = (lo, hi)
+    while pairs.find({ p => (p.open < a || p.end > b) && takes(p, a, b) }) is .Some(p) {
+        a = std.num.min(a, p.open)
+        b = std.num.max(b, p.end)
     }
     (a, b)
 }
