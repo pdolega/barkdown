@@ -9,19 +9,13 @@ priv struct Part {
     pairs: Vec<shrike.source.Pair>
 }
 
-/// The format being toggled and its mark.
-priv struct Format {
-    kind: shrike.source.PairKind
-    mark: str
-}
-
 /// Cmd+B / Cmd+I. Acts on the selection, else on the word at the caret, else
 /// opens an empty pair around the caret. Answers what it did to the text.
 pub fn Editor.toggle_mark(mut e: Editor, bold: bool) -> Vec<Edit> {
     if e.is_code() { return [] }
-    let f = if bold { Format { kind: .Bold, mark: "**" } } else { Format { kind: .Italic, mark: "*" } }
+    let (kind, mark): (shrike.source.PairKind, str) = if bold { (.Bold, "**") } else { (.Italic, "*") }
     let (lo, hi) = if e.has_selection() { e.span() } else { word_around(e.text, e.sel.caret) }
-    if lo == hi { return toggle_empty(mut e, f.mark) }
+    if lo == hi { return toggle_empty(mut e, mark) }
     let parts: Vec<Part> = []
     for s in shrike.blocks.prose(e.text) {
         let (a, b) = trimmed(e.text, std.num.max(lo, s.start), std.num.min(hi, s.end))
@@ -29,9 +23,9 @@ pub fn Editor.toggle_mark(mut e: Editor, bold: bool) -> Vec<Edit> {
     }
     if parts.is_empty() { return [] }
     // The marks come off only when all of the selection has them.
-    let on = !parts.any({ p => !all_marked(e.text, p, f.kind) })
+    let on = !parts.any({ p => !all_marked(e.text, p, kind) })
     let edits: Vec<Edit> = []
-    for p in parts { if on { unmark(e.text, p, f, mut edits) } else { mark_up(e.text, p, f, mut edits) } }
+    for p in parts { if on { unmark(e.text, p, kind, mark, mut edits) } else { mark_up(e.text, p, kind, mark, mut edits) } }
     if edits.is_empty() { return [] }
     // Nested pairs report their edits out of order.
     edits.sort_by_key { d => d.at }
@@ -70,9 +64,9 @@ priv fn toggle_empty(mut e: Editor, mark: str) -> Vec<Edit> {
 
 /// Marks the part as one stretch, swallowing pairs of the same kind it touches
 /// and growing over any other pair or code span it would cut through.
-priv fn mark_up(text: str, part: Part, f: Format, mut edits: Vec<Edit>) {
+priv fn mark_up(text: str, part: Part, kind: shrike.source.PairKind, mark: str, mut edits: Vec<Edit>) {
     let (a, b) = grown(part.pairs, part.lo, part.hi) { p, a, b =>
-        if p.kind == f.kind { p.open <= b && p.end >= a } else {
+        if p.kind == kind { p.open <= b && p.end >= a } else {
             // Fine inside another pair, unless that is literal, or its whole
             // inside is chosen: then the new marks go around it.
             let inside = a >= p.inner && b <= p.inner_end
@@ -83,37 +77,37 @@ priv fn mark_up(text: str, part: Part, f: Format, mut edits: Vec<Edit>) {
     // A lone backslash at the end would turn the closing mark into text.
     let slashes = b - std.text.rskip_bytes(text, b) { c => c == '\\' }
     if slashes % 2 == 1 { return }
-    edits.push(Edit { at: a, ins: f.mark.clone(), opens: true })
+    edits.push(Edit { at: a, ins: mark.clone(), opens: true })
     for p in part.pairs {
-        if p.kind == f.kind && p.open >= a && p.end <= b {
+        if p.kind == kind && p.open >= a && p.end <= b {
             edits.push(Edit { at: p.open, del: p.inner - p.open })
             edits.push(Edit { at: p.inner_end, del: p.end - p.inner_end })
         }
     }
-    edits.push(Edit { at: b, ins: f.mark.clone() })
+    edits.push(Edit { at: b, ins: mark.clone() })
 }
 
 /// Takes the format off the part; what the old pairs covered around it keeps
 /// marks of its own.
-priv fn unmark(text: str, part: Part, f: Format, mut edits: Vec<Edit>) {
+priv fn unmark(text: str, part: Part, kind: shrike.source.PairKind, mark: str, mut edits: Vec<Edit>) {
     for p in part.pairs {
-        if p.kind != f.kind || p.inner >= part.hi || p.inner_end <= part.lo { continue }
+        if p.kind != kind || p.inner >= part.hi || p.inner_end <= part.lo { continue }
         // Do not cut another pair in half: free it whole.
         let (a, b) = grown(part.pairs, part.lo, part.hi) { q, a, b =>
             q.open >= p.inner && q.end <= p.inner_end && q.open < b && q.end > a
         }
         edits.push(Edit { at: p.open, del: p.inner - p.open })
-        mark_rest(text, p.inner, std.num.max(a, p.inner), f, mut edits)
-        mark_rest(text, std.num.min(b, p.inner_end), p.inner_end, f, mut edits)
+        mark_rest(text, p.inner, std.num.max(a, p.inner), mark, mut edits)
+        mark_rest(text, std.num.min(b, p.inner_end), p.inner_end, mark, mut edits)
         edits.push(Edit { at: p.inner_end, del: p.end - p.inner_end })
     }
 }
 
-priv fn mark_rest(text: str, from: u64, to: u64, f: Format, mut edits: Vec<Edit>) {
+priv fn mark_rest(text: str, from: u64, to: u64, mark: str, mut edits: Vec<Edit>) {
     let (a, b) = trimmed(text, from, to)
     if a == b { return }
-    edits.push(Edit { at: a, ins: f.mark.clone(), opens: true })
-    edits.push(Edit { at: b, ins: f.mark.clone() })
+    edits.push(Edit { at: a, ins: mark.clone(), opens: true })
+    edits.push(Edit { at: b, ins: mark.clone() })
 }
 
 /// `lo..hi`, grown over every pair it does not hold yet but `takes`. A pair that it takes
