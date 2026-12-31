@@ -313,11 +313,7 @@ priv fn Lines.patch(l: Lines, at: u64, from: (u64, u64), to: (u64, u64)) -> Patc
 priv fn smaller(move a: Vec<Patch>, move b: Vec<Patch>) -> Vec<Patch> { if size(a) <= size(b) { a } else { b } }
 
 /// How much text the patches hold.
-priv fn size(change: Vec<Patch>) -> u64 {
-    let n: u64 = 0
-    for p in change { n += p.old.len() + p.new.len() }
-    n
-}
+priv fn size(change: Vec<Patch>) -> u64 { change.fold(0u64) { n, p => n + p.old.len() + p.new.len() } }
 
 /// With more lines than this that went or came the shortest way takes too long.
 priv const MOST_LINES: u64 = 2500
