@@ -38,11 +38,13 @@ pub struct App {
     pub switcher: Option<Switcher> = .None
     /// The one over the headings of the file being shown.
     pub headings: Option<Headings> = .None
-    /// Where the caret was in the field over the headings, and in that of the find
-    /// box, which gets it back when the headings are closed.
-    pub headings_caret: FieldCaret = FieldCaret {}
+    /// The one that runs a command or goes to an open file.
+    pub palette: Option<Palette> = .None
+    /// Where the caret was in the field over the headings or the commands, and in that
+    /// of the find box, which gets it back when those are closed.
+    pub box_caret: FieldCaret = FieldCaret {}
     pub find_caret: FieldCaret = FieldCaret {}
-    pub back_to_find: bool = false
+    pub back_to_find: Return = .No
     /// The panel that tells which build this is, and what it tells.
     pub about: bool = false
     pub build: Build = Build {}
@@ -92,6 +94,29 @@ pub struct Leaving {
     /// Files the user gave up, with the version of the text that was given up:
     /// what is typed later is not. The text goes only once the window does.
     pub dropped: Vec<(u64, u64)> = []
+}
+
+/// Closes whatever lies over the page; only one box does at a time.
+pub fn App.close_boxes(mut app: App) {
+    app.switcher = .None
+    app.headings = .None
+    app.palette = .None
+    app.about = false
+}
+
+pub fn App.has_box(app: App) -> bool { app.switcher is .Some(_) || app.headings is .Some(_) || app.palette is .Some(_) || app.about }
+
+/// Whether the find box gets its caret back, now that nothing lies over it.
+pub fn App.waits_for_find(app: App) -> bool { app.back_to_find == .Due && app.file().scroll.focus_turns > 0 && !app.has_box() && app.file().in_find && app.is_find_caret_valid() }
+
+/// Whether the noted caret is one of the find box as it is now.
+pub fn App.is_find_caret_valid(app: App) -> bool {
+    let was = app.find_caret
+    let .Some(caret) = was.caret else { return false }
+    let .Some(find) = app.file().find else { return false }
+    let value = if find.in_with { find.with.clone() } else { find.query.clone() }
+    let ends: Vec<u32> = if was.selection is .Some(s) { [caret.at, s.anchor, s.head] } else { [caret.at] }
+    was.file == app.file().id && ends.all({ at => at.to_u64() <= value.len() && value.is_char_boundary(at.to_u64()) })
 }
 
 /// Whether the sidebar shows.
@@ -227,10 +252,23 @@ pub fn Scroll.reveal_caret(mut s: Scroll) {
 /// The keyboard should go to the block with the caret once that is drawn.
 pub fn Scroll.wait_for_focus(mut s: Scroll) { s.focus_turns = FOCUS_TURNS }
 
+/// Whether the find box gets the keyboard back with the caret it had.
+@derive(Copy, Eq)
+pub enum Return {
+    No
+    Due
+    /// It has it, but input that waited may take it away again at once.
+    Done
+}
+
 /// The caret and selection in a field: `ui` only knows those of the one with the
 /// keyboard.
 @derive(Copy)
 pub struct FieldCaret {
+    /// The field, for a box that has two.
+    pub of: ui.Id = ui.Id.none()
     pub caret: Option<ui.engine.Caret> = .None
     pub selection: Option<ui.engine.Selection> = .None
+    /// Whose, for the find box, as each file has its own.
+    pub file: u64 = 0
 }

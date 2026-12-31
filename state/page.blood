@@ -487,6 +487,17 @@ pub fn Page.planned_h(p: Page) -> f32 { p.seen.height }
 /// Whether block `i` is drawn. All are as long as nothing was planned.
 pub fn Page.is_drawn(p: Page, i: u64) -> bool { p.version == 0 || p.drawn.any({ r => i >= r.0 && i < r.1 }) }
 
+/// Block `i` if some of it was in sight when the page was last planned, or of the `editor`
+/// that it stands for; or else the first block that was.
+pub fn Page.nearest_in_sight(p: Page, i: u64, editor: Option<Edited>) -> u64 {
+    let n = p.heights.len()
+    let upper = p.seen.offset.to_f64()
+    let (first, _) = p.find(p.seen.top, editor) { _, end => end > upper }
+    let (last, _) = p.find(p.seen.top, editor) { _, end => end >= upper + p.seen.height.to_f64() }
+    let (from, to) = if editor is .Some(e) { (e.from, e.last) } else { (i, i) }
+    if n == 0 || from <= last && to >= first { i } else { std.num.min(first, n - 1) }
+}
+
 /// The first block from `i` on that is drawn, or `n` when none is.
 pub fn Page.next_drawn(p: Page, i: u64, n: u64) -> u64 {
     for (a, b) in p.drawn { if i < b { return std.num.min(std.num.max(a, i), n) } }

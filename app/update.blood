@@ -2,17 +2,37 @@
 namespace shrike.app
 
 pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
+    let had_box = app.has_box()
+    answer(mut app, move msg, mut cmds)
+    // Keys that wait behind the one that closed a box are for what is there now. The find
+    // box gets the keyboard from `give_find_back`: asking for it would lose the caret.
+    if had_box && !app.has_box() && app.file().scroll.focus_turns > 0 && !is_find_next(app) { cmds.focus(shrike.view.focus_in_sight(app)) }
+}
+
+priv fn answer(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
+    // The caret has moved on since it was noted.
+    if msg is .Find(_) && !app.has_box() && app.back_to_find == .Due { app.back_to_find = .No }
     // Writing and finding go on where they are seen, and so does a question about
     // unsaved text.
     if msg is .Edit(_) | .Find(_) | .Queue(.Quit) && app.about { app.show_about(false) }
     if msg is .Find(_) | .Queue(.Quit) && app.switcher is .Some(_) { app.close_switcher() }
     if msg is .Find(_) | .Queue(.Quit) && app.headings is .Some(_) { app.close_headings() }
+    if msg is .Find(_) | .Queue(_) && app.palette is .Some(_) { app.close_palette() }
+    // So does what a shortcut or a button does while the commands are listed.
+    if msg is .Do(command) && !(command is .CommandPalette) && app.palette is .Some(_) { app.close_palette() }
     if app.headings is .Some(h) && msg is .Edit(edit) {
         // The box is up and its field may only just get the keyboard: nothing goes
         // into the text behind it.
         if edit is .Typed { text } {
             app.search_headings("${h.query}${text}")
-            app.headings_caret = shrike.state.FieldCaret {}
+            app.box_caret = shrike.state.FieldCaret {}
+        }
+        return
+    }
+    if app.palette is .Some(p) && msg is .Edit(edit) {
+        if edit is .Typed { text } {
+            app.search_palette("${p.query}${text}")
+            app.box_caret = shrike.state.FieldCaret {}
         }
         return
     }
@@ -58,7 +78,11 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
         .HeadingsStep { down } => app.step_headings(down)
         .HeadingsGo { at } => app.go_to_choice(at)
         .HeadingsRoll { top } => app.roll_headings(top)
-        .HeadingsStay => app.files[app.active].scroll.wait_for_focus()
+        .PaletteQuery { text } => app.search_palette(text)
+        .PaletteStep { down } => app.step_palette(down)
+        .PaletteGo { at } => if app.take_choice(at) is .Some(command) { run_command(mut app, command, mut cmds) }
+        .PaletteRoll { top } => app.roll_palette(top)
+        .StayInField => app.files[app.active].scroll.wait_for_focus()
         .StayOpen => app.leaving = .None
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
     }

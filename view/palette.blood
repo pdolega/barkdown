@@ -1,0 +1,128 @@
+/// The box over the page that lists the commands with their shortcuts, and the open
+/// files that are called what was typed.
+namespace shrike.view
+
+/// More than this move past as the choice does, and fewer do in a low window.
+priv const PALETTE_ROWS: u64 = 10
+/// Kept free between a name and its shortcut.
+priv const KEYS_GAP: f32 = 14.0
+/// How much of a name shows at least on each side of what was found in it.
+priv const BESIDE: u64 = 3
+
+pub fn palette_id() -> ui.Id { ui.key("root").child("body").child("page").child("palette") }
+
+/// The box itself, and its field, for keyboard focus.
+pub fn palette_box() -> ui.Id { palette_id().child("place").child("panel") }
+pub fn palette_field() -> ui.Id { palette_box().child("q") }
+
+priv fn draw_palette(app: shrike.state.App, p: shrike.state.Palette, page_w: f32, mut v: ui.View<Msg>) {
+    let look = app.look()
+    let width = std.num.max(box_width(page_w), 0.0)
+    let row_h = RESULT_H + BOX_GAP
+    let room = v.vp().h - app.bars - BOX_TOP - 2.0 * BOX_PAD - BOX_LINE - BOX_GAP - HINT_H
+    let most = std.num.clamp((room / row_h).to_i64(), 1, PALETTE_ROWS.to_i64()).to_u64()
+    let n = p.hits.len()
+    let count = std.num.min(n, most)
+    let top = std.num.clamp(p.top ?? (p.at - std.num.min(p.at, count / 2)).to_f32(), 0.0, (n - count).to_f32())
+    let first = top.to_u64()
+    v.stack("palette", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+        // A press beside the box closes it.
+        v.on_click(Msg.Do(.CommandPalette))
+        v.col("place", ui.Box { w: .Hug, h: .Hug, pad: top_left((page_w - width) / 2.0, BOX_TOP) }) { mut v =>
+            v.col("panel", box_panel(width, look, mut v)) { mut v =>
+                v.field("q", "Search commands and open files", p.query, box_field(p.query, look, mut v), |move text| Msg.PaletteQuery { text })
+                keep_shortcuts(app, mut v)
+                palette_keys(mut v)
+                v.on_key(.Escape, ui.Mods {}, Msg.Do(.CommandPalette))
+                // Enter is for the choice, so no row gets the keyboard.
+                v.on_key(.Tab, ui.Mods {}, Msg.StayInField)
+                v.on_key(.Tab, ui.Mods { shift: true }, Msg.StayInField)
+                for i in first..first + count { draw_choice(app, p, i, width, mut v) }
+                if n == 0 { v.text("none", shrike.state.NO_CHOICE, v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, LIST_PT), pad: ui.Insets.xy(10.0, 6.0) })) }
+                draw_hint("Commands and open files", "Enter runs or opens", width, look, mut v)
+            }
+            // Nothing in here reaches what is behind, and the field keeps the keyboard.
+            v.on_input(|move ev| match ev.kind {
+                .Wheel { dy, .. } => .Send(Msg.PaletteRoll { top: std.num.clamp(top + dy / row_h, 0.0, (n - count).to_f32()) })
+                .Down { button: .Left, .. } => .Send(Msg.StayInField)
+                // To take it would give the box the keyboard.
+                .Down { .. } => .Pass
+                _ => .Take
+            })
+        }
+    }
+}
+
+/// The keys for the choice.
+priv fn palette_keys(mut v: ui.View<Msg>) {
+    v.on_key(.Up, ui.Mods {}, Msg.PaletteStep { down: false })
+    v.on_key(.Down, ui.Mods {}, Msg.PaletteStep { down: true })
+    v.on_key(.Enter, ui.Mods {}, Msg.PaletteGo { at: .None })
+}
+
+/// Number `i` in the list: a command with its shortcut, or a file with its folder.
+priv fn draw_choice(app: shrike.state.App, p: shrike.state.Palette, i: u64, width: f32, mut v: ui.View<Msg>) {
+    let look = app.look()
+    let light = look.light
+    let whole = app.name_of(p.hits[i])
+    // The file was closed meanwhile.
+    if whole.is_empty() { return }
+    let font = bar_font(look, LIST_PT)
+    let bold = mono_font(shrike.blocks.RunStyle { bold: true }, look, LIST_PT)
+    let cells = cells_in(width - 2.0 * BOX_PAD - 20.0, font, mut v)
+    let keys = if p.hits[i] is .Run(command) { app.config.keys_text(command) } else { "" }
+    // A name gives way to the shortcut: without that it would look like it had none.
+    let small = bar_font(look, HINT_PT)
+    let beside = cells_in(width - 2.0 * BOX_PAD - 20.0 - KEYS_GAP - v.measure_text(keys, small), font, mut v)
+    if beside < MIN_CELLS { keys = "" }
+    let room = if keys.is_empty() { cells } else { beside }
+    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(RESULT_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: choice_style(i == p.at, look, mut v) }) { mut v =>
+        v.on_click(Msg.PaletteGo { at: .Some(i) })
+        // A press that ends elsewhere leaves it the keyboard for a moment. Its keys are
+        // for the choice, too.
+        palette_keys(mut v)
+        v.on_key(.Space, ui.Mods {}, Msg.StayInField)
+        v.describe(if i == p.at { ui.SELECTED } else { 0u8 }, app.palette_spoken(p, i))
+        let (_, from, to) = shrike.state.fit(whole, p.query.trim()) ?? (0, 0, 0)
+        let (from, to) = whole_letters(whole, from, to)
+        let (before, found, after) = fit_around(whole, from, to, room)
+        let plain = v.style(ui.Style { color: .Some(paper(light)), font })
+        v.text("name", before, plain)
+        if !found.is_empty() { v.text("found", found, v.style(ui.Style { color: .Some(strong(light)), font: bold })) }
+        v.text("after", after, plain)
+        v.space()
+        let left = room - std.num.min(room, before.str_width() + found.str_width() + after.str_width() + 2)
+        if !keys.is_empty() { v.text("keys", keys, v.style(ui.Style { color: .Some(muted(light)), font: small })) }
+        if p.hits[i] is .File(id) && app.find_file(id) is .Some(ix) && left >= MIN_CELLS {
+            let place = if app.files[ix].doc.file.path is .Some(path) { shrike.paths.short_folder(path, app.home) } else { "not saved to a file" }
+            v.text("folder", ui.tokens.fit(place, left, .Middle), v.style(ui.Style { color: .Some(muted(light)), font }))
+        }
+    }
+}
+
+/// The part from `from` to `to`, and all of the letters that it begins or ends in: an
+/// accent or a part of an emoji cannot be drawn on its own.
+fn whole_letters(name: str, from: u64, to: u64) -> (u64, u64) {
+    let (first, last) = (from, from)
+    let at: u64 = 0
+    while at < name.len() && at < to {
+        let next = std.text.next_grapheme(name, at)
+        if at <= from { first = at }
+        at = next
+        last = next
+    }
+    if from == to { (from, to) } else { (first, last) }
+}
+
+/// `name` in `cells` characters at most, as what is before `from`, up to `to` and after
+/// that. What does not fit goes from the far ends, so that the match stays in sight.
+fn fit_around(name: str, from: u64, to: u64, cells: u64) -> (str, str, str) {
+    let (before, after) = (name[0..from].str_width(), name[to..].str_width())
+    let least = if cells < 4 * BESIDE { 1 } else { BESIDE }
+    let beside = std.num.min(before, least) + std.num.min(after, least)
+    let found = ui.tokens.fit(name[from..to].clone(), std.num.max(cells, beside) - beside, .Right)
+    let left = cells - std.num.min(cells, found.str_width())
+    // Each side gets half, and what the other one does not need.
+    let ahead = std.num.min(before, std.num.max(left / 2, left - std.num.min(left, after)))
+    (ui.tokens.fit(name[0..from].clone(), ahead, .Left), found, ui.tokens.fit(name[to..].clone(), left - ahead, .Right))
+}
