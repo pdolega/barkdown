@@ -1,6 +1,6 @@
 // Draws og.png, favicon.ico and apple-touch-icon.png into public/, with the Chrome installed on this Mac.
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,12 +32,14 @@ const chrome = (page, ...options) => promisify(execFile)(
 );
 
 try {
-  await chrome("og.html", "--window-size=1200,630", `--screenshot=${join(site, "og.png")}`);
+  const card = join(profile, "og.png");
+  await chrome("og.html", "--window-size=1200,630", `--screenshot=${card}`);
 
   const { stdout } = await chrome("icons.html", "--dump-dom");
   const icons = [...stdout.matchAll(/(\d+) data:image\/png;base64,([\w+/=]+)/g)].map(([, size, data]) => ({ size: +size, png: Buffer.from(data, "base64") }));
   if (missing.length) throw new Error(`Drawn without ${missing.join(", ")}`);
   if (icons.length !== 4) throw new Error("The icons were not drawn");
+  copyFileSync(card, join(site, "og.png"));
   writeFileSync(join(site, "apple-touch-icon.png"), icons.pop().png);
 
   // An .ico is a list of where each picture is, and then the pictures.

@@ -25,7 +25,7 @@
   <script type="module">
     // The words are the page's own.
     const page = new DOMParser().parseFromString(await (await fetch("/index.html")).text(), "text/html");
-    document.querySelector("main").append(page.querySelector("h1"), page.querySelector(".lead"));
+    document.querySelector("main").append(...page.querySelectorAll("h1, .lead"));
   </script>
 </body>
 </html>
