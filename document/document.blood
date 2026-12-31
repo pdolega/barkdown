@@ -309,41 +309,37 @@ priv fn sync(mut d: Document) {
 
 /// Puts `e`, whose text is in the document at its start, where its caret is now.
 priv fn settle_editor(mut d: Document, move e: Editor) {
-    let (start, caret) = (e.start, e.start + e.sel.caret)
-    if still_fits(d, e, caret) {
-        // It covers one block now, even if a selection spanned several.
-        let area = if e.area is .Blocks { .. } { Area.Blocks { more: 0 } } else { e.area }
-        d.editor = .Some(Editor { end: start + e.text.len(), area, home: e.block, ..e })
+    let (end, caret) = (e.start + e.text.len(), e.start + e.sel.caret)
+    // It covers one block now, even if a selection spanned several.
+    let area = if e.area is .Blocks { .. } { Area.Blocks { more: 0 } } else { e.area }
+    if !d.blocks.is_empty() && stretch_at(d, caret) == (e.block, e.start, end, area) {
+        // Still exactly what its caret edits, so it can keep its selection.
+        d.editor = .Some(Editor { end, area, home: e.block, ..e })
     } else {
         place(mut d, caret)
     }
 }
 
-/// Whether `e` still holds exactly the stretch a caret at `caret` edits, so it
-/// can keep its selection.
-priv fn still_fits(d: Document, e: Editor, caret: u64) -> bool {
-    if d.blocks.is_empty() { return false }
-    let ix = block_at(d, caret)
-    if e.block != ix { return false }
+/// What a caret at offset `at` edits: in which block, from where to where, and as what. It
+/// is the block's source, or the gap after it once a newline separates the caret from it.
+priv fn stretch_at(d: Document, at: u64) -> (u64, u64, u64, Area) {
+    let ix = block_at(d, at)
     let content = content_end(d, ix)
-    if e.is_gap() { return caret > content && e.start == content && content + e.text.len() == zone_end(d, ix) }
-    let (a, b) = edit_range(d, ix)
-    caret <= content && e.is_code() == is_closed_fence(d, ix) && e.start == a && a + e.text.len() == b
+    if at > content { return (ix, content, zone_end(d, ix), .Gap) }
+    let (start, end) = edit_range(d, ix)
+    (ix, start, end, if is_closed_fence(d, ix) { .Code } else { .Blocks { more: 0 } })
 }
 
-/// Builds a fresh editor for a caret at offset `at`: on a block's source, or in
-/// the gap after a block once a newline separates the caret from it.
+/// Builds a fresh editor for a caret at offset `at`.
 priv fn place(mut d: Document, at: u64) {
     if d.blocks.is_empty() {
         let _ = d.enter(0, 0)
         return
     }
-    let ix = block_at(d, at)
-    let content = content_end(d, ix)
-    if at > content {
-        d.editor = .Some(Editor.new(ix, content, d.text[content..zone_end(d, ix)].clone(), at - content, .Gap))
-        return
+    let (ix, start, end, area) = stretch_at(d, at)
+    if area is .Gap {
+        d.editor = .Some(Editor.new(ix, start, d.text[start..end].clone(), at - start, .Gap))
+    } else {
+        let _ = d.enter(ix, std.num.max(at, start) - start)
     }
-    let start = edit_range(d, ix).0
-    let _ = d.enter(ix, std.num.max(at, start) - start)
 }
