@@ -204,6 +204,12 @@ test("a film stopped while it starts is not taken for one that cannot", async (t
 const site = new URL("../public/", import.meta.url);
 const html = readFileSync(new URL("index.html", site), "utf8");
 
+// How wide and high a PNG is.
+function size(png) {
+  assert.equal(png.toString("latin1", 0, 8), "\x89PNG\r\n\x1a\n");
+  return [png.readUInt32BE(16), png.readUInt32BE(20)];
+}
+
 test("the page has every element that its script and its style look up", () => {
   const script = readFileSync(new URL("main.js", site), "utf8");
   const ids = [...script.matchAll(/\bat\("(\w+)"\)/g), ...script.matchAll(/\? "(\w+)" : "(\w+)"\)/g)].flatMap(([, ...names]) => names);
@@ -226,6 +232,31 @@ test("every file that the page names is there", () => {
   files.push("film-light.mp4", "film-dark.mp4");
   assert.ok(files.includes("ink.webp") && files.includes("film-light.png") && files.includes("film-dark.png"));
   for (const name of files) assert.ok(existsSync(new URL(name, site)), name);
+});
+
+test("a link to the page shows a picture, and says its true size", () => {
+  const meta = Object.fromEntries([...html.matchAll(/<meta (?:property|name)="([\w:]+)" content="([^"]*)">/g)].map(([, name, content]) => [name, content]));
+  // Who shows links wants the whole address.
+  assert.equal(meta["og:image"], "https://shrike.md/og.png");
+  assert.equal(meta["twitter:image"], meta["og:image"]);
+  assert.equal(meta["twitter:card"], "summary_large_image");
+  assert.equal(meta["og:image:type"], "image/png");
+  assert.ok(meta["og:image:alt"]);
+  assert.deepEqual([meta["og:image:width"], meta["og:image:height"]].map(Number), [1200, 630]);
+  assert.deepEqual(size(readFileSync(new URL("og.png", site))), [1200, 630]);
+});
+
+test("there is an icon for those who take no SVG", () => {
+  assert.match(html, /<link rel="icon" href="\/favicon.ico" sizes="32x32">/);
+  assert.match(html, /<link rel="apple-touch-icon" href="\/apple-touch-icon.png">/);
+  assert.deepEqual(size(readFileSync(new URL("apple-touch-icon.png", site))), [180, 180]);
+  const ico = readFileSync(new URL("favicon.ico", site));
+  assert.deepEqual([ico.readUInt16LE(0), ico.readUInt16LE(2), ico.readUInt16LE(4)], [0, 1, 3]);
+  [16, 32, 48].forEach((wide, n) => {
+    const [length, place] = [ico.readUInt32LE(14 + 16 * n), ico.readUInt32LE(18 + 16 * n)];
+    assert.equal(ico[6 + 16 * n], wide);
+    assert.deepEqual(size(ico.subarray(place, place + length)), [wide, wide]);
+  });
 });
 
 test("nothing in the page needs what the security policy forbids", () => {
