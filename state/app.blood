@@ -40,6 +40,11 @@ pub struct App {
     pub headings: Option<Headings> = .None
     /// The one that runs a command or goes to an open file.
     pub palette: Option<Palette> = .None
+    /// Saved command palettes and carets waiting behind pending `.Open` jobs.
+    pub palettes_behind: Vec<(u64, PaletteBehind)> = []
+    next_open: u64 = 1
+    /// An Open dialog just finished; establish the destination's focus before input resumes.
+    pub after_open: bool = false
     /// Where the caret was in the field over the headings or the commands, and in that
     /// of the find box, which gets it back when those are closed.
     pub box_caret: FieldCaret = FieldCaret {}
@@ -77,7 +82,7 @@ pub enum Work {
     WriteClipboard(str)
     Save
     SaveAs
-    Open
+    Open(u64)
     /// The conflict bar's two answers.
     KeepMine
     LoadTheirs
@@ -107,6 +112,7 @@ pub fn App.close_boxes(mut app: App) {
     app.switcher = .None
     app.headings = .None
     app.palette = .None
+    app.palettes_behind.clear()
     app.about = false
     app.shortcuts = false
 }
@@ -119,11 +125,16 @@ pub fn App.waits_for_find(app: App) -> bool { app.back_to_find == .Due && app.fi
 /// Whether the noted caret is one of the find box as it is now.
 pub fn App.is_find_caret_valid(app: App) -> bool {
     let was = app.find_caret
-    let .Some(caret) = was.caret else { return false }
     let .Some(find) = app.file().find else { return false }
     let value = if find.in_with { find.with.clone() } else { find.query.clone() }
-    let ends: Vec<u32> = if was.selection is .Some(s) { [caret.at, s.anchor, s.head] } else { [caret.at] }
-    was.file == app.file().id && ends.all({ at => at.to_u64() <= value.len() && value.is_char_boundary(at.to_u64()) })
+    was.file == app.file().id && was.fits(value)
+}
+
+/// Whether it is a place in `value`.
+pub fn FieldCaret.fits(c: FieldCaret, value: str) -> bool {
+    let .Some(caret) = c.caret else { return false }
+    let ends: Vec<u32> = if c.selection is .Some(s) { [caret.at, s.anchor, s.head] } else { [caret.at] }
+    ends.all({ at => at.to_u64() <= value.len() && value.is_char_boundary(at.to_u64()) })
 }
 
 /// Whether the sidebar shows.
@@ -267,6 +278,38 @@ pub enum Return {
     /// It has it, but input that waited may take it away again at once.
     Done
 }
+
+/// A command palette and its caret as they were when an Open dialog closed it.
+pub struct PaletteBehind {
+    pub palette: Palette
+    pub caret: FieldCaret
+}
+
+/// Queues an Open dialog, attaching `behind` to that specific request.
+pub fn App.queue_open(mut app: App, move behind: Option<PaletteBehind>) {
+    let token: u64 = if behind is .Some(saved) {
+        let id = app.next_open
+        app.next_open += 1
+        app.palettes_behind.push((id, move saved))
+        id
+    } else { 0 }
+    app.queue(.Open(token))
+}
+
+/// Takes the saved palette belonging to Open request `token`, if it was not invalidated.
+pub fn App.take_palette_behind(mut app: App, token: u64) -> Option<PaletteBehind> {
+    if token == 0 { return .None }
+    let found: Option<PaletteBehind> = .None
+    let rest: Vec<(u64, PaletteBehind)> = []
+    for entry in move std.mem.take(mut app.palettes_behind) {
+        if entry.0 == token && found is .None { found = .Some(move entry.1) } else { rest.push(move entry) }
+    }
+    app.palettes_behind = move rest
+    found
+}
+
+/// Whether an Open dialog is queued for the end of this turn.
+pub fn App.is_opening(app: App) -> bool { app.work.any({ job => job.work is .Open(_) }) }
 
 /// The caret and selection in a field: `ui` only knows those of the one with the
 /// keyboard.

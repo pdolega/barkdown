@@ -34,6 +34,8 @@ extern service Mac {
     fn was_called(mut len: u64) -> bool = "shrike_was_called"
     fn take_handed(mut out: [u8]) = "shrike_take_handed"
     fn come_forward() = "shrike_come_forward"
+    /// Gives the window the keyboard again after a dialog.
+    fn take_keyboard() = "shrike_take_keyboard"
     /// What `build.sh` wrote down about this build; answers its length.
     fn build_info(mut out: [u8]) -> u64 = "shrike_build_info"
     fn find_assets() = "shrike_find_assets"

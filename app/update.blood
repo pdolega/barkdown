@@ -60,8 +60,18 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
     if msg is .Find(_) | .Queue(.Quit) && app.switcher is .Some(_) { app.close_switcher() }
     if msg is .Find(_) | .Queue(.Quit) && app.headings is .Some(_) { app.close_headings() }
     if msg is .Find(_) | .Queue(_) && app.palette is .Some(_) { app.close_palette() }
-    // So does what a shortcut or a button does while the commands are listed.
-    if msg is .Do(command) && !(command is .CommandPalette) && app.palette is .Some(_) { app.close_palette() }
+    // So does what a shortcut or a button does while the commands are listed. But a file
+    // dialog may be cancelled.
+    if msg is .Do(command) && !(command is .CommandPalette) && app.palette is .Some(p) {
+        if command is .OpenFile {
+            let palette = p.clone()
+            let caret = if app.box_caret.of == shrike.view.palette_field() { app.box_caret } else { shrike.state.FieldCaret {} }
+            app.close_palette()
+            app.queue_open(.Some(shrike.state.PaletteBehind { palette, caret }))
+            return
+        }
+        app.close_palette()
+    }
     if app.headings is .Some(h) && msg is .Edit(edit) {
         // The box is up and its field may only just get the keyboard: nothing goes
         // into the text behind it.

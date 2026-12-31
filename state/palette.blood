@@ -41,6 +41,16 @@ pub fn App.close_palette(mut app: App) {
     app.files[app.active].scroll.wait_for_focus()
 }
 
+/// Shows `behind` again, which a file dialog had closed, with the caret it had.
+pub fn App.reopen_palette(mut app: App, move behind: PaletteBehind, field: ui.Id) {
+    if app.has_box() { return }
+    app.files[app.active].close_language()
+    // Keys that came with the shortcut may have changed the text since that was noted.
+    app.box_caret = if behind.caret.of == field && behind.caret.fits(behind.palette.query) { behind.caret } else { FieldCaret {} }
+    app.palette = .Some(move behind.palette)
+    app.files[app.active].scroll.wait_for_focus()
+}
+
 /// Leaves the commands and open files with `query` in their names, the best fit
 /// chosen. Of two that fit alike the file comes first; a command whose whole name was
 /// typed is before a file that only begins so. Without a query there are only commands.

@@ -132,7 +132,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     step = move quitting
                     continue
                 }
-                t.is_held = app.waits_to_land()
+                t.is_held = app.waits_to_land() || app.is_opening()
                 if t.is_held { return false }
                 r.reconcile_wakes()
                 r.begin_post_route()
@@ -157,6 +157,11 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if move r.take_slot(slot ?? 0) is .Some(lease) {
                     defer r.restore_slot(slot ?? 0, move lease)
                     note_find_caret(lease.session.scene, mut app)
+                    // That one comes back when the dialog is cancelled.
+                    if msg is .Do(.OpenFile) {
+                        let _ = note_box_caret(lease.session.scene, mut app)
+                        let _ = note_field(lease.session.scene, mut app)
+                    }
                 }
                 settle_page(mut app)
                 if msg is .Do(.KeyboardShortcuts) && slot is .Some(ix) && move r.take_slot(ix) is .Some(lease) {
@@ -170,9 +175,9 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     give_back(mut lease.session.scene, mut app, typing)
                 }
                 t.laid_out = false
-                if app.is_going() {
-                    // What comes after it is for the place it leads to, and stays in line
-                    // until that has the keyboard.
+                if app.is_going() || app.is_opening() {
+                    // What comes after it is for the place it leads to or for after the
+                    // dialog, and stays in line until that has settled.
                     t.is_held = true
                     r.abort_turn()
                     return false
@@ -227,13 +232,27 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
             continue
         }
         use_clipboard(r.window_handle(ui.app.MAIN), mut app, job)
-        perform(mut app, job)
+        provide { Dialogs } { perform(mut app, job) }
     }
     if load_painting(mut r, mut app) { changed = true }
     if load_pictures(mut r, mut app, mut t, look) || changed {
         t.laid_out = false
         redraw(mut r)
     }
+}
+
+/// The file dialogs, after which the window has the keyboard again, however they
+/// ended. What had it in the window still does: nothing there changes meanwhile.
+layer Dialogs: ui.desktop.Host needs { ui.desktop.Host, Mac } {
+    fn open_files(opts: ui.desktop.OpenFileOptions) -> Option<Vec<str>> fails { ui.desktop.Error } {
+        defer Mac.take_keyboard()
+        ui.desktop.Host.open_files(opts)?
+    }
+    fn save_file(opts: ui.desktop.SaveFileOptions) -> Option<str> fails { ui.desktop.Error } {
+        defer Mac.take_keyboard()
+        ui.desktop.Host.save_file(opts)?
+    }
+    ..
 }
 
 /// Writes the word count of the file being shown the way macOS writes numbers
@@ -300,10 +319,10 @@ priv fn turn_shortcuts(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.A
     if !app.shortcuts { go_on_typing(mut w, mut app) }
 }
 
-/// The list of headings or the page of shortcuts was drawn just now, and the keys that
-/// wait are for that already, also when it was opened in the menu bar.
+/// A box with a list, the page of shortcuts, or what an Open dialog just left behind
+/// was drawn just now, and the keys that wait are for that already.
 priv fn hand_over(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) {
-    if app.headings is .None && !app.shortcuts || app.file().scroll.focus_turns == 0 { return }
+    if shrike.view.list_field(app) is .None && !app.shortcuts && !app.after_open || app.file().scroll.focus_turns == 0 { return }
     if r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
         defer r.restore_slot(slot, move lease)
         focus_box(mut lease.session.scene, mut app)
