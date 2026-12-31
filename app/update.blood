@@ -157,7 +157,12 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
     f.close_language()
     let home = f.doc.home()
     let is_press = msg is .Focus { .. } | .Extend { .. }
-    let takes_keys = is_press || msg is .Open { .. } | .ExtendEnd | .FocusEnd | .NextBlock | .PrevBlock
+    let goes_on = msg is .Open { .. } | .ExtendEnd | .FocusEnd | .NextBlock | .PrevBlock
+    // What the pointer is on is in sight already.
+    if goes_on || msg is .Typed { .. } | .Key { .. } | .SelectTo { .. } { f.scroll.to_caret = true }
+    // A press also starts a possible drag-selection.
+    if is_press { f.dragging = true }
+    if msg is .Open { .. } | .ExtendEnd | .FocusEnd | .Blur | .SelectWord { .. } | .SelectBlock { f.dragging = false }
     f.pressed = .None
     f.goal_x = .None
     match move msg {
@@ -166,15 +171,11 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
             f.doc.compose("", 0)
             // Its language comes next. Inside HTML the backticks are only text.
             if begins_code && is_in_code(f.doc) { f.open_language(true) }
-            f.scroll.to_caret = true
         }
-        .Key { key, mods } => {
-            match move f.doc.key(key, mods) {
-                .Paste => work = .Some(.ReadClipboard)
-                .Copied(text) => work = .Some(.WriteClipboard(move text))
-                .None | .Changed => ()
-            }
-            f.scroll.to_caret = true
+        .Key { key, mods } => match move f.doc.key(key, mods) {
+            .Paste => work = .Some(.ReadClipboard)
+            .Copied(text) => work = .Some(.WriteClipboard(move text))
+            .None | .Changed => ()
         }
         .Compose { text, caret } => f.doc.compose(text, caret)
         .Focus { block, at } => {
@@ -186,37 +187,21 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
                 let start = f.doc.source_start(block)
                 let _ = f.doc.enter(block, std.num.max(at, start) - start)
             }
-            // It also starts a possible drag-selection.
-            f.dragging = true
         }
         .Extend { block, at, x, y } => {
             f.doc.extend_into(block, at)
-            f.dragging = true
             f.pressed = .Some((x, y))
         }
         .Open { block, at } => {
             let start = f.doc.source_start(block)
             let _ = f.doc.enter(block, std.num.max(at, start) - start)
-            f.dragging = false
-            f.scroll.to_caret = true
         }
         .Stay => f.scroll.wait_for_focus()
-        .ExtendEnd => {
-            f.doc.extend_to_end(false)
-            f.dragging = false
-            f.scroll.to_caret = true
-        }
-        .FocusEnd => {
-            f.doc.enter_end()
-            f.dragging = false
-            f.scroll.to_caret = true
-        }
-        .Blur => {
-            f.doc.leave()
-            f.dragging = false
-        }
-        .NextBlock => step_block(mut f, true)
-        .PrevBlock => step_block(mut f, false)
+        .ExtendEnd => f.doc.extend_to_end(false)
+        .FocusEnd => f.doc.enter_end()
+        .Blur => f.doc.leave()
+        .NextBlock => f.doc.step_block(true)
+        .PrevBlock => f.doc.step_block(false)
         .Caret { at, extend } => f.doc.set_caret(at, extend)
         .Drag { to, x, y } => {
             let before = f.doc.selection()
@@ -228,16 +213,9 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
         .SelectTo { at, goal_x } => {
             f.doc.select_to(at)
             f.goal_x = .Some(goal_x)
-            f.scroll.to_caret = true
         }
-        .SelectWord { at } => {
-            f.doc.select_word(at)
-            f.dragging = false
-        }
-        .SelectBlock => {
-            f.doc.select_block()
-            f.dragging = false
-        }
+        .SelectWord { at } => f.doc.select_word(at)
+        .SelectBlock => f.doc.select_block()
     }
     // An edit that moved the caret to another block must also move the
     // keyboard there, or later keys land on the old block and do nothing.
@@ -245,7 +223,7 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
     // The pointer has lost its hold with that, and nobody will say that it was
     // released.
     if has_moved && !is_press { f.dragging = false }
-    if has_moved || takes_keys { focus_doc(mut f, mut cmds) }
+    if has_moved || is_press || goes_on { focus_doc(mut f, mut cmds) }
     work
 }
 
@@ -350,11 +328,6 @@ priv fn focus_find(mut f: shrike.state.OpenFile, mut cmds: ui.Cmds<shrike.view.M
     f.scroll.focus_turns = 0
     f.in_find = true
     if f.find is .Some(find) { cmds.focus(shrike.view.find_field(find)) }
-}
-
-priv fn step_block(mut f: shrike.state.OpenFile, down: bool) {
-    f.doc.step_block(down)
-    f.scroll.to_caret = true
 }
 
 /// Gives the keyboard to the block with the caret. ui drops the request for a
