@@ -87,20 +87,17 @@ fn block_print(bytes: [u8]) -> u64 { std.hash.wyhash(bytes, 0) | 1 }
 
 priv const MAX_DIAGRAMS: u64 = 24
 
-/// A laid-out Mermaid diagram cached for reuse across redraws.
+/// A laid-out Mermaid diagram cached for reuse across redraws: the `scene` of its
+/// source `text` in that mode and width.
 pub struct CachedDiagram {
-    h1: u64
-    h2: u64
-    len: u64
+    text: str
     light: bool
     width: f32
     pub scene: mermaid.Scene
 }
 
 pub fn CachedDiagram.new(text: str, light: bool, width: f32, move scene: mermaid.Scene) -> CachedDiagram {
-    let bytes: [u8] = text
-    let (h1, h2) = block_hash(bytes)
-    CachedDiagram { h1, h2, len: bytes.len(), light, width, scene: move scene }
+    CachedDiagram { text: text.clone(), light, width, scene: move scene }
 }
 
 /// What is at the upper edge of the visible part. Unlike an offset it holds when
@@ -160,22 +157,15 @@ pub struct Page {
 }
 
 pub fn Page.diagram_scene(p: Page, text: str, light: bool, width: f32) -> Option<view mermaid.Scene> from { p } {
-    let bytes: [u8] = text
-    let (h1, h2) = block_hash(bytes)
     for d in p.diagrams {
-        if d.h1 == h1 && d.h2 == h2 && d.len == bytes.len() && d.light == light && d.width == width {
-            return .Some(d.scene)
-        }
+        if d.text == text && d.light == light && d.width == width { return .Some(d.scene) }
     }
     .None
 }
 
 pub fn Page.cache_diagrams(mut p: Page, move fresh: Vec<CachedDiagram>) {
     for d in move fresh {
-        let found = for existing in p.diagrams {
-            if existing.h1 == d.h1 && existing.h2 == d.h2 && existing.len == d.len && existing.light == d.light && existing.width == d.width { break true }
-        } else { false }
-        if found { continue }
+        if p.diagram_scene(d.text, d.light, d.width) is .Some(_) { continue }
         if p.diagrams.len() >= MAX_DIAGRAMS { p.diagrams.drop_front(1) }
         p.diagrams.push(move d)
     }
