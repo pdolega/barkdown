@@ -215,17 +215,11 @@ size_t shrike_take_handed(uint8_t *out, size_t len) {
     return len;
 }
 
-// The one that `ui` opened; dialogs are windows too.
+// The one that `ui` opened, known once it is set up; dialogs are windows too.
 static __weak NSWindow *app_window;
-static NSWindow *main_window(void) {
-    NSWindow *known = app_window;
-    if (known) return known;
-    for (NSWindow *w in NSApp.windows) if (w.titlebarAppearsTransparent) return w;
-    return nil;
-}
 
 static void show_window(void) {
-    NSWindow *win = main_window();
+    NSWindow *win = app_window;
     if (win.miniaturized) [win deminiaturize:nil];
     [win makeKeyAndOrderFront:nil];
 }
@@ -245,7 +239,7 @@ static void give_keyboard(NSWindow *win) { [win makeKeyAndOrderFront:nil]; }
 void shrike_take_keyboard(void) {
     keyboard_asked++;
     void (^restore)(void) = ^{
-        @autoreleasepool { give_keyboard(main_window()); }
+        @autoreleasepool { give_keyboard(app_window); }
     };
     if (NSThread.isMainThread) restore();
     else dispatch_async(dispatch_get_main_queue(), restore);
@@ -326,7 +320,7 @@ extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods,
 // window now. There they come in their turn: the next ones may be there already.
 static bool pass_on_keys(NSMenuItem *item) {
     NSEvent *e = NSApp.currentEvent;
-    if (e.type != NSEventTypeKeyDown || !(e.modifierFlags & NSEventModifierFlagCommand) || e.window != main_window() || !item.keyEquivalent.length) return false;
+    if (e.type != NSEventTypeKeyDown || !(e.modifierFlags & NSEventModifierFlagCommand) || e.window != app_window || !item.keyEquivalent.length) return false;
     NSEventModifierFlags m = item.keyEquivalentModifierMask;
     uint64_t mods = (m & NSEventModifierFlagCommand ? 1 : 0) | (m & NSEventModifierFlagShift ? 2 : 0) | (m & NSEventModifierFlagOption ? 4 : 0) | (m & NSEventModifierFlagControl ? 8 : 0);
     unichar c = [item.keyEquivalent characterAtIndex:0];
@@ -527,7 +521,8 @@ void shrike_setup_window(uint64_t window, const uint8_t *name, size_t len) {
         NSImage *icon = NSBundle.mainBundle.bundleIdentifier ? nil : [[NSImage alloc] initWithContentsOfFile:@"assets/Shrike.icns"];
         if (icon) NSApp.applicationIconImage = icon;
 
-        NSWindow *win = main_window();
+        NSWindow *win = nil;
+        for (NSWindow *w in NSApp.windows) if (!win && w.titlebarAppearsTransparent) win = w;
         if (!win) return;
         app_window = win;
         place_window(win, ns_str(name, len));
