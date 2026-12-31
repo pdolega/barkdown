@@ -236,6 +236,18 @@ void shrike_come_forward(void) {
     [NSApp activateIgnoringOtherApps:YES];
 }
 
+// A file dialog is a window of its own, and it had the keyboard. AppKit is not run
+// by `[NSApp run]` here and does not always give that back to the window behind:
+// typing would go nowhere until a click.
+static _Thread_local uint32_t keyboard_taken;
+void shrike_take_keyboard(void) {
+    keyboard_taken++;
+    @autoreleasepool { [main_window() makeKeyAndOrderFront:nil]; }
+}
+
+// For the tests: how often this thread did that.
+uint32_t shrike_keyboard_taken(void) { return keyboard_taken; }
+
 // Opens a file in the app the user has for plain text. The config file has no
 // extension to choose one by. False when it could not be started.
 bool shrike_edit_text(const uint8_t *path, size_t len) {

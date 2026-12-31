@@ -1,0 +1,93 @@
+// The keyboard after a file dialog.
+namespace shrike.tests
+
+/// Only the tests ask for this, so it is no part of `shrike.app.Mac`.
+extern service Keyboard {
+    /// How often the window took the keyboard back.
+    fn taken() -> u32 = "shrike_keyboard_taken"
+}
+/// Writes that down when a dialog opens.
+const SEEN: str = "/taken-before"
+layer Watched: ui.desktop.Host needs { ui.desktop.Host, Keyboard, std.sys.Fs } {
+    fn open_files(opts: ui.desktop.OpenFileOptions) -> Option<Vec<str>> fails { ui.desktop.Error } {
+        let _ = try std.sys.write_text(SEEN, "${Keyboard.taken()}")
+        ui.desktop.Host.open_files(opts)?
+    }
+    fn save_file(opts: ui.desktop.SaveFileOptions) -> Option<str> fails { ui.desktop.Error } {
+        let _ = try std.sys.write_text(SEEN, "${Keyboard.taken()}")
+        ui.desktop.Host.save_file(opts)?
+    }
+    ..
+}
+
+test "the window takes the keyboard back after each file dialog, however that ended" {
+    provide { shrike.app.Mac, Keyboard, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory, Watched } {
+        let h = held("ant")
+        defer h.r.close()
+        write("/d/a.md", "cow")?
+        let before = Keyboard.taken()
+        // Cmd+O and Cmd+Shift+S cancelled, one that fails, and one with a file chosen.
+        for (key, mods, ends) in [(111i32, WITH_CMD, "cancelled"), (115, WITH_CMD | WITH_SHIFT, "cancelled"), (111, WITH_CMD, "failed"), (111, WITH_CMD, "chosen")] {
+            if ends == "failed" { ui.desktop.MemoryDesktopCtrl.set_next_error(.Some(.Failed { message: "" })) }
+            if ends == "chosen" { ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/d/a.md"])) }
+            key_in(mut h, key, mods)
+            // Not before it is gone.
+            std.test.assert_eq("${key} ${ends}, before", read(SEEN), "${before}")
+            before += 1
+            std.test.assert_eq("${key} ${ends}", Keyboard.taken(), before)
+        }
+        assert h.app.file().doc.text == "cow"
+        // Saving in place asks nothing: the user may be in another app by then.
+        h.app.files[h.app.active].doc.file.dirty = true
+        key_in(mut h, 115, WITH_CMD)
+        assert !h.app.file().doc.file.dirty && Keyboard.taken() == before
+    }
+}
+
+/// Cmd+O and Escape in the dialog: the window loses the keyboard and gets it back. It
+/// sees only that Escape comes up. What is typed next waits already.
+fn cancel_open(mut h: Held, text: str) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    key_in(mut h, 111, WITH_CMD)
+    let events: Vec<(u32, u32, i32, i32)> = [(ui.engine.EV_BLUR, 0, 0, 0), (ui.engine.EV_FOCUS, 0, 0, 0), (ui.engine.EV_KEY_UP, 0, 27, 0)]
+    for i in 0..text.len() { events.push((ui.engine.EV_TEXT, 0, 0, text.byte(i).to_i32())) }
+    batch(mut h, events)
+}
+test "after Cmd+O is cancelled, typing goes on where it was" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee")
+        defer h.r.close()
+        click_on(mut h, "bee")
+        let had = focused_in(mut h)
+        cancel_open(mut h, "xy")
+        type_in(mut h, "z")
+        assert focused_in(mut h) == had && h.app.file().doc.text == "ant xyzbee"
+        // In the find box, with the caret inside the word.
+        let f = finding("abc", "ac")
+        defer f.r.close()
+        key_in(mut f, 63234)
+        had = focused_in(mut f)
+        cancel_open(mut f, "b")
+        assert focused_in(mut f) == had && sought(f) == "abc" && f.app.file().doc.text == "abc"
+        // In the search over the files.
+        let s = held("ant bee")
+        defer s.r.close()
+        key_in(mut s, 112, WITH_CMD)
+        type_in(mut s, "a")
+        had = focused_in(mut s)
+        cancel_open(mut s, "nt")
+        assert focused_in(mut s) == had && s.app.switcher is .Some(b) && b.query == "ant"
+    }
+}
+test "after Cmd+O is cancelled, a page that is read has the keyboard as before" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held(lines(80), true)
+        defer h.r.close()
+        click_on(mut h, "line")
+        let had = focused_in(mut h)
+        cancel_open(mut h, "")
+        assert had == shrike.view.column_id() && focused_in(mut h) == had && h.app.is_reading()
+        // Space goes a page down.
+        key_in(mut h, 32)
+        assert seen_at(mut h, shrike.view.scroll_id()).1 > 100.0
+    }
+}

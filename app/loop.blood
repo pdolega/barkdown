@@ -197,13 +197,27 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
     for job in move std.mem.take(mut app.work) {
         changed = true
         use_clipboard(r.window_handle(ui.app.MAIN), mut app, job)
-        perform(mut app, job)
+        provide { Dialogs } { perform(mut app, job) }
     }
     if load_painting(mut r, mut app) { changed = true }
     if load_pictures(mut r, mut app, mut t, look) || changed {
         t.laid_out = false
         redraw(mut r)
     }
+}
+
+/// The file dialogs, after which the window has the keyboard again, however they
+/// ended. What had it in the window still does: nothing there changes meanwhile.
+layer Dialogs: ui.desktop.Host needs { ui.desktop.Host, Mac } {
+    fn open_files(opts: ui.desktop.OpenFileOptions) -> Option<Vec<str>> fails { ui.desktop.Error } {
+        defer Mac.take_keyboard()
+        ui.desktop.Host.open_files(opts)?
+    }
+    fn save_file(opts: ui.desktop.SaveFileOptions) -> Option<str> fails { ui.desktop.Error } {
+        defer Mac.take_keyboard()
+        ui.desktop.Host.save_file(opts)?
+    }
+    ..
 }
 
 /// Writes the word count of the file being shown the way macOS writes numbers
