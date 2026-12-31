@@ -59,10 +59,9 @@ priv enum OnDisk { Missing, Text(str), Unreadable }
 pub fn Document.load(path: str) -> Document needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let raw = std.sys.Fs.read_text(path)?
     let crlf = shrike.source.is_all_crlf(raw)
-    let known: Known = if crlf { digest_of(raw) } else { .SameAsText }
-    let text = if crlf { shrike.source.unix_lines(raw) } else { move raw }
-    let d = Document.from_owned(move text)
-    d.file = File { path: .Some(path.clone()), crlf, known }
+    let d = Document.from_owned(if crlf { shrike.source.unix_lines(raw) } else { std.mem.take(mut raw) })
+    d.file = File { path: .Some(path.clone()), crlf }
+    settle(mut d, raw)
     d
 }
 
@@ -188,10 +187,9 @@ priv fn crlf_text(d: Document) -> str { d.text.replace("\n", "\r\n") }
 /// Replaces the text with the file's, as an edit that undo takes back.
 priv fn follow(mut d: Document, raw: str) {
     let caret = mark(d).caret
-    let crlf = shrike.source.is_all_crlf(raw)
     as_step(mut d, .None) { mut d =>
-        replace_text(mut d, 0, d.text.len(), if crlf { shrike.source.unix_lines(raw) } else { raw.clone() }, 0, MOST_LINES)
-        d.file.crlf = crlf
+        replace_text(mut d, 0, d.text.len(), shrike.source.unix_lines_if_all(raw), 0, MOST_LINES)
+        d.file.crlf = shrike.source.is_all_crlf(raw)
         if d.editor is .Some(_) { place(mut d, d.text.floor_char_boundary(caret)) }
     }
     d.file.epoch = d.version
