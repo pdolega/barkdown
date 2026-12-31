@@ -2,21 +2,12 @@
 namespace shrike.source
 
 /// Start of the line containing `at`.
-pub fn line_start(text: str, at: u64) -> u64 {
-    let b: [u8] = text
-    let i = std.num.min(at, b.len())
-    match std.bytes.rfind_byte(b[..i], '\n') {
-        .Some(pos) => pos + 1
-        .None => 0
-    }
+pub fn line_start(text: [u8], at: u64) -> u64 {
+    if std.bytes.rfind_byte(text[..std.num.min(at, text.len())], '\n') is .Some(last) { last + 1 } else { 0 }
 }
 
 /// End of the line containing `at`, before its `\n`.
-pub fn line_end(text: str, at: u64) -> u64 {
-    let b: [u8] = text
-    let i = std.num.min(at, b.len())
-    std.bytes.find_byte(b, i, b.len(), '\n')
-}
+pub fn line_end(text: [u8], at: u64) -> u64 { std.bytes.find_byte(text, std.num.min(at, text.len()), text.len(), '\n') }
 
 /// `text` with Windows (and old Mac) line ends turned into plain newlines.
 pub fn unix_lines(text: str) -> str {
