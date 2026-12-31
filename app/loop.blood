@@ -316,10 +316,10 @@ priv fn turn_shortcuts(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.A
     if !app.shortcuts { go_on_typing(mut w, mut app) }
 }
 
-/// A box with a list or the page of shortcuts was drawn just now, and the keys that
-/// wait are for that already, also when it was opened in the menu bar.
+/// A box with a list, the page of shortcuts, or what an Open dialog just left behind
+/// was drawn just now, and the keys that wait are for that already.
 priv fn hand_over(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) {
-    if shrike.view.list_field(app) is .None && !app.shortcuts || app.file().scroll.focus_turns == 0 { return }
+    if shrike.view.list_field(app) is .None && !app.shortcuts && !app.after_open || app.file().scroll.focus_turns == 0 { return }
     if r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
         defer r.restore_slot(slot, move lease)
         focus_box(mut lease.session.scene, mut app)

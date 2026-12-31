@@ -43,6 +43,8 @@ pub struct App {
     /// Saved command palettes and carets waiting behind pending `.Open` jobs.
     pub palettes_behind: Vec<(u64, PaletteBehind)> = []
     next_open: u64 = 1
+    /// An Open dialog just finished; establish the destination's focus before input resumes.
+    pub after_open: bool = false
     /// Where the caret was in the field over the headings or the commands, and in that
     /// of the find box, which gets it back when those are closed.
     pub box_caret: FieldCaret = FieldCaret {}

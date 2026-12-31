@@ -310,12 +310,20 @@ priv fn retry_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App,
     put_caret(mut w, mut app)
 }
 
-/// Gives the keyboard to the box or the page over the text once that is drawn.
+/// Gives the keyboard to the box, the page over the text, or what an Open dialog just
+/// left behind once that is drawn, and stops pending retries once it is settled.
 fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     let id = shrike.view.focus_target(app)
-    if id.is_none() || w.focused() == id || w.control(id) is .None { return }
+    if id.is_none() || w.control(id) is .None {
+        if app.after_open {
+            app.after_open = false
+            if id.is_none() { app.files[app.active].scroll.focus_turns = 0 }
+        }
+        return
+    }
     app.files[app.active].scroll.focus_turns = 0
-    w.input_with(mut app, ui.Input.Focus { id }, shrike.view.draw, on_cmd)
+    app.after_open = false
+    if w.focused() != id { w.input_with(mut app, ui.Input.Focus { id }, shrike.view.draw, on_cmd) }
     put_caret(mut w, mut app)
 }
 

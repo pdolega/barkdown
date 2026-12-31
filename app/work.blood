@@ -12,6 +12,8 @@ pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys
             let picked = ask_open(mut app)
             let opened = open_paths(mut app, picked)
             if !opened && behind is .Some(saved) { app.reopen_palette(move saved, shrike.view.palette_field()) }
+            app.after_open = true
+            app.files[app.active].scroll.wait_for_focus()
             return
         }
         .Go { back } => return go(mut app, back)
