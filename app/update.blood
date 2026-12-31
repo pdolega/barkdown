@@ -67,7 +67,7 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
             let palette = p.clone()
             let caret = if app.box_caret.of == shrike.view.palette_field() { app.box_caret } else { shrike.state.FieldCaret {} }
             app.close_palette()
-            app.queue_open(.Some(shrike.state.PaletteBehind { palette, caret }))
+            app.queue_open(shrike.state.PaletteBehind { palette, caret })
             return
         }
         app.close_palette()

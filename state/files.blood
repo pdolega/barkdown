@@ -98,8 +98,6 @@ pub fn App.step(mut app: App, forward: bool) {
     app.switch_to((app.active + (if forward { 1 } else { n - 1 })) % n)
 }
 
-/// Takes the file at `ix` off the list. Its neighbour takes its place; after the
-/// last one a blank page does.
 /// Takes the file at `ix` off the list, shifting Back/Forward places in it by
 /// `shifts` when unsaved edits were dropped. Its neighbour takes its place;
 /// after the last one a blank page does.
@@ -140,7 +138,7 @@ pub fn OpenFile.is_safe(f: OpenFile) -> bool {
 
 /// What the file is called in the window.
 pub fn OpenFile.name(f: OpenFile) -> str {
-    if f.doc.file.path is .Some(p) { return shrike.paths.basename(p) }
+    if f.doc.file.path is .Some(p) { return std.path.file_name(p) ?? "" }
     if f.number > 1 { "Untitled ${f.number}" } else { "Untitled" }
 }
 
@@ -148,10 +146,10 @@ pub fn OpenFile.name(f: OpenFile) -> str {
 /// open file has the same name.
 pub fn App.folder_hint(app: App, ix: u64) -> str {
     let .Some(path) = app.files[ix].doc.file.path else { return "" }
-    let name = shrike.paths.basename(path)
+    let name = std.path.file_name(path) ?? ""
     let others: Vec<str> = []
     for i in 0..app.files.len() {
-        if i != ix && app.files[i].doc.file.path is .Some(p) && shrike.paths.basename(p) == name { others.push(shrike.paths.short_folder(p, app.home)) }
+        if i != ix && app.files[i].doc.file.path is .Some(p) && (std.path.file_name(p) ?? "") == name { others.push(shrike.paths.short_folder(p, app.home)) }
     }
     if others.is_empty() { "" } else { shrike.paths.unlike(shrike.paths.short_folder(path, app.home), others) }
 }

@@ -41,7 +41,8 @@ pub struct App {
     /// The one that runs a command or goes to an open file.
     pub palette: Option<Palette> = .None
     /// Saved command palettes and carets waiting behind pending `.Open` jobs.
-    pub palettes_behind: Vec<(u64, PaletteBehind)> = []
+    pub palettes_behind: Map<u64, PaletteBehind> = Map.new()
+    /// The token of the next one; 0 stands for an `.Open` without a palette behind it.
     next_open: u64 = 1
     /// An Open dialog just finished; establish the destination's focus before input resumes.
     pub after_open: bool = false
@@ -255,10 +256,9 @@ pub struct Travel { pub by: Stretch, pub down: bool }
 pub enum Stretch { Line, Page, All }
 
 /// Whether anything waits for the page to be laid out.
-pub fn App.is_scroll_pending(app: App) -> bool { app.reveal || app.file().scroll.is_pending() }
-
-pub fn Scroll.is_pending(s: Scroll) -> bool {
-    s.to_caret || s.check_end || s.focus_turns > 0 || s.travel is .Some(_) || s.drag is .Some(_)
+pub fn App.is_scroll_pending(app: App) -> bool {
+    let s = app.file().scroll
+    app.reveal || s.to_caret || s.check_end || s.focus_turns > 0 || s.travel is .Some(_) || s.drag is .Some(_)
 }
 
 /// The page should move only if the caret is out of sight.
@@ -286,27 +286,15 @@ pub struct PaletteBehind {
 }
 
 /// Queues an Open dialog, attaching `behind` to that specific request.
-pub fn App.queue_open(mut app: App, move behind: Option<PaletteBehind>) {
-    let token: u64 = if behind is .Some(saved) {
-        let id = app.next_open
-        app.next_open += 1
-        app.palettes_behind.push((id, move saved))
-        id
-    } else { 0 }
+pub fn App.queue_open(mut app: App, move behind: PaletteBehind) {
+    let token = app.next_open
+    app.next_open += 1
+    let _ = app.palettes_behind.insert(token, move behind)
     app.queue(.Open(token))
 }
 
 /// Takes the saved palette belonging to Open request `token`, if it was not invalidated.
-pub fn App.take_palette_behind(mut app: App, token: u64) -> Option<PaletteBehind> {
-    if token == 0 { return .None }
-    let found: Option<PaletteBehind> = .None
-    let rest: Vec<(u64, PaletteBehind)> = []
-    for entry in move std.mem.take(mut app.palettes_behind) {
-        if entry.0 == token && found is .None { found = .Some(move entry.1) } else { rest.push(move entry) }
-    }
-    app.palettes_behind = move rest
-    found
-}
+pub fn App.take_palette_behind(mut app: App, token: u64) -> Option<PaletteBehind> { app.palettes_behind.remove(token) }
 
 /// Whether an Open dialog is queued for the end of this turn.
 pub fn App.is_opening(app: App) -> bool { app.work.any({ job => job.work is .Open(_) }) }

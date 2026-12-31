@@ -1,11 +1,6 @@
 /// File paths, files on disk, and what link targets in a document mean.
 namespace shrike.paths
 
-/// The last component of `path`.
-pub fn basename(path: str) -> str {
-    path[std.text.rskip_bytes(path, path.len()) { b => b != '/' }..].clone()
-}
-
 /// The folder of `path`, with the home folder as `~`.
 pub fn short_folder(path: str, home: str) -> str {
     let dir = std.path.parent(path) ?? "/"
