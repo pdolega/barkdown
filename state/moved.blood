@@ -14,16 +14,28 @@ priv const NEAR: u64 = 2
 /// Which of the headings of `new` each of `old` is; none for one that is gone.
 fn follow(old: Headings, new: Headings) -> Vec<Option<u64>> {
     let blocks = same_blocks(old, new)
-    // The last heading up to each block, and those of each name.
-    let over: Vec<Option<u64>> = [.None for _ in new.blocks]
-    let named = Map.new<str, Vec<u64>>()
-    for k in 0..new.all.len() {
-        for b in new.all[k].block..end_of(new, k) { over[b] = .Some(k) }
-        named.push_entry(new.all[k].title.clone(), k)
+    let out: Vec<Option<u64>> = [.None for _ in old.all]
+    let taken = [false for _ in new.all]
+    // The same number from the start or the end, with all that was under it and nothing
+    // else: that can be no other.
+    let (n, m) = (old.all.len(), new.all.len())
+    for i in 0..n {
+        let (block, end) = (old.all[i].block, end_of(old, i))
+        for k in [i, std.num.max(i + m, n) - n] {
+            if k >= m || out[i] is .Some(_) { continue }
+            let (to, last) = (new.all[k].block, end_of(new, k))
+            if blocks.get_cloned(block) == .Some(.Some(to)) && last - to == end - block && blocks[block..end].all({ b => b is .Some(at) && at >= to && at < last }) {
+                out[i] = .Some(k)
+                taken[k] = true
+            }
+        }
     }
+    let named = Map.new<str, Vec<u64>>()
+    for k in 0..new.all.len() { if !taken[k] { named.push_entry(new.all[k].title.clone(), k) } }
     let ranks = Map.new<str, u64>()
     let pairs: Vec<(u64, u64, u64)> = []
     for i in 0..old.all.len() {
+        if out[i] is .Some(_) { continue }
         let (block, end) = (old.all[i].block, end_of(old, i))
         let good = Map.new<u64, u64>()
         if named.get_view(old.all[i].title) is .Some(alike) {
@@ -32,15 +44,13 @@ fn follow(old: Headings, new: Headings) -> Vec<Option<u64>> {
             for k in alike[std.num.min(rank - std.num.min(rank, NEAR), alike.len())..std.num.min(rank + NEAR + 1, alike.len())] { good.insert(k, SAME_NAME) }
         }
         for b in block..end {
-            if blocks.get_cloned(b) is .Some(.Some(to)) && over[to] is .Some(k) && (b > block || new.all[k].block == to) {
+            if blocks.get_cloned(b) is .Some(.Some(to)) && over(new.all, to) is .Some(k) && (b > block || new.all[k].block == to) {
                 good.insert(k, (good.lookup(k) ?? 0) + (if b > block { SAME_TEXT / (end - block - 1) } else { SAME_BLOCK }))
             }
         }
         for (k, much) in good.entries() { pairs.push((std.u64.MAX - much, i, k)) }
     }
     pairs.sort()
-    let out: Vec<Option<u64>> = [.None for _ in old.all]
-    let taken = [false for _ in new.all]
     for (_, i, k) in pairs {
         if out[i] is .Some(_) || taken[k] { continue }
         out[i] = .Some(k)
@@ -72,12 +82,10 @@ priv fn same_blocks(old: Headings, new: Headings) -> Vec<Option<u64>> {
     let (head, tail) = (0u64, 0u64)
     while head < most && a[head] == b[head] { head += 1 }
     while tail < most - head && a[n - 1 - tail] == b[m - 1 - tail] { tail += 1 }
-    // One block became another.
-    if n == m && head + tail + 1 >= n { return [.Some(i) for i in 0..n] }
-    // Something was only added, or only removed.
-    if head + tail == most {
-        if tail > 0 { head = if n < m { begin(old, new, head) } else { begin(new, old, head) } }
-        return [if i < head { Option.Some(i) } else if i + m >= n + head { .Some(i + m - n) } else { .None } for i in 0..n]
+    // Something was only added or only removed, or one block became another.
+    if head + tail == most || head + tail + 1 == n && n == m {
+        if head + tail == most && tail > 0 { tail = most - (if n < m { begin(old, new, head) } else { begin(new, old, head) }) }
+        return [if i < most - tail { Option.Some(i) } else if i + tail >= n { .Some(i + m - n) } else { .None } for i in 0..n]
     }
     let to: Vec<Option<u64>> = [.None for _ in a]
     let taken = [false for _ in b]
@@ -97,6 +105,8 @@ priv fn same_blocks(old: Headings, new: Headings) -> Vec<Option<u64>> {
         let k = if i == 0 { 0 } else if to[i - 1] is .Some(above) { above + 1 } else { continue }
         if k < m { tie(a, b, i, k, mut to, mut taken) }
     }
+    // Behind a small change all is what it was, also what is there more than once.
+    if head + tail + 3 >= std.num.max(n, m) { for k in 1..tail + 1 { tie(a, b, n - k, m - k, mut to, mut taken) } }
     to
 }
 
@@ -132,12 +142,11 @@ priv fn begin(less: Headings, more: Headings, head: u64) -> u64 {
 /// now: that one, or the nearest of `hits` that is still there and `is_hit`.
 fn nearest(old: Vec<shrike.blocks.Heading>, to: Vec<Option<u64>>, hits: Vec<u64>, at: u64, is_hit: Vec<bool>) -> Option<u64> {
     let here = old[hits[at]].block
-    let left: Vec<(u64, bool, u64)> = []
+    let best = (std.u64.MAX, false, 0u64)
     for i in hits {
         let block = old[i].block
         // Of two as near the one below.
-        if to[i] is .Some(k) && is_hit[k] { left.push((std.num.max(block, here) - std.num.min(block, here), block < here, k)) }
+        if to[i] is .Some(k) && is_hit[k] { best = std.num.min(best, (std.num.max(block, here) - std.num.min(block, here), block < here, k)) }
     }
-    left.sort()
-    if left.is_empty() { .None } else { .Some(left[0].2) }
+    if best.0 == std.u64.MAX { .None } else { .Some(best.2) }
 }

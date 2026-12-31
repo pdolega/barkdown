@@ -66,10 +66,9 @@ priv fn OpenFile.block_here(f: OpenFile) -> Option<u64> {
     .Some(f.page.find(w.view.top, f.page.drawn_editor(), { _, end => end > line }).0)
 }
 
-/// Which of `all` the user is at: the last that starts there or above.
-priv fn OpenFile.heading_here(f: OpenFile, all: Vec<shrike.blocks.Heading>) -> Option<u64> {
-    let here = f.block_here()?
-    let below = all.find_index({ h => h.block > here }) ?? all.len()
+/// Which of `all` block `b` is under: the last that starts there or above.
+fn over(all: Vec<shrike.blocks.Heading>, b: u64) -> Option<u64> {
+    let below = std.slice.partition_point(all) { h => h.block <= b }
     if below == 0 { .None } else { .Some(below - 1) }
 }
 
@@ -151,7 +150,7 @@ pub fn App.headings_told(app: App) -> str {
 pub fn App.refresh_headings(mut app: App) {
     let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
     if h.version != app.file().doc.version { h.take(app.file()) }
-    h.current = app.file().heading_here(h.all)
+    h.current = if app.file().block_here() is .Some(b) { over(h.all, b) } else { .None }
     app.headings = .Some(move h)
 }
 
@@ -159,7 +158,9 @@ pub fn App.refresh_headings(mut app: App) {
 priv fn Headings.take(mut h: Headings, f: OpenFile) {
     let old = std.mem.replace(mut h, Headings.of(f.doc))
     if old.blocks.is_empty() && f.page.version == old.version { old.blocks = f.page.stamps.clone() }
-    h.blocks = [BlockStamp.of(b, f.doc.text) for b in f.doc.blocks]
+    let (n, m) = (old.blocks.len(), f.doc.blocks.len())
+    let kept = if n == 0 { shrike.blocks.Kept { head: 0, tail: 0 } } else { f.doc.kept_since(old.version) }
+    h.blocks = [if i < kept.head { old.blocks[i] } else if i + kept.tail >= m { old.blocks[i + n - m] } else { BlockStamp.of(f.doc.blocks[i], f.doc.text) } for i in 0..m]
     let to = follow(old, h)
     let hits = h.matching(old.list.query)
     let is_hit = [false for _ in h.all]

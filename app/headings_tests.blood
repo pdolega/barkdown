@@ -1102,6 +1102,18 @@ test "after any mix of new, moved, renamed and removed sections the choice is st
         }
     }
 }
+test "a heading split into two lines keeps the choice also beside one of its name" {
+    provide { std.sys.MemFs } {
+        for (old, new) in [("## Draft chapter\n\n## Draft chapter", "## Draft\nchapter\n\n## Draft chapter"), ("# Draft chapter\n\nchapter\n\n# Draft", "# Draft\nchapter\n\nchapter\n\n# Draft")] {
+            let d = with_texts([("a.md", "# Intro\n\n${old}")])?
+            call_headings(mut d)
+            hit(mut d, .Down, PLAIN)
+            rewritten(mut d, "# Intro\n\n${new}")?
+            hit(mut d, .Enter, PLAIN)
+            assert d.app.file().doc.caret_block() == .Some(1)
+        }
+    }
+}
 test "Shift+click after a jump selects from the start of the title" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for reading in [false, true] {
