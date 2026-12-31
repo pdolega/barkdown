@@ -37,6 +37,9 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
 /// The last block starting at or before `at`, the first one if none does.
 pub fn block_at(blocks: Vec<Block>, at: u64) -> u64 { std.num.max(std.slice.partition_point(blocks) { b => b.start <= at }, 1) - 1 }
 
+/// All from `a` to `b` below it.
+priv fn joined(a: Place, b: Place) -> Place { Place { from: a.from, new_from: a.new_from, ..b } }
+
 /// Whether it is as well to read all of `text` as parts of it that come to `bytes`.
 /// Each part once takes no longer than all, but there are definitions to read for each.
 priv fn is_long(bytes: u64, text: str) -> bool { bytes > text.len() / 2 * 3 + 4000 }
@@ -51,15 +54,13 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Op
     for place in places {
         let last = pieces.len()
         if std.num.min(place.old_to + std.num.max(head, place.new_to) - place.new_to, old.len()) < until {
-            let above = pieces[last - 1].place
-            pieces[last - 1].place = Place { from: above.from, new_from: above.new_from, ..place }
+            pieces[last - 1].place = joined(pieces[last - 1].place, place)
             continue
         }
         let (first, next) = around(blocks, old, place, head, if last > 0 { pieces[last - 1].next } else { 0 })
         // Block `next` is read along, so it cannot begin another piece.
         if last > 0 && first <= pieces[last - 1].next {
-            let above = pieces[last - 1].place
-            pieces[last - 1].place = Place { from: above.from, new_from: above.new_from, ..place }
+            pieces[last - 1].place = joined(pieces[last - 1].place, place)
             pieces[last - 1].next = next
         } else { pieces.push(Piece { place, first, next }) }
         until = if next == blocks.len() { old.len() + 1 } else { starts_anew(blocks, next, old) ?? 0 }
@@ -102,7 +103,7 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Op
             piece.next = next_anew(blocks, old, next + 1, blocks[next].end + 4 * at.len())
             while !pieces.is_empty() && piece.next >= pieces[pieces.len() - 1].first {
                 let p = pieces.try_pop()?
-                piece.place = Place { from: piece.place.from, new_from: piece.place.new_from, ..p.place }
+                piece.place = joined(piece.place, p.place)
                 piece.next = std.num.max(piece.next, p.next)
             }
             bytes += reach(blocks, old, piece).len()

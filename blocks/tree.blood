@@ -67,7 +67,7 @@ pub enum Node {
 }
 
 /// Whether a code block in `language` is a diagram.
-pub fn is_mermaid(language: str) -> bool { std.text.lower(language) == "mermaid" }
+pub fn is_mermaid(language: str) -> bool { std.text.eq_ignore_ascii_case(language, "mermaid") }
 
 /// What a node is, without what is in it.
 @derive(Copy, Eq, Show)

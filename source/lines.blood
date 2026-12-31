@@ -26,18 +26,8 @@ pub fn unix_lines(text: str) -> str {
 
 /// Whether every line of `text` ends the Windows way.
 pub fn is_all_crlf(text: str) -> bool {
-    let b: [u8] = text
-    let any = false
-    let i: u64 = 0
-    while i < b.len() {
-        let next = std.bytes.find_byte2(b, i, b.len(), '\n', '\r')
-        if next >= b.len() { break }
-        if b[next] == '\n' { return false }
-        if next + 1 >= b.len() || b[next + 1] != '\n' { return false }
-        any = true
-        i = next + 2
-    }
-    any
+    let n = text.count("\r\n")
+    n > 0 && std.bytes.count_byte(text, '\r') == n && std.bytes.count_byte(text, '\n') == n
 }
 
 /// A file's text as it is edited: Windows line ends become plain newlines when
