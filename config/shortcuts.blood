@@ -87,6 +87,8 @@ pub fn Command.title(c: Command) -> str {
         .CloseFile => "Close File"
         .NextFile => "Next File"
         .PreviousFile => "Previous File"
+        .GoBack => "Go Back"
+        .GoForward => "Go Forward"
         .ToggleSidebar => "Toggle Sidebar"
         .SearchFiles => "Search Open Files"
         .JumpToHeading => "Jump to Heading"

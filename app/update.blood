@@ -24,12 +24,28 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
 priv fn may_jump(app: shrike.state.App, msg: shrike.view.Msg) -> bool {
     match msg {
         .SwitchTo { .. } | .SwitcherGo { .. } | .HeadingsGo { .. } => true
-        .Do(command) => command is .NewFile | .NextFile | .PreviousFile | .Find | .Replace
+        .Do(command) => is_jump_command(command)
+        .PaletteGo { at } => match app.palette {
+            .Some(p) => {
+                let k = at ?? p.at
+                if k >= p.hits.len() { false } else {
+                    match p.hits[k] {
+                        .File(_) => true
+                        .Run(command) => is_jump_command(command)
+                    }
+                }
+            }
+            .None => false
+        }
         .Find(.Query { .. } | .Step { .. }) => true
         // It only goes to the next match when none is shown; else it is an edit.
         .Find(.ReplaceOne) => !(app.file().find is .Some(find) && find.is_showing(app.file().doc))
         _ => false
     }
+}
+
+priv fn is_jump_command(command: shrike.config.Command) -> bool {
+    command is .NewFile | .NextFile | .PreviousFile | .Find | .Replace
 }
 
 priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {

@@ -1249,3 +1249,24 @@ test "the find box counts right after Back to a place that is no match any more,
         assert e.app.file().doc.selection() == .Some((8, 11)) && count(e) == "2 of 3"
     }
 }
+test "the command palette counts file jumps for Back and keeps Forward for Go Back" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        assert title(d) == "a.md" && trail(d) == (0, 0)
+        hit(mut d, .Char { ch: 'k' }, CMD)
+        say(mut d, "b.md")
+        hit(mut d, .Enter, PLAIN)
+        settle(mut d)
+        assert title(d) == "b.md" && trail(d) == (1, 0)
+        hit(mut d, .Char { ch: 'k' }, CMD)
+        say(mut d, "Go Back")
+        hit(mut d, .Enter, PLAIN)
+        work(mut d)
+        assert title(d) == "a.md" && trail(d) == (0, 1)
+        hit(mut d, .Char { ch: 'k' }, CMD)
+        say(mut d, "Go Forward")
+        hit(mut d, .Enter, PLAIN)
+        work(mut d)
+        assert title(d) == "b.md" && trail(d) == (1, 0)
+    }
+}
