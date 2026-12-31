@@ -163,31 +163,19 @@ pub fn Block.node(b: Block, text: str) -> Node {
     u.node(b.kind)
 }
 
-/// The next node, of which the rest follows; none at the end of a quote or an item.
+/// The next node, of which the rest follows; none at the end of a quote or an item. The
+/// numbers are those of `put_kind`.
 @inline
 pub fn Unpacker.kind(mut u: Unpacker) -> Option<Kind> {
-    .Some(match u.number() {
-        0 => return .None
-        7 => .Para
-        8 => .Code
-        9 => .Diagram
-        10 => .Rule
-        11 => .Quote
-        12 => .List
-        13 => .Table
-        14 => .Raw
-        level => .Heading { level: level.to_u8() }
-    })
+    let n = u.number()
+    if n == 0 { return .None }
+    .Some(if n < 7 { .Heading { level: n.to_u8() } } else { [Kind.Para, .Code, .Diagram, .Rule, .Quote, .List, .Table, .Raw][n - 7] })
 }
 
 /// The next item; none at the end of a list.
 pub fn Unpacker.task(mut u: Unpacker) -> Option<md.TaskState> {
-    match u.number() {
-        0 => .None
-        1 => .Some(.None)
-        2 => .Some(.Unchecked)
-        _ => .Some(.Checked)
-    }
+    let n = u.number()
+    if n == 0 { .None } else { .Some([md.TaskState.None, .Unchecked, .Checked][n - 1]) }
 }
 
 @inline
