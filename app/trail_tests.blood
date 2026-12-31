@@ -355,6 +355,22 @@ test "a file that is gone is left out, both ways" {
         assert title(e) == "y.md" && e.app.files.len() == 1 && trail(e) == (0, 0)
     }
 }
+test "a closed file is forgotten once no place is in it" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md", "c.md", "e.md"])?
+        next(mut d)
+        // The way back leads to a.md alone.
+        for (ix, left) in [(2u64, 0u64), (0, 1), (1, 1)] {
+            d.app.work.push(shrike.state.Job { file: d.app.files[ix].id, work: .Close })
+            work(mut d)
+            assert d.app.trail.closed.len() == left
+        }
+        d.app.trail.back.clear()
+        d.app.work.push(shrike.state.Job { file: d.app.file().id, work: .Close })
+        work(mut d)
+        assert d.app.trail.closed.is_empty()
+    }
+}
 test "a deleted file that is still open is a place like any other" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = with_files(["a.md", "b.md"])?
