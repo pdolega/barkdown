@@ -108,10 +108,7 @@ pub fn Document.leave(mut d: Document) { d.editor = .None }
 /// Opens a fresh line after the last block. The text only changes once
 /// something is typed.
 pub fn Document.enter_end(mut d: Document) {
-    if d.blocks.is_empty() {
-        let _ = d.enter(0, 0)
-        return
-    }
+    if d.blocks.is_empty() { return place(mut d, 0) }
     let last = d.blocks.len() - 1
     let start = content_end(d, last)
     let tail = d.text[start..].clone()
