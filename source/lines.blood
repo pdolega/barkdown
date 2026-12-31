@@ -26,9 +26,9 @@ pub fn unix_lines(text: str) -> str {
     text.replace("\r\n", "\n").replace("\r", "\n")
 }
 
-/// Whether every line of `text` ends the Windows way.
+/// Whether every line of `text` ends the Windows way. In most files the first tells.
 pub fn is_all_crlf(text: str) -> bool {
-    let n = text.count("\r\n")
+    let n = if text[..line_end(text, 0)].ends_with("\r") { text.count("\r\n") } else { 0 }
     n > 0 && std.bytes.count_byte(text, '\r') == n && std.bytes.count_byte(text, '\n') == n
 }
 
