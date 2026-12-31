@@ -94,12 +94,6 @@ priv fn row_target(doc: shrike.document.Document, e: shrike.document.Editor, lay
     if down { layout.below } else { layout.above }
 }
 
-/// Shortcuts that a text field with the keyboard would take to move its caret. Comes
-/// right after the field.
-priv fn keep_shortcuts(app: shrike.state.App, mut v: ui.View<Msg>) {
-    for s in app.config.shortcuts { if s.keys is .Some(keys) && !(ui.edit_key(keys.key, keys.mods) is .Pass) { v.on_key(keys.key, keys.mods, Msg.Do(s.command)) } }
-}
-
 /// Keys that move by what is on screen.
 priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Msg> {
     let rows = layout.rows

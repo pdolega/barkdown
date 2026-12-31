@@ -34,8 +34,7 @@ priv fn draw_list_box<T>(key: str, command: shrike.config.Command, l: shrike.sta
 
 /// The field of such a box. Enter is for the choice, so no row gets the keyboard.
 priv fn draw_list_field(label: str, query: str, command: shrike.config.Command, app: shrike.state.App, mut v: ui.View<Msg>) {
-    v.field("q", label, query, box_field(query, app.look(), mut v), |move text| Msg.ListQuery { text })
-    keep_shortcuts(app, mut v)
+    draw_field("q", label, query, app, mut v, |move text| Msg.ListQuery { text })
     choice_keys(mut v)
     v.on_key(.Escape, ui.Mods {}, Msg.Do(command))
     v.on_key(.Tab, ui.Mods {}, Msg.StayInField)

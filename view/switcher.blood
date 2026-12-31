@@ -20,8 +20,7 @@ priv fn draw_switcher(app: shrike.state.App, found: shrike.state.List<shrike.sta
         v.col("panel", box_panel(width, look, mut v)) { mut v =>
             // Presses inside do not reach what is behind.
             v.on_input(|move _ev| .Take)
-            v.field("q", "Search open files", found.query, box_field(found.query, look, mut v), |move text| Msg.ListQuery { text })
-            keep_shortcuts(app, mut v)
+            draw_field("q", "Search open files", found.query, app, mut v, |move text| Msg.ListQuery { text })
             choice_keys(mut v)
             v.on_key(.Escape, ui.Mods {}, Msg.Do(.SearchFiles))
             for i in first..first + count { draw_result(app, found, i, width - 14.0, mut v) }

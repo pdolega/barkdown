@@ -18,10 +18,14 @@ priv fn box_panel(width: f32, look: shrike.state.Look, mut v: ui.View<Msg>) -> u
     ui.Box { w: .Fixed(width), h: .Hug, gap: BOX_GAP, pad: ui.Insets.xy(BOX_PAD, BOX_PAD), style: frame }
 }
 
-priv fn box_field(value: str, look: shrike.state.Look, mut v: ui.View<Msg>) -> ui.FieldSpec {
+/// A field in such a box, with `value` in it.
+priv fn draw_field(key: str, label: str, value: str, app: shrike.state.App, mut v: ui.View<Msg>, typed: |move str| -> Msg) {
+    let look = app.look()
     let ink = if value.is_empty() { faint(look.light) } else { paper(look.light) }
     let style = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: 5.0, color: .Some(ink), font: bar_font(look, shrike.layout.BODY_PT) })
-    ui.FieldSpec { h: .Fixed(BOX_LINE), style }
+    v.field(key, label, value, ui.FieldSpec { h: .Fixed(BOX_LINE), style }, typed)
+    // Shortcuts that it would take to move its caret, as it has the keyboard.
+    for s in app.config.shortcuts { if s.keys is .Some(keys) && !(ui.edit_key(keys.key, keys.mods) is .Pass) { v.on_key(keys.key, keys.mods, Msg.Do(s.command)) } }
 }
 
 /// A row in a list to pick from.
@@ -70,8 +74,7 @@ priv fn draw_find(app: shrike.state.App, f: shrike.document.Find, page_w: f32, m
             v.on_input(|move _ev| .Take)
             let action = action_style(look, mut v)
             v.row("top", ui.Box { w: .Fill, h: .Fixed(BOX_LINE), gap: 4.0, align: .Center }) { mut v =>
-                v.field("q", "Find in this file", f.query, box_field(f.query, look, mut v), |move text| Msg.Find(.Query { text }))
-                keep_shortcuts(app, mut v)
+                draw_field("q", "Find in this file", f.query, app, mut v, |move text| Msg.Find(.Query { text }))
                 v.on_key(.Enter, ui.Mods {}, Msg.Find(.Step { forward: true }))
                 v.on_key(.Enter, ui.Mods { shift: true }, Msg.Find(.Step { forward: false }))
                 box_keys(f, mut v)
@@ -82,8 +85,7 @@ priv fn draw_find(app: shrike.state.App, f: shrike.document.Find, page_w: f32, m
             }
             if f.replacing {
                 v.row("swap", ui.Box { w: .Fill, h: .Fixed(BOX_LINE), gap: 4.0, align: .Center }) { mut v =>
-                    v.field("r", "Replace with", f.with, box_field(f.with, look, mut v), |move text| Msg.Find(.With { text }))
-                    keep_shortcuts(app, mut v)
+                    draw_field("r", "Replace with", f.with, app, mut v, |move text| Msg.Find(.With { text }))
                     v.on_key(.Enter, ui.Mods {}, Msg.Find(.ReplaceOne))
                     if has_all { v.on_key(.Enter, ui.Mods { cmd: true }, Msg.Find(.ReplaceAll)) }
                     box_keys(f, mut v)
