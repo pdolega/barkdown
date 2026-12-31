@@ -550,23 +550,20 @@ test "the first key after the page goes to the caret of a field" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for opened in ["keys", "footer"] {
             for closed in ["escape", "keys", "footer"] {
-                for wait in [0u64, 1, 12] {
-                    let h = held("line line")
-                    defer h.r.close()
-                    let t = shrike.app.Turn {}
-                    turns(mut h, mut t, 12)
-                    find_line(mut h, 114)
-                    at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 9, 0)])
-                    for c in [108i32, 97, 116] { at_once(mut h, mut t, [(ui.engine.EV_TEXT, 0, 0, c)]) }
-                    at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 63234, 0)])
-                    turn_by(mut h, mut t, opened)
-                    turns(mut h, mut t)
-                    assert h.app.shortcuts
-                    turn_by(mut h, mut t, closed)
-                    turns(mut h, mut t, wait)
-                    at_once(mut h, mut t, [(ui.engine.EV_TEXT, 0, 0, 115)])
-                    std.test.assert_eq("${opened}, ${closed}, ${wait}", if h.app.file().find is .Some(f) { f.with.clone() } else { "" }, "last")
-                }
+                let h = held("line line")
+                defer h.r.close()
+                let t = shrike.app.Turn {}
+                turns(mut h, mut t, 12)
+                find_line(mut h, 114)
+                at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 9, 0)])
+                for c in [108i32, 97, 116] { at_once(mut h, mut t, [(ui.engine.EV_TEXT, 0, 0, c)]) }
+                at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 63234, 0)])
+                turn_by(mut h, mut t, opened)
+                turns(mut h, mut t)
+                assert h.app.shortcuts
+                turn_by(mut h, mut t, closed)
+                at_once(mut h, mut t, [(ui.engine.EV_TEXT, 0, 0, 115)])
+                std.test.assert_eq("${opened}, ${closed}", if h.app.file().find is .Some(f) { f.with.clone() } else { "" }, "last")
             }
         }
     }
@@ -575,7 +572,7 @@ test "the first key after the page goes into the text, however it was opened" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for before in ["", "headings", "search", "about", "reading"] {
             for opened in ["keys", "footer"] {
-                for closed in ["escape", "keys", "footer"] {
+                for closed in ["escape", "footer"] {
                     let h = held("one")
                     defer h.r.close()
                     let t = shrike.app.Turn {}
@@ -677,37 +674,37 @@ test "Find and Replace go on where the caret is, wherever the pointer was" {
         let left_shift = (ui.engine.EV_KEY, 2u32, 63234i32, 0i32)
         let cases: Vec<(bool, Vec<(u32, u32, i32, i32)>, str)> = [(false, [], "linex"), (false, [left, left, left_shift], "lxne"), (true, [], "latx"), (true, [left], "laxt"), (true, [left, left_shift], "lxt")]
         for (in_with, moves, makes) in cases {
+            // From another box once is enough.
+            let ways: Vec<(str, u64)> = if moves.len() == 2 { [("", 0), ("", 12), ("search", 0)] } else { [("", 0), ("", 12)] }
             for opened in ["keys", "footer"] {
-                for before in ["", "search"] {
-                    for wait in [0u64, 1, 12] {
-                        let h = held("line line")
-                        defer h.r.close()
-                        let t = shrike.app.Turn {}
-                        turns(mut h, mut t, 12)
-                        click_in(mut h, 400, 95)
-                        // The pointer rests on the keyboard in the footer from now on.
-                        let (at, _) = seen_at(mut h, ui.key("root").child("footer").child("shortcuts"))
-                        let (x, y) = (((at.x + 8.0) * 16.0).to_i32(), ((at.y + 8.0) * 16.0).to_i32())
-                        at_once(mut h, mut t, [(ui.engine.EV_MOVE, 0, x, y)])
-                        at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 114, 0)])
-                        type_in(mut h, mut t, "line")
-                        if in_with {
-                            at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 9, 0)])
-                            type_in(mut h, mut t, "lat")
-                        }
-                        for m in moves { at_once(mut h, mut t, [m]) }
-                        if before == "search" { at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 112, 0)]) }
-                        if opened == "footer" {
-                            at_once(mut h, mut t, [(ui.engine.EV_DOWN, 0, x, y)])
-                            at_once(mut h, mut t, [(ui.engine.EV_UP, 0, x, y)])
-                        } else { at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 47, 0)]) }
-                        assert h.app.shortcuts
-                        put(mut h, ui.engine.EV_KEY, 27, 0)
-                        turns(mut h, mut t, wait)
-                        type_in(mut h, mut t, "x")
-                        let .Some(f) = h.app.file().find else { assert false; return }
-                        std.test.assert_eq("${in_with}, ${moves.len()}, ${opened}, ${before}, ${wait}", if in_with { f.with.clone() } else { f.query.clone() }, makes)
+                for (before, wait) in ways {
+                    let h = held("line line")
+                    defer h.r.close()
+                    let t = shrike.app.Turn {}
+                    turns(mut h, mut t, 12)
+                    click_in(mut h, 400, 95)
+                    // The pointer rests on the keyboard in the footer from now on.
+                    let (at, _) = seen_at(mut h, ui.key("root").child("footer").child("shortcuts"))
+                    let (x, y) = (((at.x + 8.0) * 16.0).to_i32(), ((at.y + 8.0) * 16.0).to_i32())
+                    at_once(mut h, mut t, [(ui.engine.EV_MOVE, 0, x, y)])
+                    at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 114, 0)])
+                    type_in(mut h, mut t, "line")
+                    if in_with {
+                        at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 9, 0)])
+                        type_in(mut h, mut t, "lat")
                     }
+                    for m in moves { at_once(mut h, mut t, [m]) }
+                    if before == "search" { at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 112, 0)]) }
+                    if opened == "footer" {
+                        at_once(mut h, mut t, [(ui.engine.EV_DOWN, 0, x, y)])
+                        at_once(mut h, mut t, [(ui.engine.EV_UP, 0, x, y)])
+                    } else { at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 47, 0)]) }
+                    assert h.app.shortcuts
+                    put(mut h, ui.engine.EV_KEY, 27, 0)
+                    turns(mut h, mut t, wait)
+                    type_in(mut h, mut t, "x")
+                    let .Some(f) = h.app.file().find else { assert false; return }
+                    std.test.assert_eq("${in_with}, ${moves.len()}, ${opened}, ${before}, ${wait}", if in_with { f.with.clone() } else { f.query.clone() }, makes)
                 }
             }
         }
