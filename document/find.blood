@@ -45,7 +45,7 @@ pub fn Find.has_match(f: Find) -> bool { !f.hits.is_empty() }
 /// Recomputes `f.hits` only when the document version or query changed.
 priv fn Find.refresh(mut f: Find, d: Document) {
     if f.version == d.version && f.hits_query == f.query { return }
-    f.hits = find_all(d.text, f.query)
+    f.hits = matches(d.text, f.query, std.u64.MAX)
     f.version = d.version
     f.hits_query = f.query.clone()
 }
@@ -152,8 +152,6 @@ priv fn show(mut f: Find, mut d: Document) {
     d.select(a, b)
     f.shown = d.selection()
 }
-
-priv fn find_all(text: str, query: str) -> Vec<(u64, u64)> { matches(text, query, std.u64.MAX) }
 
 /// The first `limit` matches of `query`, ignoring case, left to right without
 /// overlaps.

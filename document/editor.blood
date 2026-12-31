@@ -88,15 +88,6 @@ pub fn Editor.select(mut e: Editor, anchor: u64, caret: u64) {
     e.set_caret(caret, true)
 }
 
-pub fn Editor.select_all(mut e: Editor) { e.select(0, e.text.len()) }
-
-/// Selects the word around `at`; on a space or punctuation the caret just
-/// moves there.
-pub fn Editor.select_word(mut e: Editor, at: u64) {
-    let (lo, hi) = word_around(e.text, std.num.min(at, e.text.len()))
-    e.select(lo, hi)
-}
-
 /// Puts `text` in place of the selection, the caret after it.
 pub fn Editor.insert(mut e: Editor, text: str) -> bool {
     let (lo, hi) = e.span()
@@ -110,8 +101,6 @@ pub fn Editor.replace(mut e: Editor, lo: u64, hi: u64, text: str) {
     e.text = "${e.text[0..lo]}${text}${e.text[hi..]}"
     e.set_caret(lo + text.len(), false)
 }
-
-pub fn Editor.paste(mut e: Editor, text: str) -> bool { e.insert(shrike.source.unix_lines(text)) }
 
 priv fn word_around(text: str, at: u64) -> (u64, u64) {
     let lo = at

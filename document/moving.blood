@@ -236,15 +236,19 @@ pub fn Document.select_all(mut d: Document) {
     select_in(mut d, editor_over(d, 0, d.blocks.len() - 1, 0, d.text.len()), 0, d.text.len())
 }
 
-/// Double-click: the word at editor offset `at`.
+/// Double-click: the word at editor offset `at`; on a space or punctuation the caret
+/// just moves there.
 pub fn Document.select_word(mut d: Document, at: u64) {
-    on_editor(mut d) { mut e => e.select_word(at) }
+    on_editor(mut d) { mut e =>
+        let (lo, hi) = word_around(e.text, std.num.min(at, e.text.len()))
+        e.select(lo, hi)
+    }
     d.history.streak = .None
 }
 
 /// Triple-click: the whole block.
 pub fn Document.select_block(mut d: Document) {
-    on_editor(mut d) { mut e => e.select_all() }
+    on_editor(mut d) { mut e => e.select(0, e.text.len()) }
     d.history.streak = .None
 }
 

@@ -21,7 +21,7 @@ pub fn Document.type_text(mut d: Document, text: str) -> bool {
 }
 
 pub fn Document.paste(mut d: Document, text: str) -> bool {
-    edit(mut d, .None) { _d, mut e => e.paste(text) }
+    edit(mut d, .None) { _d, mut e => e.insert(shrike.source.unix_lines(text)) }
 }
 
 /// Runs `change` on the editor as one undo step.
