@@ -287,10 +287,11 @@ priv fn follow_drag(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App,
 }
 
 /// Hands the keyboard over to what should have it, if that is drawn by now. Then
-/// nothing waits for it any more.
-priv fn hand_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+/// nothing waits for it any more. `after_open` a dialog the page takes it back even
+/// without a caret, when nothing has it.
+priv fn hand_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, after_open: bool = false) {
     let id = shrike.view.focus_target(app)
-    let settled = w.focused() == id
+    let settled = w.focused() == id && !(after_open && id.is_none())
     // Where the caret is by now is right.
     if settled && app.back_to_find == .Done { app.back_to_find = .No }
     if settled || !id.is_none() && w.control(id) is .Some(_) {
@@ -314,13 +315,14 @@ priv fn hand_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) 
 /// The same before the keys that wait: for a box, the page over the text, or what an Open
 /// dialog just left behind.
 fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
-    if std.mem.replace(mut app.after_open, false) && is_for_box(app) && w.control(shrike.view.focus_target(app)) is .None {
+    let after_open = std.mem.replace(mut app.after_open, false)
+    if after_open && is_for_box(app) && w.control(shrike.view.focus_target(app)) is .None {
         // Drop stale focus from any shared block id so buffered keys cannot edit the doc.
         w.eph.focus = ui.Id.none()
         w.eph.focus_owner = .None
         return
     }
-    hand_focus(mut w, mut app)
+    hand_focus(mut w, mut app, after_open)
 }
 
 /// Whether a Find field or overlay owns the keyboard.

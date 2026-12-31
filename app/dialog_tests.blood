@@ -404,3 +404,13 @@ test "Open establishes destination focus before buffered keys across files, pale
         std.test.assert_eq("M5 selection not rewound", q5s, "adc")
     }
 }
+test "after an Open dialog the page has the keyboard, also without a caret" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee")
+        defer h.r.close()
+        assert h.app.file().doc.focus() is .None && focused_in(mut h).is_none()
+        // The dialog is left again without a file.
+        key_in(mut h, 111, WITH_CMD)
+        assert focused_in(mut h) == shrike.view.block_id(0)
+    }
+}
