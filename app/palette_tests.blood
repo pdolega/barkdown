@@ -660,3 +660,167 @@ test "keys right behind the one that opens a file reach its caret far away" {
         assert h.app.file().id == first && h.app.file().doc.text.starts_with("ant xyzbee cat\n")
     }
 }
+/// Presses and lets go of each key, all in one go. A key below 0 is text.
+fn at_once(mut h: Held, keys: [(i32, u32)]) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let events: Vec<(u32, u32, i32, i32)> = []
+    for (key, mods) in keys {
+        if key < 0 { events.push((ui.engine.EV_TEXT, 0, 0, -key)) } else {
+            events.push((ui.engine.EV_KEY, mods, key, 0))
+            events.push((ui.engine.EV_KEY_UP, mods, key, 0))
+        }
+    }
+    batch(mut h, events)
+}
+const WITH_CTRL: u32 = 8
+const ESCAPE: (i32, u32) = (27, 0)
+const LEFT: (i32, u32) = (63234, 0)
+const RIGHT: (i32, u32) = (63235, 0)
+const LIST: (i32, u32) = (107, WITH_CMD)
+const ALL: (i32, u32) = (97, WITH_CMD)
+const X: (i32, u32) = (-120, 0)
+fn sought(h: Held) -> str { if h.app.file().find is .Some(f) { if f.in_with { f.with.clone() } else { f.query.clone() } } else { "closed" } }
+/// A window whose find box has `query` in it.
+fn finding(text: str, query: str) -> Held needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let h = held(text)
+    key_in(mut h, 102, WITH_CMD)
+    type_in(mut h, query)
+    h
+}
+/// The same with "old" to replace "fox" with, all of it selected.
+fn replacing() -> Held needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let h = held("fox fox")
+    key_in(mut h, 114, WITH_CMD)
+    type_in(mut h, "fox")
+    key_in(mut h, 9)
+    type_in(mut h, "old")
+    key_in(mut h, 97, WITH_CMD)
+    h
+}
+
+test "the caret of the find box is noted right before the commands open" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = finding("abc", "abc")
+        defer h.r.close()
+        at_once(mut h, [(127, 0), LIST])
+        at_once(mut h, [ESCAPE, X])
+        assert sought(h) == "abx"
+        at_once(mut h, [(-99, 0), LIST, ESCAPE, X])
+        assert sought(h) == "abxcx"
+        // Two files have a find box each.
+        let g = finding("a", "abcdefgh")
+        defer g.r.close()
+        g.app.files[0].doc.file.path = .Some("/d/a.md")
+        key_in(mut g, 110, WITH_CMD)
+        type_in(mut g, "b")
+        key_in(mut g, 102, WITH_CMD)
+        type_in(mut g, "abcdefg")
+        for _ in 0..2 { key_in(mut g, 63234) }
+        // Ctrl+Tab.
+        at_once(mut g, [(9, WITH_CTRL), LIST])
+        at_once(mut g, [ESCAPE, X])
+        assert g.app.active == 0 && sought(g) == "abcdefghx"
+        key_in(mut g, 9, WITH_CTRL)
+        for _ in 0..2 { key_in(mut g, 63234) }
+        call_and_type(mut g, "a.md", 13, "x")
+        assert g.app.active == 0 && sought(g) == "abcdefghxx"
+    }
+}
+test "waiting keys do in the find box what they do without a wait" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // What waits, what is typed after it, and what that makes of "abc".
+        let cases: Vec<(Vec<(i32, u32)>, str, str)> = [
+            ([LEFT], "x", "abxc"), ([LEFT, LEFT, X], "y", "axybc"), ([LEFT, (127, 0)], "x", "axc"),
+            ([ALL, (-97, 0), (-98, 0)], "", "ab"), ([ALL], "x", "x"), ([(127, 0), X], "y", "abxy"),
+        ]
+        for (keys, then, want) in cases {
+            let h = finding("abc", "abc")
+            defer h.r.close()
+            key_in(mut h, 107, WITH_CMD)
+            type_in(mut h, "out")
+            let all: Vec<(i32, u32)> = [ESCAPE]
+            for k in keys { all.push(k) }
+            at_once(mut h, all)
+            type_in(mut h, then)
+            assert sought(h) == want
+        }
+        let h = replacing()
+        defer h.r.close()
+        key_in(mut h, 107, WITH_CMD)
+        at_once(mut h, [ESCAPE, RIGHT, X])
+        assert sought(h) == "oldx"
+    }
+}
+test "the caret goes back to the find box just once" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = replacing()
+        defer h.r.close()
+        key_in(mut h, 107, WITH_CMD)
+        at_once(mut h, [ESCAPE, (9, 0)])
+        assert sought(h) == "fox"
+        key_in(mut h, 9)
+        // End.
+        key_in(mut h, 63275)
+        type_in(mut h, "a")
+        assert sought(h) == "olda"
+        key_in(mut h, 9, WITH_CTRL)
+        type_in(mut h, "x")
+        assert sought(h) == "oldax"
+    }
+}
+test "waiting keys go to the field that is there after the command" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // Reading, there is nothing to replace.
+        let h = held("abc abc")
+        defer h.r.close()
+        key_in(mut h, 114, WITH_CMD)
+        type_in(mut h, "a")
+        key_in(mut h, 9)
+        type_in(mut h, "123456")
+        call_and_type(mut h, "reading", 13, "bc")
+        assert h.app.is_reading() && sought(h) == "abc"
+    }
+}
+test "waiting keys find a selection that goes on for many blocks" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (n, keys, then, want) in [(50u64, [ESCAPE, LEFT], "x", "xant bee"), (250u64, [ESCAPE, X], "yz", "xyz")] {
+            let h = held("ant bee cat\n\n${lines(n)}")
+            defer h.r.close()
+            click_on(mut h, "bee")
+            key_in(mut h, 97, WITH_CMD)
+            key_in(mut h, 107, WITH_CMD)
+            type_in(mut h, "out")
+            at_once(mut h, keys)
+            type_in(mut h, then)
+            assert h.app.file().doc.text.starts_with(want)
+            assert (h.app.file().doc.text.len() > 100) == (n == 50)
+        }
+    }
+}
+test "a caret in sight is itself what waiting keys move" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let words = std.text.join(["word" for _ in 0..40u64], " ")
+        let ends: Vec<u64> = []
+        for together in [false, true] {
+            let h = held("ant\n\nbee ${words}")
+            defer h.r.close()
+            click_on(mut h, "bee")
+            key_in(mut h, 63233)
+            key_in(mut h, 107, WITH_CMD)
+            if together { at_once(mut h, [ESCAPE, (63275, 0)]) } else {
+                key_in(mut h, 27)
+                key_in(mut h, 63275)
+            }
+            type_in(mut h, "X")
+            ends.push(h.app.file().doc.text.find("X") ?? 0)
+        }
+        assert ends[0] == ends[1] && ends[0] > 5
+    }
+}
+test "a row shows whole letters and what tells it apart" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("\u{1F469}\u{200D}\u{1F52C}.md", "x")])?
+        call_for(mut d, "\u{1F469}")
+        assert text_of(d, palette_panel().index(0).child("found")) == "\u{1F469}\u{200D}\u{1F52C}"
+    }
+    assert fitted("a-123456789012345.md", 2, 17, 8) == "…|12345…|…"
+}

@@ -107,7 +107,17 @@ pub fn App.close_boxes(mut app: App) {
 pub fn App.has_box(app: App) -> bool { app.switcher is .Some(_) || app.headings is .Some(_) || app.palette is .Some(_) || app.about }
 
 /// Whether the find box gets its caret back, now that nothing lies over it.
-pub fn App.waits_for_find(app: App) -> bool { app.back_to_find && app.file().scroll.focus_turns > 0 && !app.has_box() && app.file().in_find && app.file().find is .Some(_) && app.find_caret.caret is .Some(_) }
+pub fn App.waits_for_find(app: App) -> bool { app.back_to_find && app.file().scroll.focus_turns > 0 && !app.has_box() && app.file().in_find && app.is_find_caret_valid() }
+
+/// Whether the noted caret is one of the find box as it is now.
+pub fn App.is_find_caret_valid(app: App) -> bool {
+    let was = app.find_caret
+    let .Some(caret) = was.caret else { return false }
+    let .Some(find) = app.file().find else { return false }
+    let value = if find.in_with { find.with.clone() } else { find.query.clone() }
+    let ends: Vec<u32> = if was.selection is .Some(s) { [caret.at, s.anchor, s.head] } else { [caret.at] }
+    was.file == app.file().id && ends.all({ at => at.to_u64() <= value.len() && value.is_char_boundary(at.to_u64()) })
+}
 
 /// Whether the sidebar shows.
 pub fn App.has_sidebar(app: App) -> bool { app.config.sidebar ?? (app.files.len() > 1) }
@@ -250,4 +260,6 @@ pub struct FieldCaret {
     pub of: ui.Id = ui.Id.none()
     pub caret: Option<ui.engine.Caret> = .None
     pub selection: Option<ui.engine.Selection> = .None
+    /// Whose, for the find box, as each file has its own.
+    pub file: u64 = 0
 }

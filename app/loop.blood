@@ -134,6 +134,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     // A probe is thrown away: the change would never be shown.
                     if !lease.session.scene.draft.is_probe { let _ = write_count(mut app, t.locale, false) }
                     if lease.session.scene.draft.is_probe && lease.session.scene.focused() != shrike.view.scrollbar_id() { t.typing = typing_in(lease.session.scene, app) }
+                    give_find_back(mut lease.session.scene, mut app)
                     draw_page(mut lease.session.scene, mut app)
                 }
                 t.laid_out = true
@@ -142,6 +143,10 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
             .On { slot, msg } => {
                 let cmds = r.begin_on_any(slot)
                 let is_press = msg is .Scrollbar(.Press { .. } | .Other)
+                if move r.take_slot(slot ?? 0) is .Some(lease) {
+                    defer r.restore_slot(slot ?? 0, move lease)
+                    note_find_caret(lease.session.scene, mut app)
+                }
                 settle_page(mut app)
                 on(mut app, move msg, mut cmds)
                 if is_press && t.typing is .Some(typing) && slot is .Some(ix) && move r.take_slot(ix) is .Some(lease) {

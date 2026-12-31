@@ -3,44 +3,15 @@ namespace shrike.app
 
 pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
     let had_box = app.has_box()
-    answer(mut app, at_saved_caret(mut app, move msg), mut cmds)
-    // Keys that wait behind the one that closed a box are for what is there now.
-    if had_box && !app.has_box() && app.file().scroll.focus_turns > 0 { cmds.focus(shrike.view.focus_in_sight(app)) }
-}
-
-/// Keys that waited behind the one that closed a box reach the find box before its caret
-/// is back, so `ui` has them write at the end. Has them write at that caret instead.
-priv fn at_saved_caret(mut app: shrike.state.App, move msg: shrike.view.Msg) -> shrike.view.Msg {
-    let was = app.find_caret
-    if !app.waits_for_find() || was.of != shrike.view.focus_target(app) { return msg }
-    let .Some(caret) = was.caret else { return msg }
-    let .Some(find) = app.file().find else { return msg }
-    let in_with = find.in_with
-    let old = if in_with { find.with.clone() } else { find.query.clone() }
-    let text = match msg {
-        .Find(.Query { text }) => if in_with { return msg } else { text.clone() }
-        .Find(.With { text }) => if in_with { text.clone() } else { return msg }
-        _ => return msg
-    }
-    let (anchor, head) = if was.selection is .Some(s) { (s.anchor.to_u64(), s.head.to_u64()) } else { (caret.at.to_u64(), caret.at.to_u64()) }
-    let (from, to) = (std.num.min(anchor, head), std.num.max(anchor, head))
-    let typed = ""
-    if text.starts_with(old) {
-        typed = text[old.len()..].clone()
-    } else if !old.is_empty() && text == old[0..std.text.prev_grapheme(old, old.len())] {
-        // Backspace.
-        if from == to && from > 0 { from = std.text.prev_grapheme(old, from) }
-    } else {
-        // They have moved the caret themselves.
-        app.back_to_find = false
-        return msg
-    }
-    let now = "${old[0..from]}${typed}${old[to..]}"
-    app.find_caret = shrike.state.FieldCaret { caret: .Some(ui.engine.Caret { field: was.of, at: (from + typed.len()).to_u32() }), selection: .None, ..was }
-    if in_with { .Find(.With { text: now }) } else { .Find(.Query { text: now }) }
+    answer(mut app, move msg, mut cmds)
+    // Keys that wait behind the one that closed a box are for what is there now. The find
+    // box gets the keyboard from `give_find_back`: asking for it would lose the caret.
+    if had_box && !app.has_box() && app.file().scroll.focus_turns > 0 && !app.waits_for_find() { cmds.focus(shrike.view.focus_in_sight(app)) }
 }
 
 priv fn answer(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
+    // The caret has moved on since it was noted.
+    if msg is .Find(_) && !app.has_box() { app.back_to_find = false }
     // Writing and finding go on where they are seen, and so does a question about
     // unsaved text.
     if msg is .Edit(_) | .Find(_) | .Queue(.Quit) && app.about { app.show_about(false) }
