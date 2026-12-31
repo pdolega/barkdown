@@ -7,10 +7,8 @@ priv const KEYS_GAP: f32 = 14.0
 /// How much of a name shows at least on each side of what was found in it.
 priv const BESIDE: u64 = 3
 
-pub fn palette_id() -> ui.Id { ui.key("root").child("body").child("page").child("palette") }
-
 /// The box itself, and its field, for keyboard focus.
-pub fn palette_box() -> ui.Id { palette_id().child("place").child("panel") }
+pub fn palette_box() -> ui.Id { ui.key("root").child("body").child("page").child("palette").child("place").child("panel") }
 pub fn palette_field() -> ui.Id { palette_box().child("q") }
 
 priv fn draw_palette(app: shrike.state.App, p: shrike.state.List<shrike.state.Target>, page_w: f32, mut v: ui.View<Msg>) {
