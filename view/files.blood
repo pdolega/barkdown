@@ -84,11 +84,9 @@ priv fn draw_entry(app: shrike.state.App, ix: u64, width: f32, on_tab: bool, mut
 priv fn draw_tabs(app: shrike.state.App, mut v: ui.View<Msg>) {
     let n = app.files.len()
     let room = v.vp().w - 2.0 * 10.0
-    let fit = std.num.max((room / TAB_MIN).to_u64(), 1)
-    if fit < n { fit = std.num.max(((room - 2.0 * TAB_MORE) / TAB_MIN).to_u64(), 1) }
-    let count = std.num.min(fit, n)
+    if (room / TAB_MIN).to_u64() < n { room -= 2.0 * TAB_MORE }
+    let count = std.num.clamp((room / TAB_MIN).to_u64(), 1, n)
     let first = std.num.min(app.active - std.num.min(app.active, count / 2), n - count)
-    if count < n { room -= 2.0 * TAB_MORE }
     let width = std.num.min(room / count.to_f32(), TAB_MAX)
     v.row("tabs", ui.Box { w: .Fill, h: .Fixed(TAB_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
         if count < n { draw_more("before", first, if first > 0 { first - 1 } else { 0 }, app, mut v) }
