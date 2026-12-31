@@ -96,7 +96,7 @@ pub fn App.open_headings(mut app: App) {
 /// Leaves the headings with `query` in them.
 pub fn App.search_headings(mut app: App, query: str) {
     app.refresh_headings()
-    with(mut app.headings) { mut h =>
+    shrike.document.with(mut app.headings) { mut h =>
         h.list = List { query: query.clone(), hits: h.matching(query), at: if query.is_empty() { h.current ?? 0 } else { 0 } }
     }
 }
@@ -107,7 +107,7 @@ priv fn Headings.matching(h: Headings, query: str) -> Vec<u64> { [i for i in 0..
 /// Without any it stays open.
 pub fn App.go_to_choice(mut app: App, at: Option<u64>) {
     // As it was in the list that was clicked: the text may be another by now.
-    if at is .Some(k) { with(mut app.headings) { mut h => h.list.at = k } }
+    if at is .Some(k) { shrike.document.with(mut app.headings) { mut h => h.list.at = k } }
     app.refresh_headings()
     let .Some(h) = app.headings else { return }
     if h.list.at >= h.list.hits.len() { return }

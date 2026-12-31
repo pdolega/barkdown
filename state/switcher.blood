@@ -32,7 +32,7 @@ pub fn App.open_switcher(mut app: App) {
     app.close_boxes()
     app.search_files("")
     let shown = app.active
-    with(mut app.switcher) { mut s => s.at = shown }
+    shrike.document.with(mut app.switcher) { mut s => s.at = shown }
 }
 
 /// Looks for `query`: files called so come first, then lines that contain it.

@@ -126,12 +126,12 @@ pub fn Document.enter_end(mut d: Document) {
 }
 
 pub fn Document.set_caret(mut d: Document, at: u64, extend: bool) {
-    on_editor(mut d) { mut e => e.set_caret(at, extend) }
+    with(mut d.editor) { mut e => e.set_caret(at, extend) }
 }
 
 /// Shows IME text at the caret; an empty one ends the composition.
 pub fn Document.compose(mut d: Document, text: str, caret: u64) {
-    on_editor(mut d) { mut e =>
+    with(mut d.editor) { mut e =>
         e.ime = if text.is_empty() { .None } else { .Some(Preedit { text: text.clone(), caret }) }
     }
 }
@@ -288,11 +288,11 @@ priv fn block_at(d: Document, at: u64) -> u64 { shrike.blocks.block_at(d.blocks,
 
 // --- The editor in the document ----------------------------------------------
 
-/// Changes the editor in place, if there is one.
-priv fn on_editor(mut d: Document, change: |mut Editor| -> ()) {
-    let .Some(e) = std.mem.replace(mut d.editor, .None) else { return }
-    change(mut e)
-    d.editor = .Some(move e)
+/// Changes what `x` holds, if anything: a pattern cannot do that in place.
+pub fn with<T: std.Storable>(mut x: Option<T>, change: |mut T| -> ()) {
+    let .Some(v) = std.mem.replace(mut x, .None) else { return }
+    change(mut v)
+    x = .Some(move v)
 }
 
 /// Splices the editor's text back into the document and puts the editor where

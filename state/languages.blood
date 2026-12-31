@@ -115,7 +115,7 @@ pub fn OpenFile.complete_language(mut f: OpenFile) {
 
 /// Moves the choice, around the ends.
 pub fn OpenFile.step_language(mut f: OpenFile, down: bool) {
-    with(mut f.language) { mut l => l.at = around(l.at, l.choices.len(), down) }
+    shrike.document.with(mut f.language) { mut l => l.at = around(l.at, l.choices.len(), down) }
 }
 
 /// Gives the block the chosen language, or number `at`, and closes the field.

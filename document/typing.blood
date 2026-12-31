@@ -163,7 +163,7 @@ priv fn enter(mut d: Document) -> bool {
         return true
     }
     let (text, back) = if opens_fence(e) { ("\n\n```", 4u64) } else if ends_block(d, e) { ("\n\n", 0u64) } else { return false }
-    on_editor(mut d) { mut e =>
+    with(mut d.editor) { mut e =>
         let _ = e.insert(text)
         e.set_caret(e.sel.caret - back, false)
     }

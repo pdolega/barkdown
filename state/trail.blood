@@ -184,7 +184,7 @@ pub fn App.follow_edits(mut app: App) {
 priv fn Trail.each(mut t: Trail, id: u64, change: |mut Stop| -> ()) {
     for s in mut t.back { if s.file == id { change(mut s) } }
     for s in mut t.ahead { if s.file == id { change(mut s) } }
-    with(mut t.leaving) { mut s => if s.file == id { change(mut s) } }
+    shrike.document.with(mut t.leaving) { mut s => if s.file == id { change(mut s) } }
 }
 
 /// Puts the place where it was in `text`. False when that is not known.

@@ -39,9 +39,9 @@ pub fn App.type_in_list(mut app: App, text: str) {
 /// Moves the choice, around the ends. The page stays.
 pub fn App.step_list(mut app: App, down: bool) {
     app.refresh_headings()
-    with(mut app.switcher) { mut s => s.step(down) }
-    with(mut app.headings) { mut h => h.list.step(down) }
-    with(mut app.palette) { mut p => p.step(down) }
+    shrike.document.with(mut app.switcher) { mut s => s.step(down) }
+    shrike.document.with(mut app.headings) { mut h => h.list.step(down) }
+    shrike.document.with(mut app.palette) { mut p => p.step(down) }
 }
 
 priv fn List.step<T>(mut l: List<T>, down: bool) {
@@ -52,8 +52,8 @@ priv fn List.step<T>(mut l: List<T>, down: bool) {
 /// Scrolls the list so that `top` of its rows are above the visible part. The choice
 /// stays.
 pub fn App.roll_list(mut app: App, top: f32) {
-    with(mut app.headings) { mut h => h.list.top = .Some(top) }
-    with(mut app.palette) { mut p => p.top = .Some(top) }
+    shrike.document.with(mut app.headings) { mut h => h.list.top = .Some(top) }
+    shrike.document.with(mut app.palette) { mut p => p.top = .Some(top) }
 }
 
 /// Goes on with `hits`, which are all there is now. The choice stays on `goal`, or
@@ -69,10 +69,3 @@ fn List.renew<T: std.Eq>(mut l: List<T>, move hits: Vec<T>, goal: Option<T>) {
 
 /// The number after `at` of `n`, or the one before it, around the ends.
 fn around(at: u64, n: u64, down: bool) -> u64 { if n == 0 { at } else { (at + (if down { 1 } else { n - 1 })) % n } }
-
-/// Changes what `x` holds, if anything: a pattern cannot do that in place.
-fn with<T: std.Storable>(mut x: Option<T>, change: |mut T| -> ()) {
-    let .Some(v) = std.mem.replace(mut x, .None) else { return }
-    change(mut v)
-    x = .Some(move v)
-}

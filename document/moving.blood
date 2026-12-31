@@ -66,7 +66,7 @@ pub fn Document.extend_into(mut d: Document, block: u64, to: u64) {
         return
     }
     d.select_to(std.num.max(to, d.source_start(block)))
-    on_editor(mut d) { mut e => if !e.is_gap() && block >= e.block && block <= e.last_block() { e.home = block } }
+    with(mut d.editor) { mut e => if !e.is_gap() && block >= e.block && block <= e.last_block() { e.home = block } }
 }
 
 /// Shift+click below the text: selects from where the selection began to its end,
@@ -214,7 +214,7 @@ pub fn Document.make_typable(mut d: Document) {
 }
 
 /// Selects nothing any more; the caret stays.
-pub fn Document.unselect(mut d: Document) { on_editor(mut d) { mut e => e.set_caret(e.sel.caret, false) } }
+pub fn Document.unselect(mut d: Document) { with(mut d.editor) { mut e => e.set_caret(e.sel.caret, false) } }
 
 /// Selects everything, front matter to the last block.
 pub fn Document.select_all(mut d: Document) {
@@ -225,7 +225,7 @@ pub fn Document.select_all(mut d: Document) {
 /// Double-click: the word at editor offset `at`; on a space or punctuation the caret
 /// just moves there.
 pub fn Document.select_word(mut d: Document, at: u64) {
-    on_editor(mut d) { mut e =>
+    with(mut d.editor) { mut e =>
         let (lo, hi) = word_around(e.text, std.num.min(at, e.text.len()))
         e.select(lo, hi)
     }
@@ -234,7 +234,7 @@ pub fn Document.select_word(mut d: Document, at: u64) {
 
 /// Triple-click: the whole block.
 pub fn Document.select_block(mut d: Document) {
-    on_editor(mut d) { mut e => e.select(0, e.text.len()) }
+    with(mut d.editor) { mut e => e.select(0, e.text.len()) }
     d.history.streak = .None
 }
 
