@@ -293,9 +293,6 @@ pub fn App.queue_open(mut app: App, move behind: PaletteBehind) {
     app.queue(.Open(token))
 }
 
-/// Takes the saved palette belonging to Open request `token`, if it was not invalidated.
-pub fn App.take_palette_behind(mut app: App, token: u64) -> Option<PaletteBehind> { app.palettes_behind.remove(token) }
-
 /// Whether an Open dialog is queued for the end of this turn.
 pub fn App.is_opening(app: App) -> bool { app.work.any({ job => job.work is .Open(_) }) }
 

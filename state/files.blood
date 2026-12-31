@@ -146,10 +146,10 @@ pub fn OpenFile.name(f: OpenFile) -> str {
 /// open file has the same name.
 pub fn App.folder_hint(app: App, ix: u64) -> str {
     let .Some(path) = app.files[ix].doc.file.path else { return "" }
-    let name = std.path.file_name(path) ?? ""
+    let name = app.files[ix].name()
     let others: Vec<str> = []
     for i in 0..app.files.len() {
-        if i != ix && app.files[i].doc.file.path is .Some(p) && (std.path.file_name(p) ?? "") == name { others.push(shrike.paths.short_folder(p, app.home)) }
+        if i != ix && app.files[i].doc.file.path is .Some(p) && app.files[i].name() == name { others.push(shrike.paths.short_folder(p, app.home)) }
     }
     if others.is_empty() { "" } else { shrike.paths.unlike(shrike.paths.short_folder(path, app.home), others) }
 }

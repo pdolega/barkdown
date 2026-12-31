@@ -5,10 +5,11 @@ namespace shrike.app
 /// Does one piece of queued work. Clipboard work needs the window and is done
 /// by the loop.
 pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys.Fs, ui.desktop.Host } {
-    match job.work {
-        .ReadClipboard | .WriteClipboard(_) => return
-        .Open(token) => {
-            let behind = app.take_palette_behind(token)
+    match (job.work, app.find_file(job.file)) {
+        (.ReadClipboard | .WriteClipboard(_), _) => return
+        (.Open(token), _) => {
+            // Not there when something else has closed the box since.
+            let behind = app.palettes_behind.remove(token)
             let picked = ask_open(mut app)
             let opened = open_paths(mut app, picked)
             if !opened && behind is .Some(saved) { app.reopen_palette(move saved, shrike.view.palette_field()) }
@@ -16,30 +17,26 @@ pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys
             app.files[app.active].scroll.wait_for_focus()
             return
         }
-        .Go { back } => return app.go(back) { mut a, path => open(mut a, path).is_empty() }
-        .Close => return leave(mut app, .Some(job.file))
-        .Quit => return leave(mut app, .None)
-        .SaveFirst => return save_asked(mut app)
-        .DropText => return drop_asked(mut app)
-        .Save | .SaveAs | .KeepMine | .LoadTheirs | .FollowLink(_) => ()
-    }
-    // The file may have been closed since.
-    let .Some(ix) = app.find_file(job.file) else { return }
-    match job.work {
-        .Save => save(mut app, ix)
-        .SaveAs => save_as(mut app, ix)
-        .KeepMine => save(mut app, ix, true)
-        .LoadTheirs => {
+        (.Go { back }, _) => return app.go(back) { mut a, path => open(mut a, path).is_empty() }
+        (.Close, _) => return leave(mut app, .Some(job.file))
+        (.Quit, _) => return leave(mut app, .None)
+        (.SaveFirst, _) => return save_asked(mut app)
+        (.DropText, _) => return drop_asked(mut app)
+        // The file has been closed since.
+        (_, .None) => return
+        (.Save, .Some(ix)) => save(mut app, ix)
+        (.SaveAs, .Some(ix)) => save_as(mut app, ix)
+        (.KeepMine, .Some(ix)) => save(mut app, ix, true)
+        (.LoadTheirs, .Some(ix)) => {
             let taken = app.files[ix].doc.take_file()
             if taken { followed_file(mut app.files[ix]) }
             tell(mut app, ix, if taken { "Loaded the file - Cmd+Z brings yours back" } else { "The file cannot be read as text" })
         }
-        .FollowLink(target) => {
+        (.FollowLink(target), .Some(ix)) => {
             let here = app.here()
             follow_link(mut app, ix, target)
             let _ = app.departed(move here)
         }
-        _ => ()
     }
     // Any of these may have settled the file a close is waiting for.
     go_on_leaving(mut app)
