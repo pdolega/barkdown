@@ -57,12 +57,6 @@ pub fn quote_end(text: str, at: u64, end: u64) -> u64 {
     last
 }
 
-/// The quote markers of the line, ending in one space ("" when none).
-pub fn quote_prefix(text: str, at: u64, end: u64) -> str {
-    let q = quote_end(text, at, end)
-    if q == at { "" } else { "${text[at..q]} " }
-}
-
 /// Where the line's own text starts: past quote, list and task markers, or
 /// the `#`s of a heading.
 pub fn text_start(text: str, at: u64, end: u64) -> u64 {

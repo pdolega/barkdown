@@ -12,12 +12,12 @@ priv fn break_line(mut e: Editor) -> bool {
         let text_at = std.num.min(caret, std.text.skip_bytes(e.text, start) { b => b == ' ' || b == '\t' })
         return e.insert("\n${e.text[start..text_at]}")
     }
-    let quote = shrike.source.quote_prefix(e.text, start, end)
-    if !quote.is_empty() {
-        let inner = shrike.source.quote_end(e.text, start, end)
-        if e.text[inner..end].trim().is_empty() { return end_quote(mut e, start, end, quote.trim()) }
+    let inner = shrike.source.quote_end(e.text, start, end)
+    if inner > start {
+        let quote = e.text[start..inner].trim()
+        if e.text[inner..end].trim().is_empty() { return end_quote(mut e, start, end, quote) }
         // A new quoted paragraph: a bare `>` line, then the marker again.
-        if shrike.source.list_mark(e.text, inner, end) is .None { return e.insert("\n${quote.trim()}\n${quote}") }
+        if shrike.source.list_mark(e.text, inner, end) is .None { return e.insert("\n${quote}\n${e.text[start..inner]} ") }
         return e.insert("\n")
     }
     let .Some(mark) = shrike.source.list_mark(e.text, start, end) else { return e.insert("\n") }
