@@ -89,11 +89,8 @@ pub fn is_soft_wrap(rows: Vec<SourceRow>, k: u64) -> bool { k > 0 && k < rows.le
 /// The row holding `caret`. On a soft wrap it is the lower one, where typing
 /// goes on.
 pub fn row_of(rows: Vec<SourceRow>, caret: u64) -> u64 {
-    let last = rows.len() - 1
-    for k in 0..rows.len() {
-        if caret < rows[k].end || caret == rows[k].end && !is_soft_wrap(rows, k + 1) { return k }
-    }
-    last
+    let started = std.slice.partition_point(rows) { r => r.start <= caret }
+    std.num.max(started, 1) - 1
 }
 
 /// The offset drawn at a point.
