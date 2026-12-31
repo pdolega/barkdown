@@ -47,10 +47,7 @@ pub fn App.show_shortcuts(mut app: App, on: bool) {
         app.files[ix].let_go()
         app.files[ix].doc.compose("", 0)
         app.scrollbar.held = .None
-        app.switcher = .None
-        app.headings = .None
-        app.palettes_behind.clear()
-        app.about = false
+        app.close_boxes()
     }
     app.shortcuts = on
     app.back_to_find = if on { .No } else { .Due }
