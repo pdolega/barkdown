@@ -91,7 +91,7 @@ pub fn Document.save_over(mut d: Document) -> Saved needs { std.sys.Fs } fails {
         settle(mut d, out)
     } else {
         shrike.paths.write_text(path, d.text)?
-        settle_as_text(mut d)
+        settle(mut d)
     }
     .Done
 }
@@ -206,17 +206,10 @@ priv fn follow(mut d: Document, raw: str) {
     settle(mut d, raw)
 }
 
-/// The document and its file hold the same.
-priv fn settle(mut d: Document, raw: str) {
+/// The document and its file hold the same. `raw` is what the file holds, which only
+/// counts where that has other line ends than the text.
+priv fn settle(mut d: Document, raw: str = "") {
     d.file.known = if d.file.crlf { digest_of(raw) } else { .SameAsText }
-    d.file.text_id = d.text_id
-    d.file.disk_epoch = d.file.epoch
-    d.file.dirty = false
-    d.file.conflict = false
-}
-
-priv fn settle_as_text(mut d: Document) {
-    d.file.known = .SameAsText
     d.file.text_id = d.text_id
     d.file.disk_epoch = d.file.epoch
     d.file.dirty = false
