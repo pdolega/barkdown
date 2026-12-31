@@ -212,9 +212,3 @@ pub fn Range.offset_from(r: Range, a: Anchor, top: f32, thumb: f32) -> f32 {
     if top == a.top { return offset }
     if top > a.top { offset + (r.most - offset) * (top - a.top) / (last - a.top) } else { offset * (top - THUMB_INSET) / (a.top - THUMB_INSET) }
 }
-
-/// Where the page is scrolled to with the thumb at `top`.
-pub fn Range.offset_at(r: Range, top: f32, thumb: f32) -> f32 {
-    let travel = r.travel(thumb)
-    if travel > 0.0 { std.num.clamp((top - THUMB_INSET) / travel, 0.0, 1.0) * r.most } else { 0.0 }
-}
