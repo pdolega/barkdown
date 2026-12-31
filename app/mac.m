@@ -89,6 +89,11 @@ void shrike_find_assets(void) {
 
 // --- One window for all files -------------------------------------------------
 
+// What the loop is asked for until it looks: the items of ours in the menu bar, by
+// their `tag`, and that someone has called. `Mac.asked` has the same numbers.
+enum { ABOUT = 1, SETTINGS = 2, RELOAD = 4, HEADINGS = 8, SHORTCUTS = 16, CALLED = 32 };
+static uint32_t asked;
+
 // Paths given to later launches or by Finder, NUL after each, until the loop
 // takes them. There is something, though maybe nothing in it, once one has called.
 static NSMutableData *handed;
@@ -102,6 +107,7 @@ static void wake_loop(void) {
 static void take_in(NSData *paths) {
     if (!handed) handed = [NSMutableData data];
     if (paths) [handed appendData:paths];
+    asked |= CALLED;
     wake_loop();
 }
 
@@ -203,11 +209,7 @@ bool shrike_listen(const uint8_t *name, size_t name_len) {
 }
 @end
 
-// Whether another launch called since the last time, and how long its paths are.
-bool shrike_was_called(uint64_t *len) {
-    *len = handed.length;
-    return handed != nil;
-}
+size_t shrike_handed_len(void) { return handed.length; }
 
 size_t shrike_take_handed(uint8_t *out, size_t len) {
     [handed getBytes:out length:len];
@@ -304,10 +306,6 @@ uint32_t shrike_scrollbar_wish(void) {
 
 // --- The menu bar -------------------------------------------------------------
 
-// The items of ours, by their `tag`; `Mac.menu_chosen` has the same numbers.
-enum { ABOUT = 1, SETTINGS = 2, RELOAD = 4, HEADINGS = 8, SHORTCUTS = 16 };
-static uint32_t menu_chosen;
-
 // The window as `ui` knows it.
 static uint64_t ui_window;
 // Of `ui`: puts an event where the window's own go.
@@ -330,7 +328,7 @@ static bool pass_on_keys(NSMenuItem *item) {
 @implementation ShrikeMenu
 + (void)choose:(NSMenuItem *)item {
     if (item.tag == SHORTCUTS && pass_on_keys(item)) return;
-    menu_chosen |= (uint32_t)item.tag;
+    asked |= (uint32_t)item.tag;
     // What these open is in the window, which may be in the Dock.
     if (item.tag & (ABOUT | HEADINGS | SHORTCUTS)) show_window();
     wake_loop();
@@ -395,10 +393,10 @@ void shrike_set_menu_keys(uint32_t tag, const uint8_t *keys, size_t len) {
     @autoreleasepool { if (item) set_keys(item, ns_str(keys, len)); }
 }
 
-uint32_t shrike_menu_chosen(void) {
-    uint32_t chosen = menu_chosen;
-    menu_chosen = 0;
-    return chosen;
+uint32_t shrike_asked(void) {
+    uint32_t now = asked;
+    asked = 0;
+    return now;
 }
 
 // The keys that `item` shows, a sign that cannot be typed as its number.

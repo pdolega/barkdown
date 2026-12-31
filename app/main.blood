@@ -30,8 +30,12 @@ extern service Mac {
     fn hand_over(name: [u8], paths: [u8]) -> bool = "shrike_hand_over"
     /// False when one is running already.
     fn listen(name: [u8]) -> bool = "shrike_listen"
-    /// Another launch, or Finder, has called; `len` bytes of paths wait.
-    fn was_called(mut len: u64) -> bool = "shrike_was_called"
+    /// What was asked for since the last time: in the menu bar 1 for About, 2 for
+    /// Settings…, 4 for Reload Configuration, 8 for Jump to Heading…, 16 for Keyboard
+    /// Shortcuts; 32 when another launch, or Finder, has called.
+    fn asked() -> u32 = "shrike_asked"
+    /// How many bytes of paths they gave.
+    fn handed_len() -> u64 = "shrike_handed_len"
     fn take_handed(mut out: [u8]) -> u64 = "shrike_take_handed"
     fn come_forward() = "shrike_come_forward"
     /// Gives the window the keyboard again after a dialog.
@@ -43,9 +47,6 @@ extern service Mac {
     /// screen, remembered as `name`. Files dropped on it come in like those of
     /// another launch. Adds our items to the menu bar, too.
     fn setup_window(window: u64, name: [u8]) = "shrike_setup_window"
-    /// What was chosen there since the last time: 1 for About, 2 for Settings…, 4 for
-    /// Reload Configuration, 8 for Jump to Heading…, 16 for Keyboard Shortcuts.
-    fn menu_chosen() -> u32 = "shrike_menu_chosen"
     /// Opens the file at `path` in the user's text editor. False when there is none.
     fn edit_text(path: [u8]) -> bool = "shrike_edit_text"
     /// Shows `keys`, written as in the config file, with the item that has this number.
@@ -101,12 +102,9 @@ pub fn start_page() -> shrike.state.App {
     app
 }
 
-/// Opens what later launches and Finder gave. True when there was something.
-priv fn open_handed(mut app: shrike.state.App) -> bool needs { Mac, std.sys.Fs } {
-    let len: u64 = 0
-    if !Mac.was_called(mut len) { return false }
-    let paths = text_from(len) { mut out => Mac.take_handed(mut out) }.split("\0").filter { p => !p.is_empty() }
+/// Opens what later launches and Finder gave, if that was anything.
+priv fn open_handed(mut app: shrike.state.App) needs { Mac, std.sys.Fs } {
+    let paths = text_from(Mac.handed_len()) { mut out => Mac.take_handed(mut out) }.split("\0").filter { p => !p.is_empty() }
     if !paths.is_empty() { open_all(mut app, paths) }
     Mac.come_forward()
-    true
 }

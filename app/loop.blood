@@ -58,21 +58,21 @@ priv fn run(move app: shrike.state.App, name: [u8]) needs { Mac, ui.WindowHost, 
 fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, std.sys.Fs } {
     // The input that waits came first, and is not for the file that this may show.
     if t.is_held { return }
-    let chosen = Mac.menu_chosen()
-    if chosen & 2 != 0 && ready_settings(mut app) {
+    let asked = Mac.asked()
+    if asked & 2 != 0 && ready_settings(mut app) {
         app.status = if Mac.edit_text(std.bytes.of_str(app.settings_file.path)) { "Settings opened in a text editor" } else { "Could not open ${app.settings_file.path}" }
     }
-    if chosen & 4 != 0 {
+    if asked & 4 != 0 {
         reload_settings(mut app)
         show_keys(app)
     }
     // Another file closes what is open over the page, so that comes first.
-    let is_handed = open_handed(mut app)
-    if chosen & 1 != 0 { open_about(mut app) }
+    if asked & 32 != 0 { open_handed(mut app) }
+    if asked & 1 != 0 { open_about(mut app) }
     // The menu takes the shortcut before the window sees that: opens the box or closes it.
-    if chosen & 8 != 0 { on(mut app, .Do(.JumpToHeading), mut ui.Cmds.new<shrike.view.Msg>()) }
-    if chosen & 16 != 0 { with_scene(mut r) { mut w => turn_shortcuts(mut w, mut app, mut ui.Cmds.new<shrike.view.Msg>()) } }
-    if is_handed || chosen != 0 {
+    if asked & 8 != 0 { on(mut app, .Do(.JumpToHeading), mut ui.Cmds.new<shrike.view.Msg>()) }
+    if asked & 16 != 0 { with_scene(mut r) { mut w => turn_shortcuts(mut w, mut app, mut ui.Cmds.new<shrike.view.Msg>()) } }
+    if asked != 0 {
         t.laid_out = false
         redraw(mut r)
     }

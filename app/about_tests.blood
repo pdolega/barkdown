@@ -422,7 +422,7 @@ test "the application menu has our items in their places, and tells which was ch
             let out: [u8] = raw.slice_mut(0, 500)
             let len = AppMenu.choose(at, std.bytes.of_str("cmd+/"), mut out)
             assert (std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "") == "About Shrike choose: cmd+\n-\nSettings… choose: cmd+,\nReload Configuration choose: cmd+\nKeyboard Shortcuts choose: cmd+/\n-\nHide Shrike hide: cmd+h\nHide Others hideOtherApplications: cmd+opt+h\nShow All unhideAllApplications: cmd+\n-\nQuit Shrike terminate: cmd+q"
-            assert shrike.app.Mac.menu_chosen() == bit && shrike.app.Mac.menu_chosen() == 0
+            assert shrike.app.Mac.asked() == bit && shrike.app.Mac.asked() == 0
         }
     }
 }

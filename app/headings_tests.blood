@@ -388,7 +388,7 @@ test "Jump to Heading is first in the View menu, with its shortcut, and says whe
             let out: [u8] = raw.slice_mut(0, 400)
             let len = AppMenu.choose_headings(std.bytes.of_str(keys), mut out)
             std.test.assert_eq("the menu", std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "", "Jump to Heading… choose: ${shows}\n-\nEnter Full Screen toggleFullScreen: ctrl+cmd+f")
-            assert shrike.app.Mac.menu_chosen() == 8 && shrike.app.Mac.menu_chosen() == 0
+            assert shrike.app.Mac.asked() == 8 && shrike.app.Mac.asked() == 0
         }
     }
 }
