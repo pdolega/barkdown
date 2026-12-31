@@ -177,46 +177,44 @@ pub fn OpenFile.caret_block(f: OpenFile) -> Option<u64> { if f.reading { f.doc.f
 pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edited>, held: Option<u64>, at: Visible) -> f32 {
     let editor = f.page.with_whole(f.doc, edited)
     let caret = f.caret_block()
-    let page = std.mem.replace(mut f.page, Page {})
-    let is_new = page.version == 0
+    let is_new = f.page.version == 0
     let is_dragged = f.dragging && editor is .Some(e) && !e.is_single()
     // The caret holds its block after a jump there, or when it has just been put
     // into it. Otherwise it may be out of sight, or nobody sees it.
-    let was = page.drawn_editor()
-    let is_sent = page.to_caret is .Some((offset, block)) && offset == at.offset && caret == .Some(block)
-    if !is_sent { page.to_caret = .None }
+    let was = f.page.drawn_editor()
+    let is_sent = f.page.to_caret is .Some((offset, block)) && offset == at.offset && caret == .Some(block)
+    if !is_sent { f.page.to_caret = .None }
     // A selection holds the block it starts in, not the one it goes on to, so the
     // text that was pressed stays under the pointer. When it goes on to blocks above,
     // those get taller or shorter, away from what was selected already.
     let held_by = if editor is .Some(e) && was is .Some(w) && e.from < w.from && e.last >= w.from { Option.Some(w.from) } else if f.reading || is_sent { caret } else { f.doc.focus() }
     let shown: Option<u64> = if is_sent || editor is .Some(_) && editor != was { held_by } else { .None }
-    let resized = page.setting != .Some(setting)
-    if resized || page.version != f.doc.version {
-        let (head, tail) = page.unchanged(f.doc)
-        if !is_new { page.pin = .Some(if head == page.stamps.len() && head == f.doc.blocks.len() { page.pin_visible(at, editor, shown, resized) } else { page.pin_unchanged(at, f.doc, head, tail) }) }
-        page.put_back(.None)
-        page.fit(f.doc, setting, if resized { .None } else { .Some((head, tail)) })
-    } else if page.unsettled != .Some(at.offset) {
-        let pin = page.pin_visible(at, editor, shown, false)
+    let resized = f.page.setting != .Some(setting)
+    if resized || f.page.version != f.doc.version {
+        let (head, tail) = f.page.unchanged(f.doc)
+        if !is_new { f.page.pin = .Some(if head == f.page.stamps.len() && head == f.doc.blocks.len() { f.page.pin_visible(at, editor, shown, resized) } else { f.page.pin_unchanged(at, f.doc, head, tail) }) }
+        f.page.put_back(.None)
+        f.page.fit(f.doc, setting, if resized { .None } else { .Some((head, tail)) })
+    } else if f.page.unsettled != .Some(at.offset) {
+        let pin = f.page.pin_visible(at, editor, shown, false)
         // What is held may get far shorter as source, and what was below its end
         // is in the selection, too.
         if is_dragged { pin.within = false }
-        page.pin = .Some(pin)
+        f.page.pin = .Some(pin)
     }
-    if page.to_end == .Some(at.offset) {
-        page.pin = .Some(Pin { block: f.doc.blocks.len(), above: at.beyond.to_f64() })
-    } else { page.to_end = .None }
+    if f.page.to_end == .Some(at.offset) {
+        f.page.pin = .Some(Pin { block: f.doc.blocks.len(), above: at.beyond.to_f64() })
+    } else { f.page.to_end = .None }
     // At the very top the page starts with what comes first, new or not.
-    if at.offset <= 0.0 { page.pin = .None }
-    if std.mem.replace(mut page.to_edge, .None) is .Some(edge) {
-        page.pin = .Some(edge.pin(f.doc, setting))
-        page.to_end = .None
-        page.to_caret = .None
+    if at.offset <= 0.0 { f.page.pin = .None }
+    if std.mem.replace(mut f.page.to_edge, .None) is .Some(edge) {
+        f.page.pin = .Some(edge.pin(f.doc, setting))
+        f.page.to_end = .None
+        f.page.to_caret = .None
     }
-    page.put_back(editor)
-    let offset = page.pinned(at, page.with_height(editor), []).to_f32()
-    page.choose(f.doc, Visible { offset, ..at }, editor, caret, held, if is_dragged { DRAG_BEYOND } else { 0.0 })
-    f.page = move page
+    f.page.put_back(editor)
+    let offset = f.page.pinned(at, f.page.with_height(editor), []).to_f32()
+    f.page.choose(f.doc, Visible { offset, ..at }, editor, caret, held, if is_dragged { DRAG_BEYOND } else { 0.0 })
     offset
 }
 
