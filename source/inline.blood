@@ -124,7 +124,7 @@ priv fn emphasis_pair(text: str, from: u64, at: u64, to: u64) -> Option<Pair> {
 priv fn hugs_right(text: str, at: u64, to: u64) -> bool { at < to && !is_blank(text.byte(at)) }
 
 /// One byte, or two when a backslash escapes the next.
-priv fn step_over(text: [u8], at: u64) -> u64 { if text[at] == '\\' { 2 } else { 1 } }
+fn step_over(text: [u8], at: u64) -> u64 { if text[at] == '\\' { 2 } else { 1 } }
 
 /// Where the `[` or `(` at `at` closes, minding nesting and escapes, or `to`
 /// when it does not.

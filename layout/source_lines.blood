@@ -86,12 +86,8 @@ priv fn push_styled(mut out: Vec<Piece>, text: str, from: u64, to: u64, style: s
     let done = from
     let i = from
     while i < to {
-        if text.byte(i) == '\\' {
-            i += 2
-            continue
-        }
         let .Some(p) = shrike.source.pair_at(text, from, i, to) else {
-            i += 1
+            i += shrike.source.step_over(text, i)
             continue
         }
         push_words(mut out, text[done..p.open], plain)
