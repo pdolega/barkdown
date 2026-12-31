@@ -74,15 +74,6 @@ priv fn ends_blank(text: str, end: u64) -> bool {
     source_line_at(text, shrike.source.line_start(text, end), end, false, mut in_fence, mut in_item).is_blank
 }
 
-/// Updates this row's pieces in place so they know they start at `at` in the document.
-pub fn SourceRow.place_at(mut r: SourceRow, at: u64) {
-    let from = at
-    for p in mut r.pieces {
-        p.src = md.Span { start: from, end: from + p.text.len() }
-        from = p.src.end
-    }
-}
-
 /// Whether row `k` continues the source line of the row above it.
 pub fn is_soft_wrap(rows: Vec<SourceRow>, k: u64) -> bool { k > 0 && k < rows.len() && rows[k - 1].end == rows[k].start }
 

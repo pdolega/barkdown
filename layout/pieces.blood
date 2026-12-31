@@ -51,14 +51,19 @@ pub fn run_pieces(runs: Vec<shrike.blocks.Run>, block: u64 = 0) -> Vec<Piece> {
         }
         let first = out.len()
         push_words(mut out, run.text, base)
-        if !run.is_plain() { continue }
-        let at = block + run.src.start
-        for i in first..out.len() {
-            out[i].src = md.Span { start: at, end: at + out[i].text.len() }
-            at = out[i].src.end
-        }
+        if run.is_plain() { place_from(mut out, first, block + run.src.start) }
     }
     out
+}
+
+/// Has the pieces from number `first` on know that they are written one after another
+/// from `at` in the document.
+pub fn place_from(mut pieces: Vec<Piece>, first: u64, at: u64) {
+    let from = at
+    for i in first..pieces.len() {
+        pieces[i].src = md.Span { start: from, end: from + pieces[i].text.len() }
+        from = pieces[i].src.end
+    }
 }
 
 /// Cuts `text` into words, spaces and emoji, each looking like `base`.

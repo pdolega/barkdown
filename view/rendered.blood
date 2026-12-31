@@ -299,7 +299,7 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<shrike.layout.SourceRow>, lin
             line += 1
         }
         prev_end = r.end
-        r.place_at(from)
+        shrike.layout.place_from(mut r.pieces, 0, from)
         from += r.end - r.start
         end = r.y + r.h
         let style = v.style(ui.Style { color: .Some(ink), font: bar_font(p.app.look(), r.size) })
