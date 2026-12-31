@@ -39,7 +39,7 @@ priv fn draw_languages(l: shrike.state.LanguageField, look: shrike.state.Look, m
     if l.choices.is_empty() { return }
     let light = look.light
     let font = bar_font(look, STRIP_PT)
-    v.col("langs", ui.Box { w: .Hug, h: .Hug, pad: top_left(CODE_PAD_X - 14.0, shrike.layout.STRIP_H * look.scale + 3.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+    v.col("langs", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: CODE_PAD_X - 14.0, top: shrike.layout.STRIP_H * look.scale + 3.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
         v.col("list", ui.Box { gap: 0.0, ..box_panel(LANGUAGES_W, look, mut v) }) { mut v =>
             // Presses between the rows do not reach what is behind.
             v.on_input(|move _ev| .Take)

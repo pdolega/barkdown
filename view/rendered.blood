@@ -63,7 +63,7 @@ fn Pen.render(mut p: Pen, move node: shrike.blocks.Node, at: Spot, mut v: ui.Vie
             let inner = Spot { x: at.x + shrike.layout.QUOTE_INDENT, width: at.width - shrike.layout.QUOTE_INDENT, quiet: true, ..at }
             let h: f32 = 0.0
             noting(v.open_stack("q", ui.Box { w: .Fixed(at.width), h: .Hug }), mut v) { mut v =>
-                noting(v.open_col("in", ui.Box { w: .Fill, pad: top_left(shrike.layout.QUOTE_INDENT, 0.0) }), mut v) { mut v => h = p.render_all(move children, .None, inner, mut v) }
+                noting(v.open_col("in", ui.Box { w: .Fill, pad: ui.Insets { left: shrike.layout.QUOTE_INDENT } }), mut v) { mut v => h = p.render_all(move children, .None, inner, mut v) }
                 // One with nothing in it is a line tall.
                 h = std.num.max(h, shrike.layout.LINE_H * scale)
                 draw_bar(h, look.light, mut v)
@@ -124,14 +124,14 @@ priv fn Pen.render_list(mut p: Pen, move items: Vec<shrike.blocks.Item>, marks: 
     let space = v.measure_text(" ", font)
     let indent = space + v.measure_text(marks[marks.len() - 1], font)
     if items.any({ item => !(item.task is .None) }) { indent = std.num.max(indent, space + TASK_W) }
-    let sunk = top_left(0.0, 2.0 * sink(look, shrike.layout.BODY_PT * look.scale))
+    let sunk = ui.Insets { top: 2.0 * sink(look, shrike.layout.BODY_PT * look.scale) }
     let y = at.y
     let n = items.len()
     let i: u64 = 0
     for item in move items {
         let h = line_h
         let after = if i + 1 < n { gap } else { 0.0 }
-        noting(v.open_row_ix(i, ui.Box { w: .Fixed(at.width), align: .Start, pad: bottom_pad(after) }), mut v) { mut v =>
+        noting(v.open_row_ix(i, ui.Box { w: .Fixed(at.width), align: .Start, pad: ui.Insets { bottom: after } }), mut v) { mut v =>
             noting(v.open_row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: .Center, pad: sunk }), mut v) { mut v =>
                 if !(item.task is .None) {
                     p.render_task_box(item.task is .Checked, mut v)
@@ -197,7 +197,7 @@ fn Pen.render_runs(mut p: Pen, move runs: Vec<shrike.blocks.Run>, size: f32, at:
 priv fn render_line(line: Vec<shrike.layout.Piece>, box: ui.Rect, size: f32, quiet: bool, look: shrike.state.Look, mut v: ui.View<Msg>) {
     paint_marks(line, box, size, quiet, look, mut v)
     // Centred in what is left, so it goes down by half of this.
-    let sunk = top_left(0.0, 2.0 * sink(look, size))
+    let sunk = ui.Insets { top: 2.0 * sink(look, size) }
     if box.x > 0.0 { v.spacer("sh", .Fixed(box.x), .Fixed(box.h)) }
     for i in 0..line.len() {
         if line[i].hard { continue }

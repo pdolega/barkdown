@@ -116,7 +116,7 @@ pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.Ca
                 // starts a little beside the text.
                 let (outside, inside) = if reading { (0.0f32, margin) } else { (margin, 0.0f32) }
                 v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(outside, 0.0) }) { mut v =>
-                    noting(v.open_col("blocks", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug, pad: ui.Insets { left: inside, top, right: inside, bottom: if reading { TOP_PAD } else { 0.0 }, specified: true } }), mut v) { mut v =>
+                    noting(v.open_col("blocks", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug, pad: ui.Insets { left: inside, top, right: inside, bottom: if reading { TOP_PAD } else { 0.0 } } }), mut v) { mut v =>
                         page = draw_blocks(app, width, top, mut drawn, mut diagrams, mut v)
                         // While writing it is a node of its own, for Shift+click.
                         if !reading {
@@ -271,7 +271,7 @@ priv fn draw_rendered(app: shrike.state.App, ix: u64, width: f32, mut diagrams: 
     let h: f32 = 0.0
     // The space between blocks is the block's own bottom padding, so a click
     // there lands in the block above instead of in a dead strip.
-    noting(v.open_col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(space) }), mut v) { mut v =>
+    noting(v.open_col_ix(ix, ui.Box { w: .Fill, pad: ui.Insets { bottom: space } }), mut v) { mut v =>
         if !is_marked(app, ix) {
             h = ink.render(move node, Spot { width }, mut v)
         } else {
@@ -293,7 +293,7 @@ priv fn draw_edited(app: shrike.state.App, e: shrike.document.Editor, width: f32
     let look = app.look()
     let last = e.last_block()
     let h = space_after(app, last)
-    let area = ui.Box { w: .Fill, pad: bottom_pad(h) }
+    let area = ui.Box { w: .Fill, pad: ui.Insets { bottom: h } }
     // HTML, and code that is only indented, whose area is not a code editor.
     let plain = e.is_code() || !e.is_gap() && e.block == last && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].kind is .Code | .Diagram | .Raw
     let language = app.file().doc.language(e.block)
@@ -336,4 +336,3 @@ priv fn own_pictures(app: shrike.state.App, ix: u64, width: f32) -> Vec<(u64, ui
     out
 }
 
-priv fn bottom_pad(h: f32) -> ui.Insets { ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: h, specified: true } }

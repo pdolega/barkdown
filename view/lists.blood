@@ -18,7 +18,7 @@ priv fn draw_list_box<T>(key: str, command: shrike.config.Command, l: shrike.sta
     v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
         // A press beside the box closes it.
         v.on_click(Msg.Do(command))
-        v.col("place", ui.Box { w: .Hug, h: .Hug, pad: top_left((page_w - width) / 2.0, BOX_TOP) }) { mut v =>
+        v.col("place", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: (page_w - width) / 2.0, top: BOX_TOP } }) { mut v =>
             v.col("panel", box_panel(width, look, mut v)) { mut v => draw(mut v, top.to_u64(), count) }
             // Nothing in here reaches what is behind, and the field keeps the keyboard.
             v.on_input(|move ev| match ev.kind {

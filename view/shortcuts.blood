@@ -76,7 +76,7 @@ priv fn draw_shortcuts(app: shrike.state.App, page_w: f32, mut v: ui.View<Msg>) 
     let is_beside = is_wide || fits_beside(groups, width, font, mut v)
     v.col("shortcuts", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(bg(light)) }) }) { mut v =>
         v.scroll("sheet", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy((page_w - width) / 2.0, 0.0) }) { mut v =>
-            v.col("list", ui.Box { w: .Fixed(width), h: .Hug, pad: ui.Insets { left: 0.0, top: 24.0, right: 0.0, bottom: 20.0, specified: true } }) { mut v =>
+            v.col("list", ui.Box { w: .Fixed(width), h: .Hug, pad: ui.Insets { top: 24.0, bottom: 20.0 } }) { mut v =>
                 draw_sheet_head(width, look, mut v)
                 let columns = if is_wide { v.open_row("columns", ui.Box { gap }) } else { v.open_col("columns", ui.Box { gap: GROUP_GAP }) }
                 for i in 0..groups.len() / 2 {
@@ -84,7 +84,7 @@ priv fn draw_shortcuts(app: shrike.state.App, page_w: f32, mut v: ui.View<Msg>) 
                 }
                 v.end(move columns)
                 if app.config.shortcuts.any({ s => s.is_changed() }) {
-                    v.row("changed", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets { left: 0.0, top: 16.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                    v.row("changed", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets { top: 16.0 } }) { mut v =>
                         draw_changed(light, mut v)
                         v.text_box("what", "Changed in your config", .Fill, .Hug, v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, 12.0) }))
                     }
@@ -105,7 +105,7 @@ priv fn draw_shortcuts(app: shrike.state.App, page_w: f32, mut v: ui.View<Msg>) 
 priv fn draw_sheet_head(width: f32, look: shrike.state.Look, mut v: ui.View<Msg>) {
     let font = mono_font(shrike.blocks.RunStyle { bold: true }, look, if width >= TWO_COLUMNS_W { 20.0 } else { 18.0 })
     let is_beside = v.measure_text(SHEET_TITLE, font) + 110.0 <= width
-    let pad = bottom_pad(18.0)
+    let pad = ui.Insets { bottom: 18.0 }
     let head = if is_beside { v.open_row("head", ui.Box { align: .Center, pad }) } else { v.open_col("head", ui.Box { gap: 8.0, pad }) }
     v.text("title", SHEET_TITLE, v.style(ui.Style { color: .Some(strong(look.light)), font }))
     v.describe_heading()
@@ -123,7 +123,7 @@ priv fn draw_column(look: shrike.state.Look, ix: u64, groups: [ShortcutGroup], w
     v.col_ix(ix, ui.Box { w: .Fixed(width), h: .Hug, gap: GROUP_GAP }) { mut v =>
         for g in 0..groups.len() {
             v.col_ix(g, ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                v.text("title", groups[g].title, v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, 12.0), pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 6.0, specified: true } }))
+                v.text("title", groups[g].title, v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, 12.0), pad: ui.Insets { bottom: 6.0 } }))
                 v.describe_heading()
                 v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(light)) }) })
                 v.spacer("gap", .Fill, .Fixed(4.0))

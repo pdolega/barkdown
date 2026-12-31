@@ -111,7 +111,7 @@ priv fn draw_diagram_scene(app: shrike.state.App, block: u64, scene: mermaid.Sce
     let zoom = std.num.min(look.scale, at.width / scene.width)
     let size = ui.Size { w: scene.width * zoom, h: scene.height * zoom }
     let inset = (at.width - size.w) / 2.0
-    v.col("diagram", ui.Box { w: .Fixed(at.width), h: .Fixed(size.h), pad: top_left(inset, 0.0) }) { mut v =>
+    v.col("diagram", ui.Box { w: .Fixed(at.width), h: .Fixed(size.h), pad: ui.Insets { left: inset } }) { mut v =>
         v.stack("scene", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
             paint_fills(scene, zoom, mut v)
             paint_strokes(scene, zoom, size, mut v)

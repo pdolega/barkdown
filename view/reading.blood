@@ -202,7 +202,7 @@ priv fn draw_marks(app: shrike.state.App, ix: u64, rows: Vec<shrike.layout.Rende
         for k in 0..boxes.len() {
             // The outline stands a little off the letters.
             let b = if is_match { boxes[k].inset_xy(-2.0, 1.0) } else { boxes[k] }
-            v.col_ix(k, ui.Box { w: .Hug, h: .Hug, pad: top_left(b.x, b.y) }) { mut v => v.rect("m", ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), style }) }
+            v.col_ix(k, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: b.x, top: b.y } }) { mut v => v.rect("m", ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), style }) }
         }
     }
 }

@@ -26,7 +26,7 @@ priv fn draw_about(app: shrike.state.App, page_w: f32, mut v: ui.View<Msg>) {
     let painting = ui.Size { w: painting_w, h: painting_w * PAINTING_H / PAINTING_W }
     let is_low = painting.w < LEAST_PAINTING_W || page_h < ABOUT_H + painting.h + BOX_TOP
     let name_pt = if is_low || width < 200.0 { SMALL_NAME_PT } else { NAME_PT }
-    v.stack("about", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }), pad: top_left((page_w - width) / 2.0, if is_low { 4.0 } else { BOX_TOP }) }) { mut v =>
+    v.stack("about", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }), pad: ui.Insets { left: (page_w - width) / 2.0, top: if is_low { 4.0 } else { BOX_TOP } } }) { mut v =>
         // A press beside the panel closes it.
         v.on_click(Msg.Do(.About))
         v.col("panel", ui.Box { gap: 6.0, align: .Center, pad: ui.Insets.xy(16.0, if is_low { 8.0 } else { 20.0 }), ..box_panel(width, look, mut v) }) { mut v =>

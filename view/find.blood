@@ -69,7 +69,7 @@ priv fn draw_find(app: shrike.state.App, f: shrike.document.Find, page_w: f32, m
     // The menu bar has it for the page of shortcuts, if that is what the user wants.
     let has_all = app.config.keys_text(.KeyboardShortcuts) != "cmd+enter"
     // Beside the box the page stays in reach.
-    v.col("find", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { overlay: true, blocks_input: false }), pad: top_left((page_w - width) / 2.0, BOX_TOP) }) { mut v =>
+    v.col("find", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { overlay: true, blocks_input: false }), pad: ui.Insets { left: (page_w - width) / 2.0, top: BOX_TOP } }) { mut v =>
         v.col("panel", box_panel(width, look, mut v)) { mut v =>
             v.on_input(|move _ev| .Take)
             let action = action_style(look, mut v)

@@ -74,7 +74,7 @@ priv fn draw_entry(app: shrike.state.App, ix: u64, width: f32, on_tab: bool, mut
         draw_mark(app.files[ix], look, mut v)
         let column: Option<ui.Group> = if on_tab { .None } else { .Some(v.open_col("words", ui.Box { w: .Fill, h: .Hug })) }
         v.text("name", ui.tokens.fit(app.files[ix].name(), cells, .Middle), ink)
-        if !folder.is_empty() { v.text("folder", folder, v.style(ui.Style { color: .Some(faint(light)), font: small, pad: ui.Insets { left: before, top: 0.0, right: 0.0, bottom: 0.0, specified: true } })) }
+        if !folder.is_empty() { v.text("folder", folder, v.style(ui.Style { color: .Some(faint(light)), font: small, pad: ui.Insets { left: before } })) }
         match move column { .Some(words) => v.end(move words), .None => v.space() }
         draw_close(id, shown, look, mut v)
     }

@@ -14,7 +14,7 @@ priv fn draw_switcher(app: shrike.state.App, found: shrike.state.List<shrike.sta
     let width = box_width(page_w)
     let count = std.num.min(found.hits.len(), ROWS)
     let first = std.num.min(found.at - std.num.min(found.at, count / 2), found.hits.len() - count)
-    v.stack("switcher", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }), pad: top_left((page_w - width) / 2.0, BOX_TOP) }) { mut v =>
+    v.stack("switcher", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }), pad: ui.Insets { left: (page_w - width) / 2.0, top: BOX_TOP } }) { mut v =>
         // A press beside the box closes it.
         v.on_click(Msg.Do(.SearchFiles))
         v.col("panel", box_panel(width, look, mut v)) { mut v =>
