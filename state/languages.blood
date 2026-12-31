@@ -72,15 +72,12 @@ pub fn OpenFile.open_language(mut f: OpenFile, is_new: bool) {
     if !is_new {
         let now = f.doc.language(block)
         let name = if now.is_empty() { PLAIN.clone() } else { std.text.lower(now) }
-        field.choices = matching("")
-        field.kept = LANGUAGES.find_index({ l => goes_by(l, name) })
-        if field.kept is .None {
-            // One that is not in the list goes on top of it.
-            field.choices = [now]
-            field.choices.append_move(matching(""))
-            field.kept = .Some(0)
-        }
-        field.at = field.kept ?? 0
+        let kept = LANGUAGES.find_index({ l => goes_by(l, name) })
+        // One that is not in the list goes on top of it.
+        if kept is .None { field.choices.push(now) }
+        field.choices.append_move(matching(""))
+        field.at = kept ?? 0
+        field.kept = .Some(field.at)
     }
     f.language = .Some(move field)
 }
