@@ -153,13 +153,13 @@ pub fn entity_end(text: [u8], at: u64, to: u64) -> u64 {
     if k > at + 1 && k < to && text[k] == ';' { k + 1 } else { at }
 }
 
-/// What `unit`, an entity or an address in `<...>`, stands for; itself when that is
-/// nothing. It is between letters as a space on its own would be dropped.
-pub fn meaning(unit: str) -> str {
+/// What `entity` stands for; itself when that is nothing. It is between letters
+/// as a space on its own would be dropped.
+pub fn meaning(entity: str) -> str {
     let out = ""
-    md.parse_events("x${unit}x", .Gfm, |batch, mut inlines| {
+    md.parse_events("x${entity}x", .Gfm, |batch, mut inlines| {
         for ev in batch.events {
-            if ev is .Para { text, .. } { inlines.parse(text.slice(batch.text)) { part => if part is .Text { text: body } | .Autolink { text: body, .. } { out.push(std.text.from_utf8_slice(body) ?? "") } } }
+            if ev is .Para { text, .. } { inlines.parse(text.slice(batch.text)) { part => if part is .Text { text: body } { out.push(std.text.from_utf8_slice(body) ?? "") } } }
         }
     })
     out[1..out.len() - 1].clone()

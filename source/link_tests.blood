@@ -26,13 +26,19 @@ test "the link around a position is found, its title and brackets understood" {
     for at in [1u64, 9, 18, 30] { assert shrike.source.link_at("<https://e.com/a_(b)?x=1&amp;y=2>", at) == .Some("https://e.com/a_(b)?x=1&y=2") }
     assert shrike.source.link_at("<www.e.com>", 3) == .Some("http://www.e.com")
 }
+test "an address in <...> may hold what ends a line or a block to the parser" {
+    for target in ["https://é\r```", "https://a\r---\r```", "https://a\u{1}b", "https://a\r&amp;"] {
+        let text = "<${target}>"
+        for at in [1u64, 9, text.len() - 2] { assert shrike.source.link_at(text, at) == .Some(target.replace("&amp;", "&")) }
+    }
+}
 test "looking for links is safe in any script" {
     for t in ["to są łódki, już", "café ok", "a 👍 b", "日本", "see http://x.com/ż ok", "(ż)", ""] {
         for at in 0..t.len() + 1 { if t.is_char_boundary(at) { let _ = shrike.source.link_at(t, at) } }
     }
     assert shrike.source.link_at("see http://x.com/ż ok", 8) == .Some("http://x.com/ż")
 }
-test "definitions of references are found at the start of any line" {
+test "definitions of references are found where a paragraph starts, in quotes and lists too" {
     for text in ["[a]: b.png", "  [a]: b", "> [a]: b", "- [a]: b", "1. [a]: b", "word\n\n[a]: b"] { assert shrike.blocks.parse_blocks(text).any({ b => b.defines }) }
     for text in ["", "[a](b)", "see [a]: b", "[a] b", "- one\n- two\n", "word\n[a]: b"] { assert !shrike.blocks.parse_blocks(text).any({ b => b.defines }) }
 }

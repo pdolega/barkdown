@@ -34,7 +34,22 @@ priv fn angled_at(text: str, from: u64, at: u64, to: u64) -> Option<str> {
     while b < to && !is_outside(text.byte(b)) { b += 1 }
     if at >= b || a == from || text.byte(a - 1) != '<' || b >= to || text.byte(b) != '>' { return .None }
     if text[a..b].starts_with("www.") || !is_bare_address(text[a..b]) { return .None }
-    .Some(meaning("<${text[a..b]}>"))
+    .Some(without_entities(text[a..b].clone()))
+}
+
+/// `text` with its entities replaced.
+priv fn without_entities(text: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    for at in 0..text.len() {
+        let end = entity_end(text, at, text.len())
+        if end == at { continue }
+        out.push(text[from..at])
+        out.push(meaning(text[at..end].clone()))
+        from = end
+    }
+    out.push(text[from..])
+    out
 }
 
 priv fn is_outside(b: u8) -> bool { is_blank(b) || b == '<' || b == '>' }

@@ -25,6 +25,14 @@ test "the link under the pointer is named in the footer" {
     send(mut d, ui.Input.Move { x: r.x + 300.0, y: r.y + 5.0 })
     assert d.app.hover == ""
 }
+test "the pointer over an address with the line ends of an old Mac names it" {
+    let d = open("<https://a\r---\r```>")
+    click_block(mut d, 0)
+    hit(mut d, .Char { ch: 'a' }, CMD)
+    let r = rect(d, shrike.view.block_id(0))
+    send(mut d, ui.Input.Move { x: r.x + 32.0, y: r.y + 8.0 })
+    assert d.app.hover == "https://a\r---\r```"
+}
 test "web and mail links open outside, other schemes never" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let app = shrike.state.App {}
