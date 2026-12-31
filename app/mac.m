@@ -358,21 +358,34 @@ uint32_t shrike_menu_chosen(void) {
     return chosen;
 }
 
+// The keys that `item` shows, a sign that cannot be typed as its number.
+static NSString *keys_of(NSMenuItem *item) {
+    NSEventModifierFlags m = item.keyEquivalentModifierMask;
+    unichar c = item.keyEquivalent.length ? [item.keyEquivalent characterAtIndex:0] : 0;
+    return [NSString stringWithFormat:@"%@%@%@%@%@", m & NSEventModifierFlagControl ? @"ctrl+" : @"", m & NSEventModifierFlagCommand ? @"cmd+" : @"", m & NSEventModifierFlagOption ? @"opt+" : @"", m & NSEventModifierFlagShift ? @"shift+" : @"", c && (c < 0x20 || c > 0x7E) ? [NSString stringWithFormat:@"%04X", c] : item.keyEquivalent];
+}
+
+static size_t give(NSString *text, uint8_t *out, size_t cap) {
+    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+    size_t n = MIN(data.length, cap);
+    [data getBytes:out length:n];
+    return n;
+}
+
+// For the tests: the keys that both items from the config show now.
+size_t shrike_try_menu_keys(uint8_t *out, size_t cap) {
+    @autoreleasepool { return give([NSString stringWithFormat:@"%@ | %@", keys_of(headings_item), keys_of(shortcuts_item)], out, cap); }
+}
+
 // Chooses item `at` of `menu` and writes down its items, one a line: title, action, key.
 static size_t try_menu(NSMenu *menu, uint64_t at, uint8_t *out, size_t cap) {
     NSMutableArray<NSString *> *titles = [NSMutableArray array];
     for (NSMenuItem *item in menu.itemArray) {
-        NSEventModifierFlags m = item.keyEquivalentModifierMask;
-        unichar c = item.keyEquivalent.length ? [item.keyEquivalent characterAtIndex:0] : 0;
-        NSString *key = [NSString stringWithFormat:@"%@%@%@%@%@", m & NSEventModifierFlagControl ? @"ctrl+" : @"", m & NSEventModifierFlagCommand ? @"cmd+" : @"", m & NSEventModifierFlagOption ? @"opt+" : @"", m & NSEventModifierFlagShift ? @"shift+" : @"", c && (c < 0x20 || c > 0x7E) ? [NSString stringWithFormat:@"%04X", c] : item.keyEquivalent];
-        [titles addObject:item.separatorItem ? @"-" : [NSString stringWithFormat:@"%@ %@ %@", item.title, NSStringFromSelector(item.action), key]];
+        [titles addObject:item.separatorItem ? @"-" : [NSString stringWithFormat:@"%@ %@ %@", item.title, NSStringFromSelector(item.action), keys_of(item)]];
     }
     NSMenuItem *chosen = menu.itemArray[at];
     [NSApp sendAction:chosen.action to:chosen.target from:chosen];
-    NSData *text = [[titles componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
-    size_t n = MIN(text.length, cap);
-    [text getBytes:out length:n];
-    return n;
+    return give([titles componentsJoinedByString:@"\n"], out, cap);
 }
 
 // For the tests: menus like those that `ui` makes, with our items. The one that has a

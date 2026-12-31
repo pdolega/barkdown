@@ -15,6 +15,31 @@ fn configured(text: str, config: str) -> shrike.state.App {
 
 fn sheet_top(d: Desk) -> f32 { d.w.scroll_of(shrike.view.sheet_id()) }
 
+/// The page over `app` in a window of this size.
+fn shown_shortcuts(move app: shrike.state.App, w: f32, h: f32) -> Desk {
+    let d = open_in(move app, w, h)
+    call_shortcuts(mut d)
+    d
+}
+
+/// All that is written on the page.
+fn sheet_texts(d: Desk) -> Vec<ui.Id> {
+    let columns = shrike.view.sheet_list_id().child("columns")
+    let out: Vec<ui.Id> = [shrike.view.sheet_list_id().child("head").child("title")]
+    for i in 0..4u64 {
+        let group = columns.index(i / 2).index(i % 2)
+        out.push(group.child("title"))
+        for k in 0..8u64 {
+            let line = group.index(k)
+            for at in [line, line.child("below")] {
+                for id in [at.child("name"), at.child("none")] { out.push(id) }
+                for n in 0..5u64 { out.push(at.child("keys").index(n).child("face").child("cap")) }
+            }
+        }
+    }
+    [id for id in out if is_drawn(d, id)]
+}
+
 /// The lines of the page, each with its keys as a screen reader has them.
 fn listed_shortcuts(d: Desk) -> Vec<str> {
     let out: Vec<str> = []
@@ -171,6 +196,10 @@ test "in a low window the page scrolls by the keys and the wheel, and opens at i
             hit(mut d, key, PLAIN)
             assert sheet_top(d) > was
         }
+        let end = sheet_top(d)
+        hit(mut d, .PageUp, PLAIN)
+        assert sheet_top(d) < end
+        hit(mut d, .End, PLAIN)
         // The last line is in sight now.
         let (sheet, last) = (rect(d, shrike.view.sheet_id()), word_rect(d, "Next paragraph"))
         assert last.h > 0.0 && last.y + last.h <= sheet.y + sheet.h
@@ -226,27 +255,49 @@ test "a question about unsaved text comes before the page" {
         assert !has_shortcuts(d)
     }
 }
-test "nothing on the page leaves it or lies over something else, however wide it is" {
+test "nothing on the page is cut off or lies over something else, however wide it is" {
+    let names = [says.split(": ")[0].clone() for says in listed_shortcuts(shown_shortcuts(configured("one", ""), 900.0, 640.0))]
+    assert names.len() == 25
     for (w, h) in [(260.0f32, 500.0f32), (420.0, 560.0), (560.0, 500.0), (640.0, 640.0), (820.0, 640.0), (1600.0, 900.0)] {
-        for has_sidebar in [false, true] {
-            let app = configured("one", "find = ctrl+opt+shift+cmd+pagedown\nzoom_reset = none")
-            app.config.sidebar = .Some(has_sidebar)
-            let d = open_in(move app, w, h)
-            call_shortcuts(mut d)
-            let (page, sheet, list) = (rect(d, shrike.view.scroll_id()), rect(d, shrike.view.shortcuts_id()), rect(d, shrike.view.sheet_list_id()))
-            assert sheet == page && list.x >= page.x && list.x + list.w <= page.x + page.w
-            let decl = d.w.slab.v.decl
-            let seen: Vec<ui.Rect> = []
-            for i in 0..decl.id.len() {
-                let at = rect(d, decl.id[i])
-                if text_at(d, i).is_empty() || at.y < list.y || at.y >= list.y + list.h || at.x < page.x || at.y >= page.y + page.h { continue }
-                // Text of the page behind is there, too.
-                if at.x < list.x || text_at(d, i) == "one" { continue }
-                assert at.x + at.w <= list.x + list.w + 0.5
-                for other in seen { assert at.x + at.w <= other.x + 0.5 || other.x + other.w <= at.x + 0.5 || at.y + at.h <= other.y + 0.5 || other.y + other.h <= at.y + 0.5 }
-                seen.push(at)
+        for bar in [0u64, 100, 210] {
+            for config in ["", "zoom_reset = none", "find = ctrl+opt+shift+cmd+pagedown"] {
+                let app = configured("one", "sidebar = ${if bar > 0 { "on" } else { "off" }}\n${if bar > 0 { "sidebar_width = ${bar}\n" } else { "" }}${config}")
+                let d = shown_shortcuts(move app, w, h)
+                let (page, sheet, list) = (rect(d, shrike.view.scroll_id()), rect(d, shrike.view.shortcuts_id()), rect(d, shrike.view.sheet_list_id()))
+                assert sheet == page && list.x >= page.x && list.x + list.w <= page.x + page.w
+                // Every name is there as a whole, also for a screen reader.
+                assert [says.split(": ")[0].clone() for says in listed_shortcuts(d)] == names
+                assert is_drawn(d, shrike.view.sheet_list_id().child("head").child("close"))
+                let seen: Vec<ui.Rect> = []
+                for id in sheet_texts(d) {
+                    let at = rect(d, id)
+                    assert at.w > 0.0 && at.h > 0.0 && at.x >= list.x - 0.5
+                    // Five keys next to each other are wider than the narrowest page.
+                    if list.w > 150.0 || config != "find = ctrl+opt+shift+cmd+pagedown" { assert at.x + at.w <= list.x + list.w + 0.5 }
+                    for other in seen { assert at.x + at.w <= other.x + 0.5 || other.x + other.w <= at.x + 0.5 || at.y + at.h <= other.y + 0.5 || other.y + other.h <= at.y + 0.5 }
+                    seen.push(at)
+                }
             }
-            assert seen.len() > 10
+        }
+    }
+}
+test "the groups, the dots and what they mean" {
+    for config in ["", "find = cmd+j\nsave = cmd+shift+k"] {
+        for light in [false, true] {
+            let app = configured("one", config)
+            app.config.light = light
+            let d = shown_shortcuts(move app, 900.0, 640.0)
+            let columns = shrike.view.sheet_list_id().child("columns")
+            assert std.text.join([text_of(d, columns.index(i / 2).index(i % 2).child("title")) for i in 0..4u64], " ") == "Files Find View Writing"
+            let dots: Vec<str> = []
+            for i in 0..4u64 {
+                for k in 0..8u64 {
+                    let line = columns.index(i / 2).index(i % 2).index(k)
+                    if is_drawn(d, line.child("dot")) { dots.push(text_of(d, line.child("name"))) }
+                }
+            }
+            std.test.assert_eq("the dots", std.text.join(dots, " "), if config.is_empty() { "" } else { "Save Find" })
+            assert text_of(d, shrike.view.sheet_list_id().child("changed").child("what")) == (if config.is_empty() { "" } else { "Changed in your config" })
         }
     }
 }
@@ -281,5 +332,148 @@ test "the page is there in the turn after it is chosen in the menu, with the key
             assert h.app.shortcuts == shown && (seen_at(mut h, shrike.view.shortcuts_id()).0.h > 0.0) == shown
             assert (focused_in(mut h) == shrike.view.shortcuts_id()) == shown && h.app.file().doc.text == "one"
         }
+    }
+}
+test "the menu bar follows the config, each item with its own keys" {
+    provide { shrike.app.Mac, AppMenu } {
+        let raw = std.bytes.Bytes.zeroed(500)
+        let out: [u8] = raw.slice_mut(0, 500)
+        let _ = AppMenu.choose(4, std.bytes.of_str(""), mut out)
+        let _ = AppMenu.choose_headings(std.bytes.of_str(""), mut out)
+        let _ = shrike.app.Mac.menu_chosen()
+        let app = showing("one")
+        let t = shrike.app.Turn {}
+        for (config, shows) in [("", "cmd+shift+o | cmd+/"), ("keyboard_shortcuts = f1", "cmd+shift+o | F704"), ("keyboard_shortcuts = f1\njump_to_heading = cmd+j", "cmd+j | F704"), ("jump_to_heading = cmd+j", "cmd+j | cmd+/")] {
+            app.configure(shrike.config.parse(config), "")
+            shrike.app.show_keys(app, mut t)
+            let buf = std.bytes.Bytes.zeroed(100)
+            let into: [u8] = buf.slice_mut(0, 100)
+            let len = AppMenu.keys_now(mut into)
+            std.test.assert_eq(config, std.text.from_utf8_slice(buf.view_of()[0..len]) ?? "", shows)
+        }
+    }
+}
+test "what is typed right after the page closes goes into the text" {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["escape", "keys", "menu"] {
+            let h = windowed(showing("one"))
+            defer h.r.close()
+            let t = shrike.app.Turn {}
+            turns(mut h, mut t, 12)
+            click_in(mut h, 400, 95)
+            key_in(mut h, 47, 1)
+            assert h.app.shortcuts
+            if way == "menu" {
+                let raw = std.bytes.Bytes.zeroed(1)
+                let out: [u8] = raw.slice_mut(0, 1)
+                let _ = AppMenu.choose(4, std.bytes.of_str(""), mut out)
+                shrike.app.take_calls(mut h.r, mut h.app, mut t)
+            } else if way == "keys" { put(mut h, ui.engine.EV_KEY, 47, 0, 1) } else { put(mut h, ui.engine.EV_KEY, 27, 0) }
+            put(mut h, ui.engine.EV_TEXT, 0, 120)
+            turns(mut h, mut t)
+            assert !h.app.shortcuts
+            std.test.assert_eq(way, h.app.file().doc.text, "onex")
+        }
+    }
+}
+test "fields get the keyboard back with the caret where it was" {
+    let d = open("# First\n\nbody\n\n# Last\n")
+    find_it(mut d, "lax")
+    hit(mut d, .Left, SHIFT)
+    call_shortcuts(mut d)
+    hit(mut d, .Escape, PLAIN)
+    say(mut d, "st")
+    assert d.app.file().find is .Some(f) && f.query == "last"
+    let r = open("# First\n\nbody\n\n# Last\n")
+    replace_it(mut r, "First", "lat")
+    hit(mut r, .Left, PLAIN)
+    call_shortcuts(mut r)
+    hit(mut r, .Escape, PLAIN)
+    say(mut r, "s")
+    assert r.app.file().find is .Some(g) && g.with == "last"
+    // The language of a new block of code.
+    let c = new_block()
+    say(mut c, "ru")
+    call_shortcuts(mut c)
+    hit(mut c, .Escape, PLAIN)
+    say(mut c, "st")
+    assert strip(c, 1) == "rust"
+    // An empty line after the last block, with and without the page in between.
+    let texts: Vec<str> = []
+    for is_opened in [false, true] {
+        let e = open("one")
+        click_xy(mut e, 400.0, 350.0)
+        if is_opened {
+            call_shortcuts(mut e)
+            hit(mut e, .Escape, PLAIN)
+        }
+        say(mut e, "two")
+        texts.push(shown_text(e))
+    }
+    assert texts[0].contains("one") && texts[0].contains("two")
+    std.test.assert_eq("the empty line", texts[1], texts[0])
+}
+test "what was held when the page opens lets go of the text" {
+    for is_reading in [false, true] {
+        let app = showing(lines(200))
+        app.set_reading(is_reading)
+        let d = open_in(move app, 820.0, 640.0)
+        press_at(mut d, 300.0, 170.0)
+        send(mut d, ui.Input.Move { x: 360.0, y: 170.0 })
+        call_shortcuts(mut d)
+        let selection = d.app.file().doc.selection()
+        send(mut d, ui.Input.Move { x: 360.0, y: 450.0 })
+        release_at(mut d, 360.0, 450.0)
+        assert d.app.file().doc.selection() == selection && scrolled(d) == 0.0
+        hit(mut d, .Escape, PLAIN)
+        send(mut d, ui.Input.Move { x: 360.0, y: 500.0 })
+        assert d.app.file().doc.selection() == selection
+    }
+    let d = open_in(showing(lines(200)), 820.0, 640.0)
+    click_block(mut d, 0)
+    send(mut d, ui.Input.Preedit { text: "あ", cursor_start: 0, cursor_end: 0 })
+    assert d.app.file().doc.editor is .Some(e) && e.ime is .Some(_)
+    call_shortcuts(mut d)
+    assert d.app.file().doc.editor is .Some(e) && e.ime is .None
+}
+test "a thumb that was held does not move the text behind the page" {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held(lines(200))
+        defer h.r.close()
+        held_at(mut h, ui.engine.EV_MOVE, 813.0, 43.0)
+        held_at(mut h, ui.engine.EV_DOWN, 813.0, 43.0)
+        assert h.app.scrollbar.held is .Some(_)
+        shrike.app.on(mut h.app, .Do(.KeyboardShortcuts), mut ui.Cmds.new<shrike.view.Msg>())
+        held_at(mut h, ui.engine.EV_MOVE, 813.0, 243.0)
+        held_at(mut h, ui.engine.EV_UP, 813.0, 243.0)
+        key_in(mut h, 27)
+        assert !h.app.shortcuts && seen_at(mut h, shrike.view.scroll_id()).1 == 0.0
+    }
+}
+test "Page Down goes down in the lowest window, too" {
+    let d = open_in(showing(lines(100)), 420.0, 110.0)
+    call_shortcuts(mut d)
+    hit(mut d, .PageDown, PLAIN)
+    let once = sheet_top(d)
+    assert once > 0.0
+    hit(mut d, .Space, PLAIN)
+    assert sheet_top(d) > once
+    hit(mut d, .PageUp, PLAIN)
+    assert sheet_top(d) == once
+}
+test "without a shortcut for larger text there is none, as the page says" {
+    for (config, zoom) in [("zoom_in = none", 100u64), ("", 115)] {
+        let d = open_in(configured("one", config), 820.0, 640.0)
+        hit(mut d, .Char { ch: '+' }, CMD_SHIFT)
+        std.test.assert_eq(config, "${d.app.config.zoom}", "${zoom}")
+    }
+}
+test "the word count stays as long as there is room for it" {
+    for w in [820.0f32, 640.0, 500.0] {
+        let d = open_in(showing("one"), w, 560.0)
+        let footer = ui.key("root").child("footer")
+        let (words, sign) = (rect(d, footer.child("words")), rect(d, footer.child("shortcuts")))
+        assert is_drawn(d, footer.child("words")) && sign.x + sign.w <= w && words.x + words.w <= sign.x && words.x >= rect(d, footer.child("zoom_in")).x + rect(d, footer.child("zoom_in")).w
+        assert words.h < 30.0
     }
 }

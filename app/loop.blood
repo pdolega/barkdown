@@ -133,7 +133,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if t.is_held { return false }
                 r.reconcile_wakes()
                 r.begin_post_route()
-                focus_field(mut r, mut app)
+                hand_over(mut r, mut app)
                 step = r.poll_and_begin_route()
             }
             .Draw { slot } => {
@@ -284,10 +284,10 @@ fn open_about(mut app: shrike.state.App) {
     if !app.about { on(mut app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>()) }
 }
 
-/// A box with a list was drawn just now, and the keys that wait are for its field
-/// already, also when it was opened in the menu bar.
-priv fn focus_field(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) {
-    if shrike.view.list_field(app) is .None || app.file().scroll.focus_turns == 0 { return }
+/// What was opened or closed was drawn just now, and the keys that wait are for what has
+/// the keyboard now already, also when that was chosen in the menu bar.
+priv fn hand_over(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) {
+    if app.file().scroll.focus_turns == 0 { return }
     if r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
         defer r.restore_slot(slot, move lease)
         focus_box(mut lease.session.scene, mut app)
@@ -304,14 +304,12 @@ priv fn tell_choice(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shr
 }
 
 /// Has the menu bar show the shortcuts as they are now: the config may change them.
-priv fn show_keys(app: shrike.state.App, mut t: Turn) needs { Mac } {
-    let keys = Option.Some((app.config.keys_text(.JumpToHeading), app.config.keys_text(.KeyboardShortcuts)))
-    if t.menu_keys == keys { return }
-    if keys is .Some((headings, shortcuts)) {
-        Mac.set_menu_keys(8, std.bytes.of_str(headings))
-        Mac.set_menu_keys(16, std.bytes.of_str(shortcuts))
-    }
-    t.menu_keys = move keys
+fn show_keys(app: shrike.state.App, mut t: Turn) needs { Mac } {
+    let (headings, shortcuts) = (app.config.keys_text(.JumpToHeading), app.config.keys_text(.KeyboardShortcuts))
+    if t.menu_keys is .Some((h, s)) && h == headings && s == shortcuts { return }
+    Mac.set_menu_keys(8, std.bytes.of_str(headings))
+    Mac.set_menu_keys(16, std.bytes.of_str(shortcuts))
+    t.menu_keys = .Some((headings, shortcuts))
 }
 
 /// The picture for the About panel, once that is open. True when it is new.

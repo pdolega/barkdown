@@ -182,7 +182,7 @@ priv fn bind_keys(app: shrike.state.App, mut v: ui.View<Msg>) {
         v.key(.Char { ch: 'g' }, cmd, Msg.Find(.Step { forward: true }))
         v.key(.Char { ch: 'g' }, cmd_shift, Msg.Find(.Step { forward: false }))
     }
-    v.key(.Char { ch: '+' }, cmd_shift, Msg.Do(.ZoomIn))
+    if !app.config.keys_text(.ZoomIn).is_empty() { v.key(.Char { ch: '+' }, cmd_shift, Msg.Do(.ZoomIn)) }
 }
 
 /// What was drawn of the page, all measured from the upper end of the column.

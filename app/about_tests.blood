@@ -408,6 +408,9 @@ extern service AppMenu {
     fn choose(at: u64, keys: [u8], mut out: [u8]) -> u64 = "shrike_try_app_menu"
     /// The same for the first item of the View menu, with `keys` as its shortcut.
     fn choose_headings(keys: [u8], mut out: [u8]) -> u64 = "shrike_try_view_menu"
+    /// The keys that Jump to Heading… and Keyboard Shortcuts show now, after both menus
+    /// were made.
+    fn keys_now(mut out: [u8]) -> u64 = "shrike_try_menu_keys"
 }
 test "the application menu has our items in their places, and tells which was chosen" {
     provide { shrike.app.Mac, AppMenu } {
