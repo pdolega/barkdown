@@ -13,6 +13,9 @@ priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, m
         .CloseFile => app.queue(.Close)
         .NextFile => app.step(true)
         .PreviousFile => app.step(false)
+        // After what is queued already, like pasting. A closed file has to be read, too.
+        .GoBack => app.queue(.Go { back: true })
+        .GoForward => app.queue(.Go { back: false })
         .ToggleSidebar => app.toggle_sidebar()
         .SearchFiles => if app.switcher is .Some(_) { app.close_switcher() } else {
             app.open_switcher()

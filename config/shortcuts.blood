@@ -10,6 +10,9 @@ pub enum Command {
     CloseFile
     NextFile
     PreviousFile
+    /// Through the places the user jumped from, in all files.
+    GoBack
+    GoForward
     ToggleSidebar
     SearchFiles
     JumpToHeading
@@ -53,6 +56,8 @@ priv fn default_shortcuts() -> Vec<Shortcut> {
         (Command.CloseFile, "close_file", "cmd+w")
         (Command.NextFile, "next_file", "ctrl+tab")
         (Command.PreviousFile, "previous_file", "ctrl+shift+tab")
+        (Command.GoBack, "go_back", "cmd+[")
+        (Command.GoForward, "go_forward", "cmd+]")
         (Command.ToggleSidebar, "toggle_sidebar", "cmd+1")
         (Command.SearchFiles, "search_files", "cmd+p")
         (Command.JumpToHeading, "jump_to_heading", "cmd+shift+o")
@@ -82,6 +87,8 @@ pub fn Command.title(c: Command) -> str {
         .CloseFile => "Close File"
         .NextFile => "Next File"
         .PreviousFile => "Previous File"
+        .GoBack => "Go Back"
+        .GoForward => "Go Forward"
         .ToggleSidebar => "Toggle Sidebar"
         .SearchFiles => "Search Open Files"
         .JumpToHeading => "Jump to Heading"

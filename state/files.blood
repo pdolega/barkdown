@@ -33,6 +33,8 @@ pub struct OpenFile {
     pub pressed: Option<(f32, f32)> = .None
     /// The x that a selection made with Shift+Up and Shift+Down keeps.
     pub goal_x: Option<f32> = .None
+    /// The text that the places on the trail are in.
+    followed: u64 = 1
     /// The file on disk as it was last read in the background.
     pub seen: Option<shrike.paths.Stamp> = .None
 }
@@ -98,8 +100,13 @@ pub fn App.step(mut app: App, forward: bool) {
 
 /// Takes the file at `ix` off the list. Its neighbour takes its place; after the
 /// last one a blank page does.
-pub fn App.remove(mut app: App, ix: u64) {
+/// Takes the file at `ix` off the list, shifting Back/Forward places in it by
+/// `shifts` when unsaved edits were dropped. Its neighbour takes its place;
+/// after the last one a blank page does.
+pub fn App.remove(mut app: App, ix: u64, shifts: Vec<shrike.document.Shift> = []) {
+    app.follow_edits()
     let .Some(gone) = app.files.try_remove(ix) else { return }
+    app.trail.closed(gone, shifts)
     for p in gone.pictures { app.free_picture(p) }
     if app.files.is_empty() {
         app.files.push(OpenFile { id: app.next_id, doc: shrike.document.Document.blank() })

@@ -28,6 +28,8 @@ struct Turn {
     pictured: (u64, u64, str) = NOTHING
     /// Those still to load, the next one last.
     wanted: Vec<str> = []
+    /// Input waits for the place that Back or Forward leads to.
+    pub is_held: bool = false
 }
 
 priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
@@ -67,6 +69,8 @@ priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.Window
 
 /// Does what was chosen in the menu bar, and opens what others handed over.
 fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, std.sys.Fs } {
+    // The input that waits came first, and is not for the file that this may show.
+    if t.is_held { return }
     let chosen = Mac.menu_chosen()
     if chosen & 2 != 0 && ready_settings(mut app) {
         app.status = if Mac.edit_text(std.bytes.of_str(app.settings_file.path)) { "Settings opened in a text editor" } else { "Could not open ${app.settings_file.path}" }
@@ -123,6 +127,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     step = move quitting
                     continue
                 }
+                t.is_held = app.waits_to_land()
+                if t.is_held { return false }
                 r.reconcile_wakes()
                 r.begin_post_route()
                 focus_field(mut r, mut app)
@@ -154,6 +160,13 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     give_back(mut lease.session.scene, mut app, typing)
                 }
                 t.laid_out = false
+                if app.is_going() {
+                    // What comes after it is for the place it leads to, and stays in line
+                    // until that has the keyboard.
+                    t.is_held = true
+                    r.abort_turn()
+                    return false
+                }
                 step = r.end_on_any(slot, move cmds)
             }
             .ShellChange { .. } => step = .Done
@@ -196,6 +209,11 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
     if look && write_count(mut app, t.locale, true) { changed = true }
     for job in move std.mem.take(mut app.work) {
         changed = true
+        // Whether the last jump went anywhere shows once it is drawn.
+        if job.work is .Go { .. } && app.is_leaving() {
+            app.work.push(move job)
+            continue
+        }
         use_clipboard(r.window_handle(ui.app.MAIN), mut app, job)
         perform(mut app, job)
     }
