@@ -515,6 +515,21 @@ test "several steps in one turn go as far as one after the other" {
         assert trail(d) == (0, 3)
     }
 }
+test "a place left before it was drawn is the one that was meant to be shown" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open_reading(chapters(40))
+        wheel(mut d, 2000.0)
+        let start = sight(d)
+        jump_to(mut d, "Chapter 30")
+        let far = sight(d)
+        let cmds = ui.Cmds.new<shrike.view.Msg>()
+        for command in [shrike.config.Command.GoBack, .GoForward] { shrike.app.on(mut d.app, .Do(command), mut cmds) }
+        settle(mut d)
+        assert sees(d, far) && trail(d) == (1, 0)
+        go_back(mut d)
+        assert sees(d, start)
+    }
+}
 /// What is at the upper edge of the page in the window: where that block starts in
 /// the text, and how far its top is above.
 fn edge_in(h: Held) -> (u64, f64) {
