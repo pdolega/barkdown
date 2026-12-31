@@ -21,21 +21,11 @@ pub fn Document.select(mut d: Document, anchor: u64, caret: u64) {
 }
 
 /// Moves the caret to document offset `to` and selects from where the selection
-/// began, in an editor over just the blocks between the two.
-pub fn Document.select_to(mut d: Document, to: u64) {
-    if reach(mut d, to) is .Some(at) {
-        d.history.streak = .None
-        place(mut d, at)
-    }
-}
-
-/// `select_to` for looking only: like `point_at` it never touches the text.
-pub fn Document.look_to(mut d: Document, to: u64) { if reach(mut d, to) is .Some(at) { d.point_at(at) } }
-
-/// Does that when there is something between the two, else answers where both are.
-priv fn reach(mut d: Document, to: u64) -> Option<u64> {
-    let .Some((anchor, _)) = d.selection() else { return .None }
-    if d.blocks.is_empty() { return .None }
+/// began, in an editor over just the blocks between the two. When only `looking`, it
+/// never touches the text, like `point_at`.
+pub fn Document.select_to(mut d: Document, to: u64, looking: bool = false) {
+    let .Some((anchor, _)) = d.selection() else { return }
+    if d.blocks.is_empty() { return }
     // The fresh line at the end is not in the text yet.
     let from = std.num.min(anchor, d.text.len())
     let caret = std.num.min(to, d.text.len())
@@ -44,11 +34,16 @@ priv fn reach(mut d: Document, to: u64) -> Option<u64> {
     // From code to code of the same block: without its fences, or the next edit
     // would break it.
     if from >= a && from <= b && home == block_at(d, caret) && is_closed_fence(d, home) { caret = std.num.clamp(caret, a, b) }
-    if from == caret { return .Some(caret) }
-    // From a blank line before the first block only when it began on one: the caret
-    // does not go up to there.
-    select_exactly(mut d, from, std.num.max(caret, std.num.min(d.blocks[0].start, from)))
-    .None
+    if from != caret {
+        // From a blank line before the first block only when it began on one: the caret
+        // does not go up to there.
+        select_exactly(mut d, from, std.num.max(caret, std.num.min(d.blocks[0].start, from)))
+    } else if looking {
+        d.point_at(caret)
+    } else {
+        d.history.streak = .None
+        place(mut d, caret)
+    }
 }
 
 /// Selects from `anchor` to `caret` and nothing but that: blank lines and the fences
@@ -90,10 +85,7 @@ pub fn Document.extend_to_end(mut d: Document, looking: bool) {
     let (from, end) = if is_inside { (a, b) } else { (d.blocks[last].start, content) }
     // Half a line end is none.
     if end > from && d.text.byte(end - 1) == '\r' { end -= 1 }
-    if anchor < end {
-        if looking { d.look_to(end) } else { d.select_to(end) }
-        return
-    }
+    if anchor < end { return d.select_to(end, looking) }
     if is_inside { return d.point_at(anchor) }
     d.history.streak = .None
     // The fresh line counts as the end of the text.

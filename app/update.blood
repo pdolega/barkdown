@@ -135,7 +135,7 @@ priv fn on_read(mut f: shrike.state.OpenFile, msg: shrike.view.ReadMsg) {
             f.pressed = .Some((x, y))
         }
         .To { at, x, y } => {
-            if f.doc.editor is .Some(_) { f.doc.look_to(at) } else { f.doc.point_at(at) }
+            if f.doc.editor is .Some(_) { f.doc.select_to(at, true) } else { f.doc.point_at(at) }
             f.dragging = true
             f.scroll.drag = .Some((x, y))
         }
