@@ -121,9 +121,9 @@ priv fn draw_diagram_scene(app: shrike.state.App, block: u64, scene: mermaid.Sce
             }
         }
     }
-    let body = text.trim_end()
+    let body = text.trim_end_view()
     let span = Pen { app, block }.diagram_span(body, lines)
-    (size.h, shrike.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h: size.h, inset, pieces: [shrike.layout.Piece { text: body.clone(), src: span, w: size.w, whole: true }] })
+    (size.h, shrike.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h: size.h, inset, pieces: [shrike.layout.Piece { text: body.to_owned(), src: span, w: size.w, whole: true }] })
 }
 
 /// Where the source `body` of a diagram is in the document.

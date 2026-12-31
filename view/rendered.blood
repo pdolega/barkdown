@@ -278,7 +278,7 @@ fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, language: str, note: 
 /// and out of the way.
 priv fn Pen.render_raw(mut p: Pen, text: str, lines: Vec<u64>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
-    let rows = text_rows(text.trim_end(), at.width, shrike.layout.TIGHT, true, look, mut v)
+    let rows = text_rows(text.trim_end_view(), at.width, shrike.layout.TIGHT, true, look, mut v)
     let h: f32 = 0.0
     noting(v.open_col("raw", ui.Box { w: .Fixed(at.width) }), mut v) { mut v => h = p.render_rows(rows, lines, muted(look.light), at, mut v) }
     h
