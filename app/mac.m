@@ -238,11 +238,8 @@ static void give_keyboard(NSWindow *win) { [win makeKeyAndOrderFront:nil]; }
 
 void shrike_take_keyboard(void) {
     keyboard_asked++;
-    void (^restore)(void) = ^{
-        @autoreleasepool { give_keyboard(app_window); }
-    };
-    if (NSThread.isMainThread) restore();
-    else dispatch_async(dispatch_get_main_queue(), restore);
+    // The window belongs to the main thread, and there the loop is.
+    @autoreleasepool { if (NSThread.isMainThread) give_keyboard(app_window); }
 }
 
 // For the tests: how often the dialog layer asked to restore the keyboard, and
