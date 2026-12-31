@@ -5,37 +5,55 @@ namespace shrike.blocks
 /// source that renders to nothing (link definitions) come out as raw blocks,
 /// so every bit of the file can be seen and edited.
 pub fn parse_blocks(src: str) -> Vec<Block> {
-    let parser = md.EventStream.new(.Gfm)
-    blocks_in(mut parser, src, md.Span { start: 0, end: src.len() })
+    let reader = Reader.new()
+    reader.blocks_in(src, md.Span { start: 0, end: src.len() })
 }
 
-/// Has `parser` take note of the links that `text` defines, for all that it reads from here
-/// on. Of two with one name the first counts.
-fn learn(mut parser: md.EventStream, text: str) {
-    start_anew(mut parser)
-    let _ = parser.begin_index()
-    parser.feed(text) { _, mut _ => () }
+/// The parser, for one part of a text after the other.
+struct Reader {
+    parser: md.EventStream
+    /// One that reads nothing, for the state that a text begins in.
+    unused: md.EventStream
+    /// Whether it was told of links that are defined elsewhere.
+    knows: bool = false
 }
 
-/// Ends the text that `parser` is in. What links that defines stays known.
-priv fn start_anew(mut parser: md.EventStream) {
-    let other = md.EventStream.new(.Gfm)
-    parser.rewind(other.begin_index())
+fn Reader.new() -> Reader { Reader { parser: md.EventStream.new(.Gfm), unused: md.EventStream.new(.Gfm) } }
+
+/// Has a new one take note of the links that `text` defines. Of two with one name the first
+/// counts.
+fn Reader.learn(mut r: Reader, text: str) {
+    if text.is_empty() { return }
+    let _ = r.parser.begin_index()
+    r.parser.feed(text) { _, mut _ => () }
+    r.knows = true
 }
 
-/// The blocks of the part of `src` in `at`.
-fn blocks_in(mut parser: md.EventStream, src: str, at: md.Span) -> Vec<Block> {
+/// Ends the text that it is in. What links that defines stays known.
+priv fn Reader.start_anew(mut r: Reader) { r.parser.rewind(r.unused.begin_index()) }
+
+/// The blocks of the part of `src` in `at`. What that defines is left out once it was told
+/// of others.
+fn Reader.blocks_in(mut r: Reader, src: str, at: md.Span) -> Vec<Block> {
     let from = if at.start == 0 { front_matter_end(src) } else { at.start }
-    let b = Builder { from, at: from }
+    let b = Builder { from, end: at.end, at: from }
     // The parser never sees front matter, so nothing in it defines a link.
     if from > at.start { b.push_raw(0, from, false) }
-    // What a link leads to may come below it.
-    if src[from..at.end].contains("]:") { learn(mut parser, src[from..at.end]) }
-    start_anew(mut parser)
-    parser.feed(src[from..at.end]) { batch, mut inlines => b.read(src, batch, mut inlines) }
-    parser.finish() { batch, mut inlines => b.read(src, batch, mut inlines) }
+    // What a link leads to may come below it. The parser waits for that by itself, but
+    // then takes longer, and not once it was told of others.
+    if !r.knows { r.parser.reset() }
+    if r.knows || !may_define(src[from..at.end]) { r.start_anew() }
+    r.parser.feed(src[from..at.end]) { batch, mut inlines => b.read(src, batch, mut inlines) }
+    r.parser.finish() { batch, mut inlines => b.read(src, batch, mut inlines) }
     b.push_hidden(src, at.end)
     without_room(move b.out)
+}
+
+/// Whether there is a `]:` in `text`. Looking for one byte is much faster than for two.
+priv fn may_define(text: str) -> bool {
+    let at = std.bytes.find_byte(text, 0, text.len(), ']') + 1
+    while at < text.len() && text.byte(at) != ':' { at = std.bytes.find_byte(text, at, text.len(), ']') + 1 }
+    at < text.len()
 }
 
 /// The same blocks without the room they were given to grow into, often as much as
@@ -103,10 +121,13 @@ priv struct Builder {
     packer: Packer = Packer {}
     follower: Follower = Follower {}
     lines: Vec<u64> = []
-    /// The parser reads the source from here on.
+    /// The parser reads the source from here up to `end`.
     from: u64
+    end: u64
     /// Where hidden blocks were checked up to in the source.
     at: u64
+    /// The next `[` in the source from the current block on.
+    mark: u64 = 0
     /// How many quotes, lists and items are open, and where the outermost starts.
     open: u64 = 0
     start: u64 = 0
@@ -202,10 +223,11 @@ priv fn Builder.pack_lines(mut b: Builder, src: str, batch: md.Batch, span: md.S
 /// Adds the finished block, with hidden source before it.
 priv fn Builder.emit(mut b: Builder, src: str) {
     let block = b.packer.finish()
-    if src[block.start..block.end].contains("[") {
+    if b.mark <= block.start { b.mark = std.bytes.find_byte(src, block.start, b.end, '[') }
+    if b.mark < block.end {
         let holds = block.kind is .Quote | .List
         block.refers = holds || block.kind is .Heading { .. } | .Para | .Table
-        block.defines = holds && src[block.start..block.end].contains("]:")
+        block.defines = holds && may_define(src[block.start..block.end])
         block.pictures = block.refers && src[block.start..block.end].contains("![")
     }
     b.push_hidden(src, block.start)
@@ -216,12 +238,12 @@ priv fn Builder.emit(mut b: Builder, src: str) {
 /// Adds a raw block for the source up to `to` that the parser said nothing about, unless it
 /// is all blank.
 priv fn Builder.push_hidden(mut b: Builder, src: str, to: u64) {
-    if b.at >= to { return }
-    let hidden = src[b.at..to]
-    let end = b.at + hidden.trim_end_view().len()
-    if end == b.at { return }
-    let start = std.num.max(shrike.source.line_start(src, to - hidden.trim_start_view().len()), b.at)
-    b.push_raw(start, end, src[start..end].contains("]:"))
+    let first = b.at
+    while first < to && std.text.is_ascii_space(src.byte(first)) { first += 1 }
+    if first >= to { return }
+    let end = std.text.rskip_bytes(src, to) { c => std.text.is_ascii_space(c) }
+    let start = std.num.max(shrike.source.line_start(src, first), b.at)
+    b.push_raw(start, end, may_define(src[start..end]))
 }
 
 /// Adds `start..end` of the source as it is.
