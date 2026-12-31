@@ -41,21 +41,18 @@ size_t shrike_build_info(uint8_t *out, size_t len) {
 // and folder. True when that worked and this process should end.
 bool shrike_detach(void) {
     if (!isatty(STDIN_FILENO) && !isatty(STDOUT_FILENO) && !isatty(STDERR_FILENO)) return false;
-    char path[4096];
+    char path[4096], real[PATH_MAX];
     uint32_t size = sizeof path;
     if (_NSGetExecutablePath(path, &size) != 0) return false;
     // macOS names a program without a bundle by its file: the Dock and the app
     // switcher as it is on disk, which is why it is built as "Shrike", others
     // as it was started, which users type in lowercase or through a link. Disks
     // normally do not tell the cases apart; on one that does the name stays.
-    char real[PATH_MAX];
-    if (realpath(path, real)) {
-        char *name = strrchr(real, '/') + 1;
-        if (strcmp(name, "shrike") == 0) {
-            name[0] = 'S';
-            if (access(real, X_OK) != 0) name[0] = 's';
-        }
-        strlcpy(path, real, sizeof path);
+    char *file = realpath(path, real) ?: path;
+    char *name = strrchr(file, '/');
+    if (name && strcmp(name, "/shrike") == 0) {
+        name[1] = 'S';
+        if (access(file, X_OK) != 0) name[1] = 's';
     }
     // One that cannot be made stays NULL, which the other calls take for an error.
     posix_spawn_file_actions_t files = NULL;
@@ -66,7 +63,7 @@ bool shrike_detach(void) {
     for (int fd = STDIN_FILENO; fd <= STDERR_FILENO; fd++) bad |= posix_spawn_file_actions_addopen(&files, fd, "/dev/null", O_RDWR, 0);
     bad |= posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID);
     pid_t pid = 0;
-    bool ok = bad == 0 && posix_spawn(&pid, path, &files, &attr, *_NSGetArgv(), *_NSGetEnviron()) == 0;
+    bool ok = bad == 0 && posix_spawn(&pid, file, &files, &attr, *_NSGetArgv(), *_NSGetEnviron()) == 0;
     posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&files);
     return ok;
