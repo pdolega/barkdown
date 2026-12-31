@@ -371,7 +371,7 @@ test "Open establishes destination focus before buffered keys across files, pale
         std.test.assert_eq("M4 first char", m4.app.file().doc.text, "ant xbee")
         type_in(mut m4, "y")
         std.test.assert_eq("M4 second char", m4.app.file().doc.text, "ant xybee")
-        // M5: [Cmd+O, Left] and [Cmd+O, Shift+Left] cancelled do not let retry_focus rewind caret or selection.
+        // M5: [Cmd+O, Left] and [Cmd+O, Shift+Left] cancelled do not let hand_focus rewind caret or selection.
         let m5 = held("ant bee")
         defer m5.r.close()
         key_in(mut m5, 107, WITH_CMD)
