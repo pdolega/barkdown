@@ -15,11 +15,11 @@ priv fn lexer_name(language: str) -> view str from { language } {
     language[..comma]
 }
 
-/// The stretch from `at` on that has one tone. `k` is how far the search for it went
-/// through the `spans` of the line: the next one starts there.
+/// The stretch from `at` on that has one tone; the last one has no end. `k` is how far
+/// the search for it went through the `spans` of the line: the next one starts there.
 priv fn tone_from(spans: [syntax.Span], mut k: u64, at: u64) -> syntax.Span {
     while k + 1 < spans.len && (spans[k].end <= at || spans[k + 1].tone == spans[k].tone) { k += 1 }
-    syntax.Span { start: at, end: spans[k].end, tone: spans[k].tone }
+    syntax.Span { start: at, end: if k + 1 < spans.len { spans[k].end } else { std.u64.MAX }, tone: spans[k].tone }
 }
 
 /// Emoji and spaces have none, so they stay whole.
@@ -43,6 +43,7 @@ pub fn tint(mut rows: Vec<SourceRow>, code: str, language: str, measure: (str, s
                 if s.tone is .Space | .Function | .Property | .Parameter | .Variable | .Operator | .Punctuation { s.tone = .Plain }
             }
         }
+        if spans.is_empty() { continue }
         let (at, first) = (rows[i].start - line, k)
         let has_cuts = for p in mut rows[i].pieces {
             let s = tone_from(spans, mut k, at)
