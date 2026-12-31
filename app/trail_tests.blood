@@ -1215,7 +1215,7 @@ test "edits that were not kept leave the places alone, also many and such that c
             jump_to(mut d, "Chapter 1")
             hit(mut d, .Char { ch: 'a' }, CMD)
             hit(mut d, .Backspace, PLAIN)
-            if how == "same" { d.app.files[1].doc.replace([(0, 0)], chapters(30)) } else { for _ in 0..150 { say(mut d, "hi ") } }
+            if how == "same" { d.app.files[1].doc.replace([(0, 0)], chapters(30)) } else { for _ in 0..210 { say(mut d, "hi ") } }
             settle(mut d)
             assert d.app.file().doc.file.dirty
             close_shown(mut d)
