@@ -37,6 +37,8 @@ pub struct Shortcut {
     pub command: Command
     /// What the command is called in the config file.
     pub name: str
+    /// What the page of shortcuts calls it.
+    pub label: str
     /// `.None` when the user took the shortcut away.
     pub keys: Option<Chord>
     standard: Option<Chord>
@@ -48,75 +50,54 @@ pub struct Shortcut {
 @derive(Copy, Eq, Show)
 pub struct Chord { pub key: ui.KeyIn, pub mods: ui.Mods }
 
+/// Every command: what it is called in the config file, in the command palette and on
+/// the page of shortcuts, and its keys until the user sets others. The palette keeps
+/// this order.
+priv const COMMANDS: [(Command, str, str, str, str); 24] = [
+    (.NewFile, "new_file", "New File", "New file", "cmd+n")
+    (.OpenFile, "open_file", "Open File…", "Open…", "cmd+o")
+    (.Save, "save", "Save", "Save", "cmd+s")
+    (.SaveAs, "save_as", "Save As…", "Save as…", "cmd+shift+s")
+    (.CloseFile, "close_file", "Close File", "Close file", "cmd+w")
+    (.NextFile, "next_file", "Next File", "Next file", "ctrl+tab")
+    (.PreviousFile, "previous_file", "Previous File", "Previous file", "ctrl+shift+tab")
+    (.GoBack, "go_back", "Go Back", "Go back", "cmd+[")
+    (.GoForward, "go_forward", "Go Forward", "Go forward", "cmd+]")
+    (.ToggleSidebar, "toggle_sidebar", "Toggle Sidebar", "Sidebar", "cmd+1")
+    (.SearchFiles, "search_files", "Search Open Files", "Search open files", "cmd+p")
+    (.JumpToHeading, "jump_to_heading", "Jump to Heading", "Jump to heading", "cmd+shift+o")
+    (.Find, "find", "Find", "Find", "cmd+f")
+    (.Replace, "replace", "Replace", "Replace", "cmd+r")
+    (.ToggleReading, "toggle_reading", "Toggle Reading Mode", "Read or edit", "cmd+e")
+    (.ToggleTheme, "toggle_theme", "Toggle Light and Dark Theme", "Light or dark", "cmd+shift+l")
+    (.ToggleFont, "toggle_font", "Toggle Mono and Serif Font", "Mono or serif", "cmd+shift+f")
+    (.ZoomIn, "zoom_in", "Zoom In", "Larger text", "cmd+=")
+    (.ZoomOut, "zoom_out", "Zoom Out", "Smaller text", "cmd+-")
+    (.ZoomReset, "zoom_reset", "Reset Zoom", "Normal size", "cmd+0")
+    (.CommandPalette, "command_palette", "Command Palette", "Command palette", "cmd+k")
+    (.KeyboardShortcuts, "keyboard_shortcuts", "Keyboard Shortcuts", "Keyboard shortcuts", "cmd+/")
+    // Only the palette names these: they cannot have a shortcut.
+    (.CycleWidth, "", "Change Text Width", "", "")
+    (.About, "", "About Shrike", "", "")
+]
+
 priv fn default_shortcuts() -> Vec<Shortcut> {
     let out: Vec<Shortcut> = []
-    for (command, name, keys) in [
-        (Command.NewFile, "new_file", "cmd+n")
-        (Command.OpenFile, "open_file", "cmd+o")
-        (Command.Save, "save", "cmd+s")
-        (Command.SaveAs, "save_as", "cmd+shift+s")
-        (Command.CloseFile, "close_file", "cmd+w")
-        (Command.NextFile, "next_file", "ctrl+tab")
-        (Command.PreviousFile, "previous_file", "ctrl+shift+tab")
-        (Command.GoBack, "go_back", "cmd+[")
-        (Command.GoForward, "go_forward", "cmd+]")
-        (Command.ToggleSidebar, "toggle_sidebar", "cmd+1")
-        (Command.SearchFiles, "search_files", "cmd+p")
-        (Command.JumpToHeading, "jump_to_heading", "cmd+shift+o")
-        (Command.Find, "find", "cmd+f")
-        (Command.Replace, "replace", "cmd+r")
-        (Command.ToggleReading, "toggle_reading", "cmd+e")
-        (Command.ToggleTheme, "toggle_theme", "cmd+shift+l")
-        (Command.ToggleFont, "toggle_font", "cmd+shift+f")
-        (Command.ZoomIn, "zoom_in", "cmd+=")
-        (Command.ZoomOut, "zoom_out", "cmd+-")
-        (Command.ZoomReset, "zoom_reset", "cmd+0")
-        (Command.CommandPalette, "command_palette", "cmd+k")
-        (Command.KeyboardShortcuts, "keyboard_shortcuts", "cmd+/")
-    ] {
+    for (command, name, _, label, keys) in COMMANDS {
         let chord = Chord.from_text(keys)
-        out.push(Shortcut { command, name: name.clone(), keys: chord, standard: chord })
+        if chord is .Some(_) { out.push(Shortcut { command, name: name.clone(), label: label.clone(), keys: chord, standard: chord }) }
     }
     out
 }
 
 /// What the window calls the command.
 pub fn Command.title(c: Command) -> str {
-    match c {
-        .NewFile => "New File"
-        .OpenFile => "Open File…"
-        .Save => "Save"
-        .SaveAs => "Save As…"
-        .CloseFile => "Close File"
-        .NextFile => "Next File"
-        .PreviousFile => "Previous File"
-        .GoBack => "Go Back"
-        .GoForward => "Go Forward"
-        .ToggleSidebar => "Toggle Sidebar"
-        .SearchFiles => "Search Open Files"
-        .JumpToHeading => "Jump to Heading"
-        .Find => "Find"
-        .Replace => "Replace"
-        .ToggleReading => "Toggle Reading Mode"
-        .ToggleTheme => "Toggle Light and Dark Theme"
-        .ToggleFont => "Toggle Mono and Serif Font"
-        .ZoomIn => "Zoom In"
-        .ZoomOut => "Zoom Out"
-        .ZoomReset => "Reset Zoom"
-        .CommandPalette => "Command Palette"
-        .KeyboardShortcuts => "Keyboard Shortcuts"
-        .CycleWidth => "Change Text Width"
-        .About => "About Shrike"
-    }
+    for (known, _, title, _, _) in COMMANDS { if known == c { return title.clone() } }
+    ""
 }
 
 /// Every command, also those without a shortcut.
-pub fn Config.commands(c: Config) -> Vec<Command> {
-    let out = [s.command for s in c.shortcuts]
-    out.push(.CycleWidth)
-    out.push(.About)
-    out
-}
+pub fn Config.commands(c: Config) -> Vec<Command> { [command for (command, _, _, _, _) in COMMANDS] }
 
 /// Whether the user gave it other keys, or none.
 pub fn Shortcut.is_changed(s: Shortcut) -> bool { s.keys != s.standard }
@@ -127,10 +108,28 @@ pub fn Config.keys_text(c: Config, command: Command) -> str {
     ""
 }
 
-priv const KEY_NAMES: [(str, ui.KeyIn); 15] = [
-    ("tab", .Tab), ("enter", .Enter), ("escape", .Escape), ("space", .Space), ("backspace", .Backspace)
-    ("delete", .Delete), ("home", .Home), ("end", .End), ("pageup", .PageUp), ("pagedown", .PageDown)
-    ("left", .Left), ("right", .Right), ("up", .Up), ("down", .Down), ("plus", .Char { ch: 43 })
+/// What the config file calls a key, what is on it, and what it is called aloud, where
+/// that is not all the same character.
+priv const KEYS: [(ui.KeyIn, str, str, str); 18] = [
+    (.Tab, "tab", "⇥", "Tab")
+    (.Enter, "enter", "↩", "Return")
+    (.Escape, "escape", "esc", "Escape")
+    (.Space, "space", "space", "Space")
+    (.Backspace, "backspace", "⌫", "Delete")
+    (.Delete, "delete", "⌦", "Forward Delete")
+    (.Home, "home", "↖", "Home")
+    (.End, "end", "↘", "End")
+    (.PageUp, "pageup", "⇞", "Page Up")
+    (.PageDown, "pagedown", "⇟", "Page Down")
+    (.Left, "left", "←", "Left Arrow")
+    (.Right, "right", "→", "Right Arrow")
+    (.Up, "up", "↑", "Up Arrow")
+    (.Down, "down", "↓", "Down Arrow")
+    (.Char { ch: 43 }, "plus", "+", "Plus")
+    // The hyphen is too short to see on a key.
+    (.Char { ch: 45 }, "-", "−", "Minus")
+    (.Char { ch: 61 }, "=", "=", "Equals")
+    (.Char { ch: 47 }, "/", "/", "Slash")
 ]
 
 /// Reads "cmd+shift+s": modifiers, then one key.
@@ -150,7 +149,7 @@ pub fn Chord.from_text(text: str) -> Option<Chord> {
 }
 
 priv fn key_named(name: str) -> Option<ui.KeyIn> {
-    for (known, key) in KEY_NAMES { if known == name { return .Some(key) } }
+    for (key, known, _, _) in KEYS { if known == name { return .Some(key) } }
     if std.text.char_count(name) == 1 { return .Some(.Char { ch: std.text.decode_char(name, 0).c }) }
     if !name.starts_with("f") { return .None }
     let n = std.num.parse_u64(name[1..]) ?? 0
@@ -167,7 +166,7 @@ pub fn Chord.text(c: Chord) -> str {
 }
 
 priv fn key_text(key: ui.KeyIn) -> str {
-    for (name, known) in KEY_NAMES { if known == key { return name.clone() } }
+    for (known, name, _, _) in KEYS { if known == key { return name.clone() } }
     match key {
         .Char { ch } => std.text.from_scalar(ch)
         .F { n } => "f${n}"
@@ -175,57 +174,26 @@ priv fn key_text(key: ui.KeyIn) -> str {
     }
 }
 
-/// What is on each key that is pressed for it, in the order and with the signs that
-/// macOS has for them.
-pub fn Chord.caps(c: Chord) -> Vec<str> {
-    let out: Vec<str> = []
-    for (held, sign) in [(c.mods.ctrl, "⌃"), (c.mods.opt, "⌥"), (c.mods.shift, "⇧"), (c.mods.cmd, "⌘")] {
-        if held { out.push(sign.clone()) }
-    }
-    let (sign, _) = signs(c.key)
-    out.push(move sign)
-    out
-}
-
-/// The same to be said aloud.
-pub fn Chord.spoken(c: Chord) -> str {
-    let out = ""
-    for (held, name) in [(c.mods.ctrl, "Control "), (c.mods.opt, "Option "), (c.mods.shift, "Shift "), (c.mods.cmd, "Command ")] {
-        if held { out.push(name) }
-    }
-    let (_, name) = signs(c.key)
-    out.push(name)
-    out
-}
-
-/// What is on a key, and what it is called.
-priv fn signs(key: ui.KeyIn) -> (str, str) {
-    match key {
-        .Tab => ("⇥", "Tab")
-        .Enter => ("↩", "Return")
-        .Escape => ("esc", "Escape")
-        .Space => ("space", "Space")
-        .Backspace => ("⌫", "Delete")
-        .Delete => ("⌦", "Forward Delete")
-        .Home => ("↖", "Home")
-        .End => ("↘", "End")
-        .PageUp => ("⇞", "Page Up")
-        .PageDown => ("⇟", "Page Down")
-        .Left => ("←", "Left Arrow")
-        .Right => ("→", "Right Arrow")
-        .Up => ("↑", "Up Arrow")
-        .Down => ("↓", "Down Arrow")
-        .Char { ch: 43 } => ("+", "Plus")
-        // The hyphen is too short to see on a key.
-        .Char { ch: 45 } => ("−", "Minus")
-        .Char { ch: 61 } => ("=", "Equals")
-        .Char { ch: 47 } => ("/", "Slash")
-        _ => {
-            let text = std.text.upper(key_text(key))
-            (text.clone(), text)
+/// Each key that is pressed for it: what is on it and what it is called, in the order and
+/// with the signs that macOS has for them.
+priv fn Chord.presses(c: Chord) -> Vec<(str, str)> {
+    let mods = [(c.mods.ctrl, "⌃", "Control"), (c.mods.opt, "⌥", "Option"), (c.mods.shift, "⇧", "Shift"), (c.mods.cmd, "⌘", "Command")]
+    let out = [(sign.clone(), name.clone()) for (held, sign, name) in mods if held]
+    for (key, _, sign, name) in KEYS {
+        if key == c.key {
+            out.push((sign.clone(), name.clone()))
+            return out
         }
     }
+    let text = std.text.upper(key_text(c.key))
+    out.push((text.clone(), text))
+    out
 }
+
+pub fn Chord.caps(c: Chord) -> Vec<str> { [sign.clone() for (sign, _) in c.presses()] }
+
+/// The same to be said aloud.
+pub fn Chord.spoken(c: Chord) -> str { std.text.join([name.clone() for (_, name) in c.presses()], " ") }
 
 /// Whether a command can have these keys: they type nothing, the editor does
 /// not use them, and macOS' own menu does not take them first.

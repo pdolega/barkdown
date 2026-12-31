@@ -24,68 +24,42 @@ priv struct ShortcutLine { name: str, keys: Option<shrike.config.Chord>, is_chan
 
 priv struct ShortcutGroup { title: str, lines: Vec<ShortcutLine> }
 
-/// A command, with its keys as they are in the config.
-priv fn of_config(app: shrike.state.App, name: str, command: shrike.config.Command) -> ShortcutLine {
-    for s in app.config.shortcuts { if s.command == command { return ShortcutLine { name: name.clone(), keys: s.keys, is_changed: s.is_changed() } } }
-    ShortcutLine { name: name.clone(), keys: .None }
+/// Commands, with their keys as they are in the config, and after them keys that cannot be
+/// changed: those are bound in `page.blood` and `input.blood`.
+priv fn group_of(app: shrike.state.App, title: str, commands: [shrike.config.Command], fixed: [(str, str)]) -> ShortcutGroup {
+    let lines: Vec<ShortcutLine> = []
+    for command in commands {
+        for s in app.config.shortcuts {
+            if s.command == command { lines.push(ShortcutLine { name: s.label.clone(), keys: s.keys, is_changed: s.is_changed() }) }
+        }
+    }
+    for (name, keys) in fixed { lines.push(ShortcutLine { name: name.clone(), keys: shrike.config.Chord.from_text(keys) }) }
+    ShortcutGroup { title: title.clone(), lines }
 }
 
-/// These cannot be changed; they are bound in `page.blood` and `input.blood`.
-priv fn always(name: str, keys: str) -> ShortcutLine { ShortcutLine { name: name.clone(), keys: shrike.config.Chord.from_text(keys) } }
-
-/// What is listed, in two columns or one below the other.
-priv fn shortcut_columns(app: shrike.state.App) -> Vec<Vec<ShortcutGroup>> {
+/// What is listed, two groups to a column.
+priv fn shortcut_groups(app: shrike.state.App) -> Vec<ShortcutGroup> {
     [
-        [
-            ShortcutGroup { title: "Files", lines: [
-                of_config(app, "New file", .NewFile)
-                of_config(app, "Open…", .OpenFile)
-                of_config(app, "Save", .Save)
-                of_config(app, "Save as…", .SaveAs)
-                of_config(app, "Close file", .CloseFile)
-                of_config(app, "Next file", .NextFile)
-                of_config(app, "Previous file", .PreviousFile)
-                of_config(app, "Go back", .GoBack)
-                of_config(app, "Go forward", .GoForward)
-            ] }
-            ShortcutGroup { title: "Find", lines: [
-                of_config(app, "Command palette", .CommandPalette)
-                of_config(app, "Search open files", .SearchFiles)
-                of_config(app, "Jump to heading", .JumpToHeading)
-                of_config(app, "Find", .Find)
-                of_config(app, "Replace", .Replace)
-                always("Next match", "cmd+g")
-                always("Previous match", "cmd+shift+g")
-            ] }
-        ]
-        [
-            ShortcutGroup { title: "View", lines: [
-                of_config(app, "Read or edit", .ToggleReading)
-                of_config(app, "Sidebar", .ToggleSidebar)
-                of_config(app, "Light or dark", .ToggleTheme)
-                of_config(app, "Mono or serif", .ToggleFont)
-                of_config(app, "Larger text", .ZoomIn)
-                of_config(app, "Smaller text", .ZoomOut)
-                of_config(app, "Normal size", .ZoomReset)
-                of_config(app, "Keyboard shortcuts", .KeyboardShortcuts)
-            ] }
-            ShortcutGroup { title: "Writing", lines: [
-                always("Bold", "cmd+b")
-                always("Italic", "cmd+i")
-                always("Previous paragraph", "opt+up")
-                always("Next paragraph", "opt+down")
-            ] }
-        ]
+        group_of(app, "Files", [
+            .NewFile, .OpenFile, .Save, .SaveAs, .CloseFile, .NextFile, .PreviousFile, .GoBack, .GoForward
+        ], [])
+        group_of(app, "Find", [
+            .CommandPalette, .SearchFiles, .JumpToHeading, .Find, .Replace
+        ], [("Next match", "cmd+g"), ("Previous match", "cmd+shift+g")])
+        group_of(app, "View", [
+            .ToggleReading, .ToggleSidebar, .ToggleTheme, .ToggleFont, .ZoomIn, .ZoomOut, .ZoomReset, .KeyboardShortcuts
+        ], [])
+        group_of(app, "Writing", [], [
+            ("Bold", "cmd+b"), ("Italic", "cmd+i"), ("Previous paragraph", "opt+up"), ("Next paragraph", "opt+down")
+        ])
     ]
 }
 
 /// Whether each name has room for its keys beside it in a column this wide.
-priv fn fits_beside(columns: Vec<Vec<ShortcutGroup>>, width: f32, font: ui.Font, mut v: ui.View<Msg>) -> bool {
-    for groups in columns {
-        for g in groups {
-            for line in g.lines {
-                if v.measure_text(line.name, font) + 26.0 + keys_width(line, font, mut v) > width { return false }
-            }
+priv fn fits_beside(groups: Vec<ShortcutGroup>, width: f32, font: ui.Font, mut v: ui.View<Msg>) -> bool {
+    for g in groups {
+        for line in g.lines {
+            if v.measure_text(line.name, font) + 26.0 + keys_width(line, font, mut v) > width { return false }
         }
     }
     true
@@ -95,24 +69,20 @@ priv fn draw_shortcuts(app: shrike.state.App, page_w: f32, mut v: ui.View<Msg>) 
     let look = app.look()
     let light = look.light
     let width = std.num.max(std.num.min(SHEET_W, page_w - 2.0 * SIDE_PAD), 0.0)
-    let columns = shortcut_columns(app)
+    let groups = shortcut_groups(app)
     let font = bar_font(look, STATUS_PT)
     let gap = std.num.clamp(width - TWO_COLUMNS_W, 32.0, 56.0)
-    let is_wide = width >= TWO_COLUMNS_W && fits_beside(columns, (width - gap) / 2.0, font, mut v)
-    let is_beside = is_wide || fits_beside(columns, width, font, mut v)
+    let is_wide = width >= TWO_COLUMNS_W && fits_beside(groups, (width - gap) / 2.0, font, mut v)
+    let is_beside = is_wide || fits_beside(groups, width, font, mut v)
     v.col("shortcuts", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(bg(light)) }) }) { mut v =>
         v.scroll("sheet", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy((page_w - width) / 2.0, 0.0) }) { mut v =>
             v.col("list", ui.Box { w: .Fixed(width), h: .Hug, pad: ui.Insets { left: 0.0, top: 24.0, right: 0.0, bottom: 20.0, specified: true } }) { mut v =>
                 draw_sheet_head(width, look, mut v)
-                if is_wide {
-                    v.row("columns", ui.Box { w: .Fill, h: .Hug, gap }) { mut v =>
-                        for i in 0..columns.len() { draw_column(look, i, columns[i], (width - gap) / 2.0, is_beside, mut v) }
-                    }
-                } else {
-                    v.col("columns", ui.Box { w: .Fill, h: .Hug, gap: GROUP_GAP }) { mut v =>
-                        for i in 0..columns.len() { draw_column(look, i, columns[i], width, is_beside, mut v) }
-                    }
+                let columns = if is_wide { v.open_row("columns", ui.Box { gap }) } else { v.open_col("columns", ui.Box { gap: GROUP_GAP }) }
+                for i in 0..groups.len() / 2 {
+                    draw_column(look, i, groups[2 * i..2 * i + 2], if is_wide { (width - gap) / 2.0 } else { width }, is_beside, mut v)
                 }
+                v.end(move columns)
                 if app.config.shortcuts.any({ s => s.is_changed() }) {
                     v.row("changed", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets { left: 0.0, top: 16.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
                         draw_changed(light, mut v)
@@ -134,34 +104,21 @@ priv fn draw_shortcuts(app: shrike.state.App, page_w: f32, mut v: ui.View<Msg>) 
 /// The title, and how to leave: beside it, or below where there is no room for that.
 priv fn draw_sheet_head(width: f32, look: shrike.state.Look, mut v: ui.View<Msg>) {
     let font = mono_font(shrike.blocks.RunStyle { bold: true }, look, if width >= TWO_COLUMNS_W { 20.0 } else { 18.0 })
-    if v.measure_text(SHEET_TITLE, font) + 110.0 <= width {
-        v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center, pad: bottom_pad(18.0) }) { mut v =>
-            draw_sheet_title(look, font, mut v)
-            v.space()
-            draw_way_out(look, mut v)
-        }
-    } else {
-        v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: bottom_pad(18.0) }) { mut v =>
-            draw_sheet_title(look, font, mut v)
-            draw_way_out(look, mut v)
-        }
-    }
-}
-
-priv fn draw_sheet_title(look: shrike.state.Look, font: ui.Font, mut v: ui.View<Msg>) {
+    let is_beside = v.measure_text(SHEET_TITLE, font) + 110.0 <= width
+    let pad = bottom_pad(18.0)
+    let head = if is_beside { v.open_row("head", ui.Box { align: .Center, pad }) } else { v.open_col("head", ui.Box { gap: 8.0, pad }) }
     v.text("title", SHEET_TITLE, v.style(ui.Style { color: .Some(strong(look.light)), font }))
     v.describe_heading()
-}
-
-priv fn draw_way_out(look: shrike.state.Look, mut v: ui.View<Msg>) {
+    if is_beside { v.space() }
     v.row("close", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
         v.on_click(Msg.Do(.KeyboardShortcuts))
         draw_keys(["esc"], look.light, mut v)
         v.text("closes", "closes", v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, 12.0) }))
     }
+    v.end(move head)
 }
 
-priv fn draw_column(look: shrike.state.Look, ix: u64, groups: Vec<ShortcutGroup>, width: f32, is_beside: bool, mut v: ui.View<Msg>) {
+priv fn draw_column(look: shrike.state.Look, ix: u64, groups: [ShortcutGroup], width: f32, is_beside: bool, mut v: ui.View<Msg>) {
     let light = look.light
     v.col_ix(ix, ui.Box { w: .Fixed(width), h: .Hug, gap: GROUP_GAP }) { mut v =>
         for g in 0..groups.len() {
