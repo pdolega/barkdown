@@ -6,12 +6,12 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
     answer(mut app, move msg, mut cmds)
     // Keys that wait behind the one that closed a box are for what is there now. The find
     // box gets the keyboard from `give_find_back`: asking for it would lose the caret.
-    if had_box && !app.has_box() && app.file().scroll.focus_turns > 0 && !app.waits_for_find() { cmds.focus(shrike.view.focus_in_sight(app)) }
+    if had_box && !app.has_box() && app.file().scroll.focus_turns > 0 && !is_find_next(app) { cmds.focus(shrike.view.focus_in_sight(app)) }
 }
 
 priv fn answer(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
     // The caret has moved on since it was noted.
-    if msg is .Find(_) && !app.has_box() { app.back_to_find = false }
+    if msg is .Find(_) && !app.has_box() && app.back_to_find == .Due { app.back_to_find = .No }
     // Writing and finding go on where they are seen, and so does a question about
     // unsaved text.
     if msg is .Edit(_) | .Find(_) | .Queue(.Quit) && app.about { app.show_about(false) }

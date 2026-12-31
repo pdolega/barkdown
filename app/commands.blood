@@ -32,7 +32,7 @@ priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, m
             // There is nothing to replace while reading, and one box at a time.
             if command is .Replace { app.set_reading(false) }
             app.close_boxes()
-            app.back_to_find = false
+            app.back_to_find = .No
             open_find(mut app.files[app.active], command is .Replace, mut cmds)
         }
         .ToggleReading => {

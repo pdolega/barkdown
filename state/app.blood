@@ -44,7 +44,7 @@ pub struct App {
     /// of the find box, which gets it back when those are closed.
     pub box_caret: FieldCaret = FieldCaret {}
     pub find_caret: FieldCaret = FieldCaret {}
-    pub back_to_find: bool = false
+    pub back_to_find: Return = .No
     /// The panel that tells which build this is, and what it tells.
     pub about: bool = false
     pub build: Build = Build {}
@@ -107,7 +107,7 @@ pub fn App.close_boxes(mut app: App) {
 pub fn App.has_box(app: App) -> bool { app.switcher is .Some(_) || app.headings is .Some(_) || app.palette is .Some(_) || app.about }
 
 /// Whether the find box gets its caret back, now that nothing lies over it.
-pub fn App.waits_for_find(app: App) -> bool { app.back_to_find && app.file().scroll.focus_turns > 0 && !app.has_box() && app.file().in_find && app.is_find_caret_valid() }
+pub fn App.waits_for_find(app: App) -> bool { app.back_to_find == .Due && app.file().scroll.focus_turns > 0 && !app.has_box() && app.file().in_find && app.is_find_caret_valid() }
 
 /// Whether the noted caret is one of the find box as it is now.
 pub fn App.is_find_caret_valid(app: App) -> bool {
@@ -251,6 +251,15 @@ pub fn Scroll.reveal_caret(mut s: Scroll) {
 
 /// The keyboard should go to the block with the caret once that is drawn.
 pub fn Scroll.wait_for_focus(mut s: Scroll) { s.focus_turns = FOCUS_TURNS }
+
+/// Whether the find box gets the keyboard back with the caret it had.
+@derive(Copy, Eq)
+pub enum Return {
+    No
+    Due
+    /// It has it, but input that waited may take it away again at once.
+    Done
+}
 
 /// The caret and selection in a field: `ui` only knows those of the one with the
 /// keyboard.

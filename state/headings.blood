@@ -92,7 +92,7 @@ pub fn App.open_headings(mut app: App) {
 /// Closes it and changes nothing; the keyboard goes back to where it was.
 pub fn App.close_headings(mut app: App) {
     app.headings = .None
-    app.back_to_find = true
+    app.back_to_find = .Due
     app.files[app.active].scroll.wait_for_focus()
 }
 

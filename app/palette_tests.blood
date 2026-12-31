@@ -824,3 +824,52 @@ test "a row shows whole letters and what tells it apart" {
     }
     assert fitted("a-123456789012345.md", 2, 17, 8) == "…|12345…|…"
 }
+test "the find box gets the key that comes with the command to read" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for with in ["", "a", "xyz"] {
+            let h = held("abc abcx")
+            defer h.r.close()
+            key_in(mut h, 114, WITH_CMD)
+            type_in(mut h, "abc")
+            key_in(mut h, 9)
+            type_in(mut h, with)
+            call_and_type(mut h, "reading", 13, "x")
+            assert h.app.is_reading() && sought(h) == "abcx"
+        }
+    }
+}
+test "a key right behind a click on a button of the footer goes to the find box" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = replacing()
+        defer h.r.close()
+        key_in(mut h, 107, WITH_CMD)
+        let at = seen_at(mut h, ui.key("root").child("footer").child("zoom_out")).0
+        assert at.w > 0.0
+        let (at_x, at_y) = (((at.x + at.w / 2.0) * 16.0).to_i32(), ((at.y + at.h / 2.0) * 16.0).to_i32())
+        act(mut h, ui.engine.EV_MOVE, at_x, at_y)
+        batch(mut h, [(ui.engine.EV_DOWN, 0, at_x, at_y), (ui.engine.EV_UP, 0, at_x, at_y), (ui.engine.EV_TEXT, 0, 0, 110)])
+        type_in(mut h, "ew")
+        assert h.app.palette is .None && sought(h) == "new"
+    }
+}
+test "a press right behind Escape leaves the find box its keyboard" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (key, mods) in [(107i32, WITH_CMD), (111i32, WITH_CMD + 2)] {
+            let h = held("# line\n\n${lines(40)}")
+            defer h.r.close()
+            key_in(mut h, 102, WITH_CMD)
+            type_in(mut h, "line")
+            for _ in 0..2 { key_in(mut h, 63234) }
+            key_in(mut h, key, mods)
+            assert h.app.has_box()
+            let at = seen_at(mut h, shrike.view.scrollbar_id()).0
+            assert at.w > 0.0
+            let (at_x, at_y) = (((at.x + at.w / 2.0) * 16.0).to_i32(), ((at.y + 10.0) * 16.0).to_i32())
+            act(mut h, ui.engine.EV_MOVE, at_x, at_y)
+            batch(mut h, [(ui.engine.EV_KEY, 0, 27, 0), (ui.engine.EV_KEY_UP, 0, 27, 0), (ui.engine.EV_DOWN, 0, at_x, at_y)])
+            act(mut h, ui.engine.EV_UP, at_x, at_y)
+            type_in(mut h, "xy")
+            assert sought(h) == "lixyne"
+        }
+    }
+}
