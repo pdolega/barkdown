@@ -89,7 +89,7 @@ pub fn Find.is_showing(f: Find, d: Document) -> bool { f.shown is .Some(_) && f.
 /// Something else selected another place: when that is a match, from either end, it is
 /// the one shown.
 pub fn Find.catch_up(mut f: Find, d: Document) {
-    f.hits = find_all(d.text, f.query)
+    f.refresh(d)
     let (anchor, caret) = d.selection() ?? (f.origin, f.origin)
     let (from, to) = (std.num.min(anchor, caret), std.num.max(anchor, caret))
     f.at = f.hits.find_index({ hit => hit.0 >= from }) ?? 0

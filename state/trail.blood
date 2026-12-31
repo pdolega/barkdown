@@ -231,13 +231,15 @@ priv fn Stop.follow(mut s: Stop, shifts: Vec<shrike.document.Shift>) {
     }
 }
 
+/// Whether Back or Forward keeps any place in file `id`.
+pub fn Trail.has(t: Trail, id: u64) -> bool {
+    t.back.any({ s => s.file == id }) || t.ahead.any({ s => s.file == id })
+}
+
 /// `gone` is closed: from now on its places are found by its path, in the text that
 /// was saved.
-fn Trail.closed(mut t: Trail, gone: OpenFile) {
-    let has_any = false
-    t.each(gone.id) { mut _ => has_any = true }
-    if !has_any { return }
-    let shifts = gone.doc.shifts_to_file()
+fn Trail.closed(mut t: Trail, gone: OpenFile, shifts: Vec<shrike.document.Shift>) {
+    if !t.has(gone.id) { return }
     t.each(gone.id) { mut s =>
         if gone.doc.text_id != gone.doc.file.text_id && !s.return_to(gone.doc.file.text_id) { s.follow(shifts) }
         s.known.clear()
