@@ -46,31 +46,28 @@ priv fn draw_footer(app: shrike.state.App, mut v: ui.View<Msg>) {
         let control = v.style(look)
         // A single sign is hard to hit without more around it.
         let sign = v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0), ..look })
-        let labels: Vec<str> = [
-            "${app.files.len()} file${if app.files.len() == 1 { "" } else { "s" }}"
-            if app.is_reading() { "read" } else { "edit" }
-            if light { "light" } else { "dark" }
-            app.config.font.name()
-            app.config.width.name()
-            "−"
-            "${app.config.zoom}%"
-            "+"
+        let controls: Vec<(str, str, shrike.config.Command, ui.StyleId)> = [
+            ("files", "${app.files.len()} file${if app.files.len() == 1 { "" } else { "s" }}", .ToggleSidebar, control)
+            ("mode", if app.is_reading() { "read" } else { "edit" }, .ToggleReading, control)
+            ("theme", if light { "light" } else { "dark" }, .ToggleTheme, control)
+            ("font", app.config.font.name(), .ToggleFont, control)
+            ("measure", app.config.width.name(), .CycleWidth, control)
+            // Zoom: smaller, the level (click resets), larger.
+            ("zoom_out", "−", .ZoomOut, sign)
+            ("zoom", "${app.config.zoom}%", .ZoomReset, control)
+            ("zoom_in", "+", .ZoomIn, sign)
         ]
-        button("files", labels[0], Msg.Do(.ToggleSidebar), control, mut v)
-        button("mode", labels[1], Msg.Do(.ToggleReading), control, mut v)
-        button("theme", labels[2], Msg.Do(.ToggleTheme), control, mut v)
-        button("font", labels[3], Msg.Do(.ToggleFont), control, mut v)
-        button("measure", labels[4], Msg.Do(.CycleWidth), control, mut v)
-        // Zoom: smaller, the level (click resets), larger.
-        button("zoom_out", labels[5], Msg.Do(.ZoomOut), sign, mut v)
-        button("zoom", labels[6], Msg.Do(.ZoomReset), control, mut v)
-        button("zoom_in", labels[7], Msg.Do(.ZoomIn), sign, mut v)
+        let labels = ""
+        for (key, label, command, style) in controls {
+            button(key, label, Msg.Do(command), style, mut v)
+            labels.push(label)
+        }
         v.space()
         let words = "${app.words()} words"
         let message = if app.hover.is_empty() { app.status.clone() } else if app.is_reading() { app.hover.clone() } else { "Cmd+click: ${app.hover}" }
         let meta = v.style(ui.Style { color: .Some(muted(light)), font, pad: ui.Insets.xy(10.0, 0.0) })
         // The message gets what the controls and the word count leave.
-        let free = v.vp().w - FOOTER_FIXED - v.measure_text(std.text.join(labels, ""), font)
+        let free = v.vp().w - FOOTER_FIXED - v.measure_text(labels, font)
         let cells = cells_in(free - 22.0, font, mut v)
         let left = cells - std.num.min(cells, words.str_width())
         if !message.is_empty() && left >= MIN_CELLS { v.text("status", ui.tokens.fit(message, left, .Middle), meta) }
