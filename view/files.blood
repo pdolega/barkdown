@@ -40,7 +40,7 @@ priv fn draw_sidebar(app: shrike.state.App, width: f32, mut v: ui.View<Msg>) {
     let list_w = width - GRIP_W
     v.scroll("files", ui.Box { w: .Fixed(list_w), h: .Fill, pad: ui.Insets.xy(4.0, 6.0) }) { mut v =>
         v.col("list", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
-            for ix in 0..app.files.len() { draw_row(app, ix, list_w - 8.0, mut v) }
+            for ix in 0..app.files.len() { draw_entry(app, ix, list_w - 8.0, false, mut v) }
         }
     }
     v.row("grip", ui.Box { w: .Fixed(GRIP_W), h: .Fill, justify: .Center }) { mut v =>
@@ -51,21 +51,31 @@ priv fn draw_sidebar(app: shrike.state.App, width: f32, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_row(app: shrike.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
+/// An open file, `width` wide. In the sidebar its folder is under the name; on a tab it is
+/// beside it and takes less than half of the room. The folder is in small letters.
+priv fn draw_entry(app: shrike.state.App, ix: u64, width: f32, on_tab: bool, mut v: ui.View<Msg>) {
     let look = app.look()
     let light = look.light
     let shown = ix == app.active
     let id = app.files[ix].id
     let font = bar_font(look, LIST_PT)
-    let cells = cells_in(width - 12.0 - MARK_W - CLOSE_W, font, mut v)
-    let folder = app.folder_hint(ix)
-    v.row_ix(id, ui.Box { w: .Fill, h: .Hug, align: .Center, pad: ui.Insets.xy(6.0, 4.0), style: entry_style(shown, light, mut v) }) { mut v =>
+    let small = bar_font(look, 11.0)
+    let room = width - 12.0 - MARK_W - CLOSE_W
+    let cells = cells_in(room, font, mut v)
+    let (most, before, around) = if on_tab { (cells * 2 / 5, 6.0f32, 3.0f32) } else { (cells, 0.0f32, 4.0f32) }
+    let folder = ui.tokens.fit(app.folder_hint(ix), most, .Middle)
+    if on_tab && !folder.is_empty() { cells = cells_in(room - before - v.measure_text(folder, small), font, mut v) }
+    // Only the shown file is filled in, whatever the pointer or the keyboard are on.
+    let fill: Option<ui.Color> = .Some(if shown { code_bg(light) } else { ui.Color.clear() })
+    let frame = v.style(ui.Style { radius: 5.0, bg: fill, hover_bg: fill, pressed_bg: fill })
+    let ink = v.style(ui.Style { color: .Some(if shown { paper(light) } else { muted(light) }), hover_color: .Some(paper(light)), inherit_hover: true, font })
+    v.row_ix(id, ui.Box { w: .Fixed(width), h: .Hug, align: .Center, pad: ui.Insets.xy(6.0, around), style: frame }) { mut v =>
         v.on_click(Msg.SwitchTo { file: id })
         draw_mark(app.files[ix], look, mut v)
-        v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            v.text("name", ui.tokens.fit(app.files[ix].name(), cells, .Middle), name_style(shown, font, light, mut v))
-            if !folder.is_empty() { v.text("folder", ui.tokens.fit(folder, cells, .Middle), v.style(ui.Style { color: .Some(faint(light)), font: bar_font(look, 11.0) })) }
-        }
+        let column: Option<ui.Group> = if on_tab { .None } else { .Some(v.open_col("words", ui.Box { w: .Fill, h: .Hug })) }
+        v.text("name", ui.tokens.fit(app.files[ix].name(), cells, .Middle), ink)
+        if !folder.is_empty() { v.text("folder", folder, v.style(ui.Style { color: .Some(faint(light)), font: small, pad: ui.Insets { left: before, top: 0.0, right: 0.0, bottom: 0.0, specified: true } })) }
+        match move column { .Some(words) => v.end(move words), .None => v.space() }
         draw_close(id, shown, look, mut v)
     }
 }
@@ -82,33 +92,10 @@ priv fn draw_tabs(app: shrike.state.App, mut v: ui.View<Msg>) {
     let width = std.num.min(room / count.to_f32(), TAB_MAX)
     v.row("tabs", ui.Box { w: .Fill, h: .Fixed(TAB_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
         if count < n { draw_more("before", first, if first > 0 { first - 1 } else { 0 }, app, mut v) }
-        for ix in first..first + count { draw_tab(app, ix, width, mut v) }
+        for ix in first..first + count { draw_entry(app, ix, width, true, mut v) }
         if count < n { draw_more("after", n - first - count, std.num.min(first + count, n - 1), app, mut v) }
     }
     v.rect("tabs_edge", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(app.look().light)) }) })
-}
-
-priv fn draw_tab(app: shrike.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
-    let look = app.look()
-    let light = look.light
-    let shown = ix == app.active
-    let id = app.files[ix].id
-    let font = bar_font(look, LIST_PT)
-    let room = width - 12.0 - MARK_W - CLOSE_W
-    let cells = cells_in(room, font, mut v)
-    let folder = app.folder_hint(ix)
-    // The folder takes less than half of the tab, in small letters.
-    let small = bar_font(look, 11.0)
-    let hint = ui.tokens.fit(folder, cells * 2 / 5, .Middle)
-    if !hint.is_empty() { cells = cells_in(room - 6.0 - v.measure_text(hint, small), font, mut v) }
-    v.row_ix(id, ui.Box { w: .Fixed(width), h: .Hug, align: .Center, pad: ui.Insets.xy(6.0, 3.0), style: entry_style(shown, light, mut v) }) { mut v =>
-        v.on_click(Msg.SwitchTo { file: id })
-        draw_mark(app.files[ix], look, mut v)
-        v.text("name", ui.tokens.fit(app.files[ix].name(), cells, .Middle), name_style(shown, font, light, mut v))
-        if !hint.is_empty() { v.text("folder", hint, v.style(ui.Style { color: .Some(faint(light)), font: small, pad: ui.Insets { left: 6.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } })) }
-        v.space()
-        draw_close(id, shown, look, mut v)
-    }
 }
 
 /// How many tabs are out of sight at one end; a click shows the nearest.
@@ -117,16 +104,6 @@ priv fn draw_more(key: str, hidden: u64, nearest: u64, app: shrike.state.App, mu
     let label = if hidden == 0 { "" } else if key == "before" { "‹ ${hidden}" } else { "${hidden} ›" }
     v.text_box(key, label, .Fixed(TAB_MORE), .Hug, v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, LIST_PT), text_align: .Some(.Center), hover_color: .Some(paper(look.light)) }))
     if hidden > 0 { v.on_click(Msg.SwitchTo { file: app.files[nearest].id }) }
-}
-
-/// Only the shown file is filled in, whatever the pointer or the keyboard are on.
-priv fn entry_style(shown: bool, light: bool, mut v: ui.View<Msg>) -> ui.StyleId {
-    let fill = if shown { code_bg(light) } else { ui.Color.clear() }
-    v.style(ui.Style { radius: 5.0, bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill) })
-}
-
-priv fn name_style(shown: bool, font: ui.Font, light: bool, mut v: ui.View<Msg>) -> ui.StyleId {
-    v.style(ui.Style { color: .Some(if shown { paper(light) } else { muted(light) }), hover_color: .Some(paper(light)), inherit_hover: true, font })
 }
 
 /// A dot for unsaved edits, "!" when another program changed the file as well.
