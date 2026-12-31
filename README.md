@@ -88,12 +88,13 @@ The prompt comes back at once. When Shrike is running already, its window takes 
 | Double-click, Esc | Write where you clicked, back to reading |
 | Cmd+Shift+L, Cmd+Shift+F | Light or dark, mono or serif |
 | Cmd+=, Cmd+-, Cmd+0 | Text size |
+| Cmd+/ | List all shortcuts, as they are set now |
 | Shift+click | Select from the last click to here |
 | Cmd+click | Follow a link while editing |
 
 Good to know:
 
-- **About Shrike** in the menu bar, under **Shrike**, tells which Shrike you are running.
+- **About Shrike** in the menu bar, under **Shrike**, tells which Shrike you are running. **Keyboard Shortcuts** in the same menu, or the keyboard at the bottom right of the window, lists the shortcuts with your own changes marked.
 - In the sidebar `●` marks unsaved edits, `!` a file that another program changed as well.
 - **Edits are saved by themselves when you move on** to another file or another app. `autosave = off` turns that off. Closing and quitting always ask.
 - Three backticks open a code block and ask for its language: type it, Tab takes the suggestion, Enter goes on to the code. Down leaves the block.
@@ -140,6 +141,7 @@ zoom_reset = none          # no shortcut
 | `toggle_reading` | `cmd+e` | |
 | `toggle_theme`, `toggle_font` | `cmd+shift+l`, `cmd+shift+f` | |
 | `zoom_in`, `zoom_out`, `zoom_reset` | `cmd+=`, `cmd+-`, `cmd+0` | |
+| `keyboard_shortcuts` | `cmd+/` | gives way when you set `cmd+/` for something else |
 
 A shortcut is `cmd`, `ctrl`, `opt` and `shift` with a character, `f1` to `f12`, `plus`, or `tab`, `enter`, `escape`, `space`, `backspace`, `delete`, `home`, `end`, `pageup`, `pagedown`, `left`, `right`, `up`, `down`. Keys that type, edit or belong to macOS cannot be taken, and two commands cannot share one.
 

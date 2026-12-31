@@ -20,8 +20,9 @@ struct Turn {
     locale: str = ""
     /// What had the keyboard before the input that is being handled.
     typing: Option<Typing> = .None
-    /// The shortcut that the menu bar shows for the headings.
-    menu_keys: Option<str> = .None
+    /// The shortcuts that the menu bar shows for the headings and for the page of
+    /// shortcuts.
+    menu_keys: Option<(str, str)> = .None
     /// What a screen reader was last told about the list in a box.
     told: str = ""
     /// What the pictures were last gathered for: a file, its text and its place.
@@ -50,7 +51,7 @@ priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.Window
         show_window(mut r, app)
         if !t.has_window {
             t.has_window = load_fonts(mut r, mut app)
-            if t.has_window { Mac.setup_window(name) }
+            if t.has_window { Mac.setup_window(r.window_handle(ui.app.MAIN), name) }
         }
         if t.has_window { show_keys(app, mut t) }
         let is_gone = pump(mut r, mut app, mut t)
@@ -81,6 +82,10 @@ fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrik
     if chosen & 1 != 0 { open_about(mut app) }
     // The menu takes the shortcut before the window sees that: opens the box or closes it.
     if chosen & 8 != 0 { on(mut app, .Do(.JumpToHeading), mut ui.Cmds.new<shrike.view.Msg>()) }
+    if chosen & 16 != 0 && r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
+        defer r.restore_slot(slot, move lease)
+        turn_shortcuts(mut lease.session.scene, mut app, mut ui.Cmds.new<shrike.view.Msg>())
+    }
     if is_handed || chosen != 0 {
         t.laid_out = false
         redraw(mut r)
@@ -131,7 +136,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if t.is_held { return false }
                 r.reconcile_wakes()
                 r.begin_post_route()
-                focus_field(mut r, mut app)
+                hand_over(mut r, mut app)
                 step = r.poll_and_begin_route()
             }
             .Draw { slot } => {
@@ -154,7 +159,12 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     note_find_caret(lease.session.scene, mut app)
                 }
                 settle_page(mut app)
-                on(mut app, move msg, mut cmds)
+                if msg is .Do(.KeyboardShortcuts) && slot is .Some(ix) && move r.take_slot(ix) is .Some(lease) {
+                    defer r.restore_slot(ix, move lease)
+                    turn_shortcuts(mut lease.session.scene, mut app, mut cmds)
+                } else {
+                    on(mut app, move msg, mut cmds)
+                }
                 if is_press && t.typing is .Some(typing) && slot is .Some(ix) && move r.take_slot(ix) is .Some(lease) {
                     defer r.restore_slot(ix, move lease)
                     give_back(mut lease.session.scene, mut app, typing)
@@ -193,6 +203,8 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
         defer r.restore_slot(slot, move lease)
         let _ = lease.sh.set_cursor(pointer_over(lease.session.scene, app))
         if is_waiting && t.laid_out { after_input(mut lease.session.scene, mut app) }
+        // A caret that moves in a field has nothing drawn again.
+        note_caret(lease.session.scene, mut app)
         let is_news = note_shown(lease.session.scene, mut app)
         run_out = has_run_out(lease.session.scene, app) || is_news
         // After a wheel step, before that is painted.
@@ -249,7 +261,7 @@ pub fn pointer_over(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> ui.P
     let over = w.hovered()
     // The sidebar's edge shows that it can be dragged.
     if over == shrike.view.grip_id() { return .ResizeEW }
-    if app.is_reading() { return .Default }
+    if app.is_reading() || app.shortcuts { return .Default }
     // Right after reading, nothing is hovered until the pointer moves.
     if over.is_none() {
         return if w.rect_of(shrike.view.scroll_id()) is .Some(r) && r.contains(w.eph.pointer_x, w.eph.pointer_y) { .Text } else { .Default }
@@ -282,10 +294,16 @@ fn open_about(mut app: shrike.state.App) {
     if !app.about { on(mut app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>()) }
 }
 
-/// A box with a list was drawn just now, and the keys that wait are for its field
-/// already, also when it was opened in the menu bar.
-priv fn focus_field(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) {
-    if shrike.view.list_field(app) is .None || app.file().scroll.focus_turns == 0 { return }
+/// Opens the page of shortcuts or closes it.
+priv fn turn_shortcuts(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, mut cmds: ui.Cmds<shrike.view.Msg>) {
+    on(mut app, .Do(.KeyboardShortcuts), mut cmds)
+    if !app.shortcuts { go_on_typing(mut w, mut app) }
+}
+
+/// The list of headings or the page of shortcuts was drawn just now, and the keys that
+/// wait are for that already, also when it was opened in the menu bar.
+priv fn hand_over(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) {
+    if app.headings is .None && !app.shortcuts || app.file().scroll.focus_turns == 0 { return }
     if r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
         defer r.restore_slot(slot, move lease)
         focus_box(mut lease.session.scene, mut app)
@@ -301,12 +319,13 @@ priv fn tell_choice(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shr
     t.told = move says
 }
 
-/// Has the menu bar show the shortcut as it is now: the config may change it.
-priv fn show_keys(app: shrike.state.App, mut t: Turn) needs { Mac } {
-    let keys = app.config.keys_text(.JumpToHeading)
-    if t.menu_keys is .Some(shown) && shown == keys { return }
-    Mac.set_headings_keys(std.bytes.of_str(keys))
-    t.menu_keys = .Some(move keys)
+/// Has the menu bar show the shortcuts as they are now: the config may change them.
+fn show_keys(app: shrike.state.App, mut t: Turn) needs { Mac } {
+    let (headings, shortcuts) = (app.config.keys_text(.JumpToHeading), app.config.keys_text(.KeyboardShortcuts))
+    if t.menu_keys is .Some((h, s)) && h == headings && s == shortcuts { return }
+    Mac.set_menu_keys(8, std.bytes.of_str(headings))
+    Mac.set_menu_keys(16, std.bytes.of_str(shortcuts))
+    t.menu_keys = .Some((headings, shortcuts))
 }
 
 /// The picture for the About panel, once that is open. True when it is new.

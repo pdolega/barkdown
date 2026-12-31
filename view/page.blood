@@ -48,6 +48,7 @@ pub fn focus_target(app: shrike.state.App) -> ui.Id {
     if app.switcher is .Some(_) { return switcher_field() }
     if list_field(app) is .Some(field) { return field }
     if app.about { return about_id() }
+    if app.shortcuts { return shortcuts_id() }
     if f.in_find && f.find is .Some(find) { return find_field(find) }
     if app.is_reading() { return column_id() }
     if f.doc.home() is .Some(block) { block_id(block) } else { ui.Id.none() }
@@ -137,6 +138,8 @@ pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.Ca
                 }
                 draw_scrollbar(app, mut v)
                 if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.headings is .Some(h) { draw_headings(app, h, page_w, mut v) } else if app.palette is .Some(p) { draw_palette(app, p, page_w, mut v) } else if app.about { draw_about(app, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
+                // What it covers stays there for the first key after it.
+                if app.shortcuts { draw_shortcuts(app, page_w, mut v) }
             }
         }
         if !app.config.problems.is_empty() { draw_problem(app, mut v) }
@@ -153,17 +156,20 @@ priv fn bind_keys(app: shrike.state.App, mut v: ui.View<Msg>) {
     // The rest cannot be changed.
     let cmd = ui.Mods { cmd: true }
     let cmd_shift = ui.Mods { cmd: true, shift: true }
-    // Nothing moves behind a list of headings or commands.
-    if list_field(app) is .None {
+    // Nothing moves behind a list of headings or commands, nor behind the page of shortcuts.
+    if list_field(app) is .None && !app.shortcuts {
         v.key(.Up, ui.Mods { opt: true }, Msg.Edit(.PrevBlock))
         v.key(.Down, ui.Mods { opt: true }, Msg.Edit(.NextBlock))
+    }
+    if app.headings is .None {
         v.key(.PageUp, ui.Mods {}, Msg.Travel(shrike.state.Travel { by: .Page, down: false }))
         v.key(.PageDown, ui.Mods {}, Msg.Travel(shrike.state.Travel { by: .Page, down: true }))
     }
     let in_field = app.switcher is .Some(_) || list_field(app) is .Some(_) || app.about || app.file().in_find && app.file().find is .Some(_)
-    if app.is_reading() && !in_field {
+    if app.shortcuts || app.is_reading() && !in_field {
         // Without a caret these are free, as in a browser. Here they would win
-        // over a field with the keyboard.
+        // over a field with the keyboard. The page of shortcuts scrolls instead of
+        // the text behind it.
         for (key, by, down) in [(ui.KeyIn.Up, shrike.state.Stretch.Line, false), (.Down, .Line, true), (.Space, .Page, true), (.Home, .All, false), (.End, .All, true)] {
             v.key(key, ui.Mods {}, Msg.Travel(shrike.state.Travel { by, down }))
         }
@@ -173,12 +179,12 @@ priv fn bind_keys(app: shrike.state.App, mut v: ui.View<Msg>) {
     }
     // A page that is not on disk is for writing: there Escape only leaves the block.
     let leave = if app.is_reading() { Msg.Read(.Nothing) } else if app.file().doc.file.path is .Some(_) { Msg.Do(.ToggleReading) } else { Msg.Edit(.Blur) }
-    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.headings is .Some(_) { Msg.Do(.JumpToHeading) } else if app.palette is .Some(_) { Msg.Do(.CommandPalette) } else if app.about { Msg.Do(.About) } else if app.file().language_field() is .Some(_) { Msg.Language(.Close) } else if app.file().find is .Some(_) { Msg.Find(.Close) } else { leave })
+    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.headings is .Some(_) { Msg.Do(.JumpToHeading) } else if app.palette is .Some(_) { Msg.Do(.CommandPalette) } else if app.about { Msg.Do(.About) } else if app.shortcuts { Msg.Do(.KeyboardShortcuts) } else if app.file().language_field() is .Some(_) { Msg.Language(.Close) } else if app.file().find is .Some(_) { Msg.Find(.Close) } else { leave })
     if app.file().find is .Some(_) {
         v.key(.Char { ch: 'g' }, cmd, Msg.Find(.Step { forward: true }))
         v.key(.Char { ch: 'g' }, cmd_shift, Msg.Find(.Step { forward: false }))
     }
-    v.key(.Char { ch: '+' }, cmd_shift, Msg.Do(.ZoomIn))
+    if !app.config.keys_text(.ZoomIn).is_empty() { v.key(.Char { ch: '+' }, cmd_shift, Msg.Do(.ZoomIn)) }
 }
 
 /// What was drawn of the page, all measured from the upper end of the column.

@@ -278,16 +278,34 @@ uint32_t shrike_scrollbar_wish(void) {
 // --- The menu bar -------------------------------------------------------------
 
 // The items of ours, by their `tag`; `Mac.menu_chosen` has the same numbers.
-enum { ABOUT = 1, SETTINGS = 2, RELOAD = 4, HEADINGS = 8 };
+enum { ABOUT = 1, SETTINGS = 2, RELOAD = 4, HEADINGS = 8, SHORTCUTS = 16 };
 static uint32_t menu_chosen;
+
+// The window as `ui` knows it.
+static uint64_t ui_window;
+// Of `ui`: puts an event where the window's own go.
+extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
+
+// Whether `item` was chosen by its keys, and those are with the others typed in the
+// window now. There they come in their turn: the next ones may be there already.
+static bool pass_on_keys(NSMenuItem *item) {
+    NSEvent *e = NSApp.currentEvent;
+    if (e.type != NSEventTypeKeyDown || !(e.modifierFlags & NSEventModifierFlagCommand) || e.window != main_window() || !item.keyEquivalent.length) return false;
+    NSEventModifierFlags m = item.keyEquivalentModifierMask;
+    uint64_t mods = (m & NSEventModifierFlagCommand ? 1 : 0) | (m & NSEventModifierFlagShift ? 2 : 0) | (m & NSEventModifierFlagOption ? 4 : 0) | (m & NSEventModifierFlagControl ? 8 : 0);
+    unichar c = [item.keyEquivalent characterAtIndex:0];
+    enum { KEY = 7 };
+    return blood_ui_post_event(ui_window, KEY, mods, c == NSBackspaceCharacter ? NSDeleteCharacter : c, 0) != 0;
+}
 
 @interface ShrikeMenu : NSObject <NSMenuItemValidation>
 @end
 @implementation ShrikeMenu
 - (void)choose:(NSMenuItem *)item {
+    if (item.tag == SHORTCUTS && pass_on_keys(item)) return;
     menu_chosen |= (uint32_t)item.tag;
-    // The panel and the list are in the window, which may be in the Dock.
-    if (item.tag & (ABOUT | HEADINGS)) show_window();
+    // What these open is in the window, which may be in the Dock.
+    if (item.tag & (ABOUT | HEADINGS | SHORTCUTS)) show_window();
     wake_loop();
 }
 // While a file dialog is open the loop waits for that.
@@ -303,9 +321,11 @@ static NSMenuItem *add_item(NSMenu *menu, NSInteger at, NSString *title, NSStrin
     return item;
 }
 
+static NSMenuItem *shortcuts_item, *headings_item;
+
 // The menu next to the name of the app is the one that `ui` makes. About goes
-// first, the config file right above Hide; whatever else is there stays. Looks for
-// the other items by what they do: there may be more of them.
+// first, the config file and the shortcuts right above Hide; whatever else is there
+// stays. Looks for the other items by what they do: there may be more of them.
 static void setup_menu(NSMenu *menu) {
     NSInteger hide = 0;
     // `ui` names these after the window, and that is the file that was open first.
@@ -315,12 +335,11 @@ static void setup_menu(NSMenu *menu) {
     }
     add_item(menu, hide, @"Settings…", @",", SETTINGS);
     add_item(menu, hide + 1, @"Reload Configuration", @"", RELOAD);
-    [menu insertItem:NSMenuItem.separatorItem atIndex:hide + 2];
+    shortcuts_item = add_item(menu, hide + 2, @"Keyboard Shortcuts", @"", SHORTCUTS);
+    [menu insertItem:NSMenuItem.separatorItem atIndex:hide + 3];
     add_item(menu, 0, @"About Shrike", @"", ABOUT);
     [menu insertItem:NSMenuItem.separatorItem atIndex:1];
 }
-
-static NSMenuItem *headings_item;
 
 // First in the View menu, above what `ui` and macOS put there.
 static void setup_view_menu(NSMenu *view) {
@@ -345,8 +364,10 @@ static void set_keys(NSMenuItem *item, NSString *keys) {
     item.keyEquivalentModifierMask = mask;
 }
 
-void shrike_set_headings_keys(const uint8_t *keys, size_t len) {
-    @autoreleasepool { if (headings_item) set_keys(headings_item, ns_str(keys, len)); }
+// `tag` says which item, as above.
+void shrike_set_menu_keys(uint32_t tag, const uint8_t *keys, size_t len) {
+    NSMenuItem *item = tag == SHORTCUTS ? shortcuts_item : tag == HEADINGS ? headings_item : nil;
+    @autoreleasepool { if (item) set_keys(item, ns_str(keys, len)); }
 }
 
 uint32_t shrike_menu_chosen(void) {
@@ -355,26 +376,39 @@ uint32_t shrike_menu_chosen(void) {
     return chosen;
 }
 
+// The keys that `item` shows, a sign that cannot be typed as its number.
+static NSString *keys_of(NSMenuItem *item) {
+    NSEventModifierFlags m = item.keyEquivalentModifierMask;
+    unichar c = item.keyEquivalent.length ? [item.keyEquivalent characterAtIndex:0] : 0;
+    return [NSString stringWithFormat:@"%@%@%@%@%@", m & NSEventModifierFlagControl ? @"ctrl+" : @"", m & NSEventModifierFlagCommand ? @"cmd+" : @"", m & NSEventModifierFlagOption ? @"opt+" : @"", m & NSEventModifierFlagShift ? @"shift+" : @"", c && (c < 0x20 || c > 0x7E) ? [NSString stringWithFormat:@"%04X", c] : item.keyEquivalent];
+}
+
+static size_t give(NSString *text, uint8_t *out, size_t cap) {
+    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+    size_t n = MIN(data.length, cap);
+    [data getBytes:out length:n];
+    return n;
+}
+
+// For the tests: the keys that both items from the config show now.
+size_t shrike_try_menu_keys(uint8_t *out, size_t cap) {
+    @autoreleasepool { return give([NSString stringWithFormat:@"%@ | %@", keys_of(headings_item), keys_of(shortcuts_item)], out, cap); }
+}
+
 // Chooses item `at` of `menu` and writes down its items, one a line: title, action, key.
 static size_t try_menu(NSMenu *menu, uint64_t at, uint8_t *out, size_t cap) {
     NSMutableArray<NSString *> *titles = [NSMutableArray array];
     for (NSMenuItem *item in menu.itemArray) {
-        NSEventModifierFlags m = item.keyEquivalentModifierMask;
-        unichar c = item.keyEquivalent.length ? [item.keyEquivalent characterAtIndex:0] : 0;
-        NSString *key = [NSString stringWithFormat:@"%@%@%@%@%@", m & NSEventModifierFlagControl ? @"ctrl+" : @"", m & NSEventModifierFlagCommand ? @"cmd+" : @"", m & NSEventModifierFlagOption ? @"opt+" : @"", m & NSEventModifierFlagShift ? @"shift+" : @"", c && (c < 0x20 || c > 0x7E) ? [NSString stringWithFormat:@"%04X", c] : item.keyEquivalent];
-        [titles addObject:item.separatorItem ? @"-" : [NSString stringWithFormat:@"%@ %@ %@", item.title, NSStringFromSelector(item.action), key]];
+        [titles addObject:item.separatorItem ? @"-" : [NSString stringWithFormat:@"%@ %@ %@", item.title, NSStringFromSelector(item.action), keys_of(item)]];
     }
     NSMenuItem *chosen = menu.itemArray[at];
     [NSApp sendAction:chosen.action to:chosen.target from:chosen];
-    NSData *text = [[titles componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
-    size_t n = MIN(text.length, cap);
-    [text getBytes:out length:n];
-    return n;
+    return give([titles componentsJoinedByString:@"\n"], out, cap);
 }
 
-// For the tests: menus like those that `ui` makes, with our items. The View menu has
-// `keys` as the shortcut.
-size_t shrike_try_app_menu(uint64_t at, uint8_t *out, size_t cap) {
+// For the tests: menus like those that `ui` makes, with our items. The one that has a
+// shortcut from the config gets `keys`.
+size_t shrike_try_app_menu(uint64_t at, const uint8_t *keys, size_t len, uint8_t *out, size_t cap) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         NSMenu *menu = [NSMenu new];
@@ -384,7 +418,25 @@ size_t shrike_try_app_menu(uint64_t at, uint8_t *out, size_t cap) {
         [menu addItem:NSMenuItem.separatorItem];
         [menu addItemWithTitle:@"Quit a.md" action:@selector(terminate:) keyEquivalent:@"q"];
         setup_menu(menu);
+        shrike_set_menu_keys(SHORTCUTS, keys, len);
         return try_menu(menu, at, out, cap);
+    }
+}
+
+// Presses Cmd and `ch` in `window`, for a menu with our item that has `keys`. Whether
+// the menu took them.
+bool shrike_try_menu_press(uint64_t window, const uint8_t *keys, size_t len, uint32_t ch) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        ui_window = window;
+        NSMenu *menu = [NSMenu new];
+        shortcuts_item = add_item(menu, 0, @"Keyboard Shortcuts", @"", SHORTCUTS);
+        shrike_set_menu_keys(SHORTCUTS, keys, len);
+        unichar c = (unichar)ch;
+        NSString *text = [NSString stringWithCharacters:&c length:1];
+        [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:0 context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:0] atStart:YES];
+        NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskKeyDown untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES];
+        return e && [menu performKeyEquivalent:e];
     }
 }
 
@@ -394,7 +446,7 @@ size_t shrike_try_view_menu(const uint8_t *keys, size_t len, uint8_t *out, size_
         NSMenu *menu = [NSMenu new];
         [menu addItemWithTitle:@"Enter Full Screen" action:@selector(toggleFullScreen:) keyEquivalent:@"f"].keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagControl;
         setup_view_menu(menu);
-        shrike_set_headings_keys(keys, len);
+        shrike_set_menu_keys(HEADINGS, keys, len);
         return try_menu(menu, 0, out, cap);
     }
 }
@@ -434,7 +486,8 @@ static void place_window(NSWindow *win, NSString *name) {
 }
 
 // What there is to do once, as soon as there is a window.
-void shrike_setup_window(const uint8_t *name, size_t len) {
+void shrike_setup_window(uint64_t window, const uint8_t *name, size_t len) {
+    ui_window = window;
     @autoreleasepool {
         NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
         if (menu) setup_menu(menu);
