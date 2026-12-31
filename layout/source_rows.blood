@@ -109,13 +109,6 @@ pub fn SourceRow.place_at(mut r: SourceRow, at: u64) {
     }
 }
 
-/// This row with its pieces knowing that they start at `at` in the document.
-pub fn SourceRow.placed_at(r: SourceRow, at: u64) -> SourceRow {
-    let out = r.clone()
-    out.place_at(at)
-    out
-}
-
 /// Whether row `k` continues the source line of the row above it.
 pub fn is_soft_wrap(rows: Vec<SourceRow>, k: u64) -> bool { k > 0 && k < rows.len() && rows[k - 1].end == rows[k].start }
 

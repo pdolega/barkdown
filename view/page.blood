@@ -84,15 +84,13 @@ pub fn page_tail(window_h: f32) -> f32 { TOP_PAD + window_h * EMPTY }
 /// How far below the upper end of the column the first block is.
 pub fn page_top(f: shrike.state.OpenFile) -> f32 { TOP_PAD + find_room(f) }
 
-pub fn draw(app: shrike.state.App, mut v: ui.View<Msg>) { let _ = draw_noting(app, mut v) }
-
-/// Draws the window. Answers how tall the blocks came out that were drawn.
-pub fn draw_noting(app: shrike.state.App, mut v: ui.View<Msg>) -> Vec<shrike.state.Drawn> {
+pub fn draw(app: shrike.state.App, mut v: ui.View<Msg>) {
     let diagrams: Vec<shrike.state.CachedDiagram> = []
-    draw_noting_with(app, mut diagrams, mut v)
+    let _ = draw_noting_with(app, mut diagrams, mut v)
 }
 
-/// Draws the window, also collecting newly laid-out Mermaid scenes for caching.
+/// Draws the window. Answers how tall the blocks came out that were drawn, and
+/// collects the newly laid-out Mermaid scenes for caching.
 pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.CachedDiagram>, mut v: ui.View<Msg>) -> Vec<shrike.state.Drawn> {
     let look = app.look()
     bind_keys(app, mut v)
