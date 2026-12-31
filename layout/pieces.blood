@@ -104,16 +104,17 @@ fn Piece.part(p: Piece, from: u64, to: u64, w: f32) -> Piece {
 
 priv fn is_gap(b: u8) -> bool { b == ' ' || b == '\t' }
 
+/// A word wider than `max_w`. What is no word cannot be cut: a break, a space, an
+/// emoji, a picture.
+priv fn Piece.is_wider(p: Piece, max_w: f32) -> bool { p.w > max_w && !p.hard && !p.is_space && !(p.ink is .Emoji) && p.image is .None }
+
 /// Cuts words wider than `max_w` (URLs, unspaced scripts) into parts that fit,
 /// between whole characters.
 pub fn split_wide(move pieces: Vec<Piece>, max_w: f32, measure: (str, shrike.blocks.RunStyle) -> f32) -> Vec<Piece> {
-    let needs_split = for p in pieces {
-        if p.w > max_w && !p.hard && !p.is_space && !(p.ink is .Emoji) && p.image is .None { break true }
-    } else { false }
-    if !needs_split { return pieces }
+    if !pieces.any({ p => p.is_wider(max_w) }) { return pieces }
     let out = Vec.with_capacity<Piece>(pieces.len() + 4)
     for p in move pieces {
-        if p.w <= max_w || p.hard || p.is_space || p.ink is .Emoji || p.image is .Some(_) {
+        if !p.is_wider(max_w) {
             out.push(move p)
             continue
         }
@@ -139,11 +140,7 @@ pub fn split_wide(move pieces: Vec<Piece>, max_w: f32, measure: (str, shrike.blo
 }
 
 /// The width of `pieces` together.
-pub fn width_of(pieces: Vec<Piece>) -> f32 {
-    let w: f32 = 0.0
-    for p in pieces { w += p.w }
-    w
-}
+pub fn width_of(pieces: Vec<Piece>) -> f32 { pieces.fold(0.0f32) { w, p => w + p.w } }
 
 /// Their text put back together.
 pub fn text_of(pieces: Vec<Piece>) -> str {
