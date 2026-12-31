@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.4.0](https://github.com/pdolega/shrike/compare/v0.3.0...v0.4.0) (2026-12-31)
+
+
+### Features
+
+* add a command palette with Cmd+K ([#26](https://github.com/pdolega/shrike/issues/26)) ([1f248cc](https://github.com/pdolega/shrike/commit/1f248ccb189b49086208b80a52f78f2f0a441d8b))
+* go back and forward through the places you jumped from ([#27](https://github.com/pdolega/shrike/issues/27)) ([0326f04](https://github.com/pdolega/shrike/commit/0326f041f39923495f8b8e84ffe548b7a94c301c))
+* list the keyboard shortcuts on a page of their own ([#29](https://github.com/pdolega/shrike/issues/29)) ([58a5b3e](https://github.com/pdolega/shrike/commit/58a5b3e45d5735fc1444a773ad2f8080160700bb))
+
+
+### Bug Fixes
+
+* give the window the keyboard back after a file dialog ([#31](https://github.com/pdolega/shrike/issues/31)) ([a5959a4](https://github.com/pdolega/shrike/commit/a5959a49fc2f097e90ae7283d22e33e99e82dd97))
+
+
+### Performance Improvements
+
+* reduce memory footprint and speed up editing and viewing ([#28](https://github.com/pdolega/shrike/issues/28)) ([1b6b7c2](https://github.com/pdolega/shrike/commit/1b6b7c2bf1fc274330d7faa2f9557a15a3111260))
+
 ## [0.3.0](https://github.com/pdolega/shrike/compare/v0.2.0...v0.3.0) (2026-12-30)
 
 
