@@ -107,10 +107,8 @@ priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.
     let extend = mods.shift
     if mods.ctrl || mods.cmd && mods.opt { return key_reply(key, mods) }
     match key {
-        // To the ends of the document: not a matter of rows.
-        .Up | .Down if mods.cmd => key_reply(key, mods)
-        // Paragraph by paragraph.
-        .Up | .Down if mods.opt && extend => key_reply(key, mods)
+        // To the ends of the document, or paragraph by paragraph: not a matter of rows.
+        .Up | .Down if mods.cmd || mods.opt && extend => key_reply(key, mods)
         .Up if mods.opt => .Send(Msg.Edit(.PrevBlock))
         .Down if mods.opt => .Send(Msg.Edit(.NextBlock))
         .Up if shrike.layout.is_soft_wrap(rows, k) => .Send(Msg.Edit(.Caret { at: rows[k - 1].offset_at_x(layout.caret_x, layout.serif), extend }))

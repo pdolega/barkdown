@@ -12,6 +12,8 @@ pub fn switcher_field() -> ui.Id { switcher_id().child("panel").child("q") }
 priv fn draw_switcher(app: shrike.state.App, found: shrike.state.List<shrike.state.Hit>, page_w: f32, mut v: ui.View<Msg>) {
     let look = app.look()
     let width = box_width(page_w)
+    let count = std.num.min(found.hits.len(), ROWS)
+    let first = std.num.min(found.at - std.num.min(found.at, count / 2), found.hits.len() - count)
     v.stack("switcher", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }), pad: top_left((page_w - width) / 2.0, BOX_TOP) }) { mut v =>
         // A press beside the box closes it.
         v.on_click(Msg.Do(.SearchFiles))
@@ -22,20 +24,11 @@ priv fn draw_switcher(app: shrike.state.App, found: shrike.state.List<shrike.sta
             keep_shortcuts(app, mut v)
             choice_keys(mut v)
             v.on_key(.Escape, ui.Mods {}, Msg.Do(.SearchFiles))
-            draw_results(app, found, width - 14.0, mut v)
+            for i in first..first + count { draw_result(app, found, i, width - 14.0, mut v) }
+            if count == 0 { v.text("none", "Nothing found", v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, LIST_PT), pad: ui.Insets.xy(10.0, 6.0) })) }
             draw_hint("In all open files", "Enter goes there", width, look, mut v)
         }
     }
-}
-
-priv fn draw_results(app: shrike.state.App, found: shrike.state.List<shrike.state.Hit>, width: f32, mut v: ui.View<Msg>) {
-    let look = app.look()
-    let light = look.light
-    let n = found.hits.len()
-    if n == 0 { return v.text("none", "Nothing found", v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, LIST_PT), pad: ui.Insets.xy(10.0, 6.0) })) }
-    let count = std.num.min(n, ROWS)
-    let first = std.num.min(found.at - std.num.min(found.at, count / 2), n - count)
-    for i in first..first + count { draw_result(app, found, i, width, mut v) }
 }
 
 priv fn draw_result(app: shrike.state.App, found: shrike.state.List<shrike.state.Hit>, i: u64, width: f32, mut v: ui.View<Msg>) {
@@ -49,12 +42,13 @@ priv fn draw_result(app: shrike.state.App, found: shrike.state.List<shrike.state
     let cells = cells_in(width - 32.0, font, mut v)
     v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(RESULT_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: choice_style(i == found.at, look, mut v) }) { mut v =>
         v.on_click(Msg.ListGo { at: .Some(i) })
+        // With a match a third for the name, the rest for the line; the match shows whole.
+        let (room, ink) = if hit.place is .Some(_) { (cells / 3, quiet) } else { (cells, strong) }
+        let name = ui.tokens.fit(app.files[ix].name(), room, .Middle)
+        let left = cells - std.num.min(cells, name.str_width())
+        v.text("name", name, ink)
+        v.spacer("gap", .Fixed(12.0), .Fixed(1.0))
         if hit.place is .Some(place) {
-            // A third for the name, the rest for the line; the match shows whole.
-            let name = ui.tokens.fit(app.files[ix].name(), cells / 3, .Middle)
-            let left = cells - std.num.min(cells, name.str_width())
-            v.text("name", name, quiet)
-            v.spacer("gap", .Fixed(12.0), .Fixed(1.0))
             let found_text = ui.tokens.fit(place.found, left, .Right)
             left -= std.num.min(left, found_text.str_width())
             let before = if place.before.str_width() * 2 <= left { place.before.clone() } else { "" }
@@ -62,14 +56,8 @@ priv fn draw_result(app: shrike.state.App, found: shrike.state.List<shrike.state
             v.text("before", before, quiet)
             v.text("found", found_text, strong)
             v.text("after", ui.tokens.fit(place.after, left, .Right), quiet)
-        } else {
-            let name = ui.tokens.fit(app.files[ix].name(), cells, .Middle)
-            let left = cells - std.num.min(cells, name.str_width())
-            v.text("name", name, strong)
-            v.spacer("gap", .Fixed(12.0), .Fixed(1.0))
-            if app.files[ix].doc.file.path is .Some(p) && left >= MIN_CELLS {
-                v.text("folder", ui.tokens.fit(shrike.paths.short_folder(p, app.home), left, .Middle), v.style(ui.Style { color: .Some(faint(light)), font }))
-            }
+        } else if app.files[ix].doc.file.path is .Some(p) && left >= MIN_CELLS {
+            v.text("folder", ui.tokens.fit(shrike.paths.short_folder(p, app.home), left, .Middle), v.style(ui.Style { color: .Some(faint(light)), font }))
         }
     }
 }
