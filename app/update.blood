@@ -63,7 +63,13 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
     // So does what a shortcut or a button does while the commands are listed. But a file
     // dialog may be cancelled.
     if msg is .Do(command) && !(command is .CommandPalette) && app.palette is .Some(p) {
-        if command is .OpenFile { app.palette_behind = .Some(p.clone()) }
+        if command is .OpenFile {
+            let palette = p.clone()
+            let caret = if app.box_caret.of == shrike.view.palette_field() { app.box_caret } else { shrike.state.FieldCaret {} }
+            app.close_palette()
+            app.queue_open(.Some(shrike.state.PaletteBehind { palette, caret }))
+            return
+        }
         app.close_palette()
     }
     if app.headings is .Some(h) && msg is .Edit(edit) {

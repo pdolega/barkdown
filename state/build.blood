@@ -50,6 +50,7 @@ pub fn App.show_shortcuts(mut app: App, on: bool) {
         app.scrollbar.held = .None
         app.switcher = .None
         app.headings = .None
+        app.palettes_behind.clear()
         app.about = false
     }
     app.shortcuts = on

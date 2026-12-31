@@ -219,7 +219,10 @@ void shrike_take_handed(uint8_t *out, size_t len) {
 }
 
 // The one that `ui` opened; dialogs are windows too.
+static __weak NSWindow *app_window;
 static NSWindow *main_window(void) {
+    NSWindow *known = app_window;
+    if (known) return known;
     for (NSWindow *w in NSApp.windows) if (w.titlebarAppearsTransparent) return w;
     return nil;
 }
@@ -236,24 +239,38 @@ void shrike_come_forward(void) {
     [NSApp activateIgnoringOtherApps:YES];
 }
 
+@protocol ShrikeKeyWindow <NSObject>
+- (void)makeKeyAndOrderFront:(id)sender;
+@end
+@interface NSWindow (ShrikeKeyWindow) <ShrikeKeyWindow>
+@end
+
 // A file dialog is a window of its own, and it had the keyboard. AppKit is not run
 // by `[NSApp run]` here and does not always give that back to the window behind:
 // typing would go nowhere until a click.
+static _Thread_local uint32_t keyboard_asked;
 static _Thread_local uint32_t keyboard_taken;
-static void give_keyboard(NSWindow *win) {
+static void give_keyboard(id<ShrikeKeyWindow> win) {
+    if (!win) return;
     keyboard_taken++;
     [win makeKeyAndOrderFront:nil];
 }
 
 void shrike_take_keyboard(void) {
-    @autoreleasepool { give_keyboard(main_window()); }
+    keyboard_asked++;
+    void (^restore)(void) = ^{
+        @autoreleasepool { give_keyboard(main_window()); }
+    };
+    if (NSThread.isMainThread) restore();
+    else dispatch_async(dispatch_get_main_queue(), restore);
 }
 
-// For the tests: how often this thread did that, and whether a window that is given
-// the keyboard is told so. A real one can only be made on the main thread.
-uint32_t shrike_keyboard_taken(void) { return keyboard_taken; }
+// For the tests: how often the dialog layer asked to restore the keyboard, and
+// whether a real target is told so while nil is ignored. A real NSWindow can only
+// be made on the main thread.
+uint32_t shrike_keyboard_taken(void) { return keyboard_asked; }
 
-@interface ShrikeTryWindow : NSObject
+@interface ShrikeTryWindow : NSObject <ShrikeKeyWindow>
 @property bool isKey;
 @end
 @implementation ShrikeTryWindow
@@ -262,9 +279,12 @@ uint32_t shrike_keyboard_taken(void) { return keyboard_taken; }
 
 bool shrike_try_keyboard(void) {
     @autoreleasepool {
+        uint32_t before = keyboard_taken;
+        give_keyboard(nil);
+        if (keyboard_taken != before) return false;
         ShrikeTryWindow *win = [ShrikeTryWindow new];
-        give_keyboard((NSWindow *)(id)win);
-        return win.isKey;
+        give_keyboard(win);
+        return win.isKey && keyboard_taken == before + 1;
     }
 }
 
@@ -534,6 +554,7 @@ void shrike_setup_window(uint64_t window, const uint8_t *name, size_t len) {
 
         NSWindow *win = main_window();
         if (!win) return;
+        app_window = win;
         place_window(win, ns_str(name, len));
         // AppKit ignores double clicks on a transparent title bar unless told
         // otherwise. With this they do what the user has chosen in System Settings,

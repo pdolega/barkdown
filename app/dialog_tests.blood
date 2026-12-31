@@ -161,9 +161,10 @@ test "the commands come back with the caret as it was right before Cmd+O, but no
             click_on(mut h, "bee")
             key_in(mut h, 107, WITH_CMD)
             type_in(mut h, "zo")
+            let dialogs = ui.desktop.MemoryDesktopCtrl.open_calls().len()
             at_once(mut h, [(111, WITH_CMD), (key, WITH_CMD)])
             type_in(mut h, "x")
-            assert ui.desktop.MemoryDesktopCtrl.open_calls().len() > 0 && h.app.palette is .None
+            assert ui.desktop.MemoryDesktopCtrl.open_calls().len() == dialogs + 1 && h.app.palette is .None
             if key == 102 { assert sought(h) == "x" } else { assert h.app.file().doc.text == "x" }
         }
     }
@@ -174,13 +175,17 @@ test "typing right behind a cancelled Cmd+O enters the reopened commands at the 
             for (with, want) in [(LEFT, "abc"), (ALL, "b")] {
                 let h = if in_find { finding("xayc", "xy") } else { held("ant bee") }
                 defer h.r.close()
+                let t = shrike.app.Turn {}
                 if in_find { key_in(mut h, 63234) } else { click_on(mut h, "bee") }
                 key_in(mut h, 107, WITH_CMD)
                 type_in(mut h, "ac")
                 key_in(mut h, with.0, with.1)
+                // Prime one persistent Turn so `laid_out` matches production.
+                let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+                shrike.app.finish_turn(mut h.r, mut h.app, mut t)
                 let dialogs = ui.desktop.MemoryDesktopCtrl.open_calls().len()
-                let t = shrike.app.Turn {}
-                post(mut h, ui.engine.EV_KEY, 111, 0, WITH_CMD)
+                put(mut h, ui.engine.EV_KEY, 111, 0, WITH_CMD)
+                let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
                 shrike.app.finish_turn(mut h.r, mut h.app, mut t)
                 assert ui.desktop.MemoryDesktopCtrl.open_calls().len() == dialogs + 1 && h.app.palette is .Some(_)
                 assert h.app.file().scroll.focus_turns > 0
@@ -190,6 +195,7 @@ test "typing right behind a cancelled Cmd+O enters the reopened commands at the 
                 put(mut h, ui.engine.EV_KEY_UP, 27, 0)
                 put(mut h, ui.engine.EV_TEXT, 0, 98)
                 let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+                shrike.app.finish_turn(mut h.r, mut h.app, mut t)
                 assert focused_in(mut h) == shrike.view.palette_field() && h.app.palette is .Some(p) && p.query == want
                 if in_find {
                     key_in(mut h, 27)
@@ -198,5 +204,94 @@ test "typing right behind a cancelled Cmd+O enters the reopened commands at the 
                 }
             }
         }
+    }
+}
+test "input batched behind Cmd+O waits for the dialog instead of editing behind the palette" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // [Cmd+O, Cmd+A, Backspace] must clear the restored palette, not the document.
+        let h = held("ant bee")
+        defer h.r.close()
+        click_on(mut h, "bee")
+        key_in(mut h, 107, WITH_CMD)
+        type_in(mut h, "zo")
+        at_once(mut h, [(111, WITH_CMD), (97, WITH_CMD), (127, 0)])
+        assert h.app.file().doc.text == "ant bee" && h.app.palette is .Some(p) && p.query == ""
+        // [Cmd+O, Cmd+/, Escape] must not resurrect the palette after shortcuts close.
+        let s = held("ant bee")
+        defer s.r.close()
+        click_on(mut s, "bee")
+        key_in(mut s, 107, WITH_CMD)
+        type_in(mut s, "zo")
+        at_once(mut s, [(111, WITH_CMD), (47, WITH_CMD), (27, 0)])
+        type_in(mut s, "x")
+        assert !s.app.shortcuts && s.app.palette is .None && s.app.file().doc.text == "ant xbee"
+    }
+}
+test "palette snapshots stay bound to their own Open request and handle errors and language pickers" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // Unreadable selection restores the palette and keeps the error status.
+        let h = held("ant bee")
+        defer h.r.close()
+        click_on(mut h, "bee")
+        key_in(mut h, 107, WITH_CMD)
+        type_in(mut h, "zo")
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/d/missing.md"]))
+        cancel_open(mut h, "x")
+        assert h.app.palette is .Some(p) && p.query == "zox" && h.app.status.contains("Could not open")
+        // Two queued Open jobs: an earlier unrelated Open does not steal the later saved palette.
+        let a = showing("ant bee")
+        a.open_palette()
+        a.search_palette("zo")
+        let saved = a.palette.clone()
+        a.close_palette()
+        a.queue(.Open(0))
+        a.queue_open(.Some(shrike.state.PaletteBehind { palette: saved.clone() ?? shrike.state.Palette {}, caret: shrike.state.FieldCaret { of: shrike.view.headings_field() } }))
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/d/missing.md"]))
+        let first = a.work[0].clone()
+        let second = a.work[1].clone()
+        a.work.clear()
+        shrike.app.perform(mut a, first)
+        assert a.palette is .None
+        // A language picker opened meanwhile is closed, and a foreign caret field is dropped.
+        let _ = a.files[0].doc.enter(0, 0)
+        let _ = a.files[0].doc.type_text("```")
+        a.files[0].open_language(true)
+        assert a.file().language_field() is .Some(_)
+        shrike.app.perform(mut a, second)
+        assert a.palette is .Some(r) && r.query == "zo" && a.file().language_field() is .None && a.box_caret.of.is_none()
+        // Opening Keyboard Shortcuts invalidates any pending saved palette.
+        a.close_palette()
+        a.queue_open(.Some(shrike.state.PaletteBehind { palette: saved.clone() ?? shrike.state.Palette {}, caret: shrike.state.FieldCaret {} }))
+        let stale = a.work[0].clone()
+        a.work.clear()
+        a.show_shortcuts(true)
+        assert a.palettes_behind.is_empty()
+        a.show_shortcuts(false)
+        shrike.app.perform(mut a, stale)
+        assert a.palette is .None
+    }
+}
+test "reopened commands preserve caret across multi-byte Unicode text" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee")
+        defer h.r.close()
+        key_in(mut h, 107, WITH_CMD)
+        // Send real Unicode scalar code points: 'é' (0xE9), 'ą' (0x105).
+        batch(mut h, [(ui.engine.EV_TEXT, 0, 0, 0x00E9), (ui.engine.EV_TEXT, 0, 0, 0x0105)])
+        key_in(mut h, 63234)
+        let t = shrike.app.Turn {}
+        let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+        shrike.app.finish_turn(mut h.r, mut h.app, mut t)
+        put(mut h, ui.engine.EV_KEY, 111, 0, WITH_CMD)
+        let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+        shrike.app.finish_turn(mut h.r, mut h.app, mut t)
+        put(mut h, ui.engine.EV_BLUR, 0, 0)
+        put(mut h, ui.engine.EV_FOCUS, 0, 0)
+        put(mut h, ui.engine.EV_KEY_UP, 27, 0)
+        put(mut h, ui.engine.EV_TEXT, 0, 0x1F600)
+        let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+        shrike.app.finish_turn(mut h.r, mut h.app, mut t)
+        let query = if h.app.palette is .Some(p) { p.query.clone() } else { "closed" }
+        std.test.assert_eq("unicode query", query, "é\u{1f600}ą")
     }
 }

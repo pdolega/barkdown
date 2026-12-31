@@ -7,7 +7,7 @@ priv const ZOOM_STEP: i64 = 15
 priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, mut cmds: ui.Cmds<shrike.view.Msg>) {
     match command {
         .NewFile => app.add(shrike.document.Document.blank())
-        .OpenFile => app.queue(.Open)
+        .OpenFile => app.queue(.Open(0))
         .Save => app.queue(.Save)
         .SaveAs => app.queue(.SaveAs)
         .CloseFile => app.queue(.Close)

@@ -132,7 +132,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     step = move quitting
                     continue
                 }
-                t.is_held = app.waits_to_land()
+                t.is_held = app.waits_to_land() || app.is_opening()
                 if t.is_held { return false }
                 r.reconcile_wakes()
                 r.begin_post_route()
@@ -172,9 +172,9 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     give_back(mut lease.session.scene, mut app, typing)
                 }
                 t.laid_out = false
-                if app.is_going() {
-                    // What comes after it is for the place it leads to, and stays in line
-                    // until that has the keyboard.
+                if app.is_going() || app.is_opening() {
+                    // What comes after it is for the place it leads to or for after the
+                    // dialog, and stays in line until that has settled.
                     t.is_held = true
                     r.abort_turn()
                     return false

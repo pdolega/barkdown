@@ -41,12 +41,13 @@ pub fn App.close_palette(mut app: App) {
     app.files[app.active].scroll.wait_for_focus()
 }
 
-/// Shows `p` again, which a file dialog had closed, with the caret where it was.
-pub fn App.reopen_palette(mut app: App, move p: Palette) {
+/// Shows `behind` again, which a file dialog had closed, with the caret it had.
+pub fn App.reopen_palette(mut app: App, move behind: PaletteBehind, field: ui.Id) {
     if app.has_box() { return }
+    app.files[app.active].close_language()
     // Keys that came with the shortcut may have changed the text since that was noted.
-    if !app.box_caret.fits(p.query) { app.box_caret = FieldCaret {} }
-    app.palette = .Some(move p)
+    app.box_caret = if behind.caret.of == field && behind.caret.fits(behind.palette.query) { behind.caret } else { FieldCaret {} }
+    app.palette = .Some(move behind.palette)
     app.files[app.active].scroll.wait_for_focus()
 }
 

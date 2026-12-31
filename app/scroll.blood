@@ -335,7 +335,7 @@ fn go_on_typing(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
 priv fn put_caret(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     if app.file().scroll.focus_turns > 0 { return }
     let is_back = std.mem.replace(mut app.back_to_find, .No) != .No
-    let was = if shrike.view.list_field(app) == .Some(w.focused()) { app.box_caret } else if is_back && is_in_find(w, app) && app.find_caret.of == w.focused() && app.is_find_caret_valid() { app.find_caret } else { return }
+    let was = if shrike.view.list_field(app) == .Some(w.focused()) && app.box_caret.of == w.focused() { app.box_caret } else if is_back && is_in_find(w, app) && app.find_caret.of == w.focused() && app.is_find_caret_valid() { app.find_caret } else { return }
     if was.caret is .None { return }
     w.eph.caret = was.caret
     w.eph.selection = was.selection

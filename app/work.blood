@@ -7,11 +7,12 @@ namespace shrike.app
 pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys.Fs, ui.desktop.Host } {
     match job.work {
         .ReadClipboard | .WriteClipboard(_) => return
-        .Open => {
-            let behind = std.mem.replace(mut app.palette_behind, .None)
+        .Open(token) => {
+            let behind = app.take_palette_behind(token)
             let picked = ask_open(mut app)
-            if picked.is_empty() && behind is .Some(p) { app.reopen_palette(p.clone()) }
-            return open_all(mut app, picked)
+            let opened = open_paths(mut app, picked)
+            if !opened && behind is .Some(saved) { app.reopen_palette(move saved, shrike.view.palette_field()) }
+            return
         }
         .Go { back } => return go(mut app, back)
         .Close => return leave(mut app, .Some(job.file))
@@ -63,6 +64,11 @@ pub fn paste(mut app: shrike.state.App, file: u64, text: str) {
 /// Opens `paths` beside the files that are open already and shows the first of
 /// them. The ones that cannot be opened are named and change nothing.
 pub fn open_all(mut app: shrike.state.App, paths: Vec<str>) needs { std.sys.Fs } {
+    let _ = open_paths(mut app, paths)
+}
+
+/// Same as `open_all`, answering whether at least one file opened or was already open.
+priv fn open_paths(mut app: shrike.state.App, paths: Vec<str>) -> bool needs { std.sys.Fs } {
     let here = app.here()
     let first: Option<u64> = .None
     let failed: Vec<str> = []
@@ -76,6 +82,7 @@ pub fn open_all(mut app: shrike.state.App, paths: Vec<str>) needs { std.sys.Fs }
     }
     if !failed.is_empty() { app.status = std.text.join(failed, "; ") }
     let _ = app.departed(move here)
+    first is .Some(_)
 }
 
 /// Goes to where the user jumped from, or forward again, and opens the file there if
