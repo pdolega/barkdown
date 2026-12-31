@@ -23,10 +23,16 @@ static NSString *ns_str(const uint8_t *text, size_t len) {
     return [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding];
 }
 
-size_t shrike_build_info(uint8_t *out, size_t len) {
-    size_t n = MIN(strlen(SHRIKE_BUILD), len);
-    memcpy(out, SHRIKE_BUILD, n);
+// Writes as much of `text` as there is room for. Gives how long that is.
+static size_t give(NSString *text, uint8_t *out, size_t cap) {
+    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+    size_t n = MIN(data.length, cap);
+    [data getBytes:out length:n];
     return n;
+}
+
+size_t shrike_build_info(uint8_t *out, size_t len) {
+    @autoreleasepool { return give(@SHRIKE_BUILD, out, len); }
 }
 
 // Started from a terminal, the app goes on in a process of its own, so the
@@ -88,9 +94,8 @@ void shrike_find_assets(void) {
 // --- One window for all files -------------------------------------------------
 
 // Paths given to later launches or by Finder, NUL after each, until the loop
-// takes them.
+// takes them. There is something, though maybe nothing in it, once one has called.
 static NSMutableData *handed;
-static bool was_called;
 
 // The loop sleeps until something happens in the window.
 static void wake_loop(void) {
@@ -101,7 +106,6 @@ static void wake_loop(void) {
 static void take_in(NSData *paths) {
     if (!handed) handed = [NSMutableData data];
     if (paths) [handed appendData:paths];
-    was_called = true;
     wake_loop();
 }
 
@@ -207,15 +211,14 @@ bool shrike_listen(const uint8_t *name, size_t name_len) {
 
 // Whether another launch called since the last time, and how long its paths are.
 bool shrike_was_called(uint64_t *len) {
-    bool called = was_called;
-    was_called = false;
     *len = handed.length;
-    return called;
+    return handed != nil;
 }
 
-void shrike_take_handed(uint8_t *out, size_t len) {
+size_t shrike_take_handed(uint8_t *out, size_t len) {
     [handed getBytes:out length:len];
-    [handed replaceBytesInRange:NSMakeRange(0, MIN(len, handed.length)) withBytes:NULL length:0];
+    handed = nil;
+    return len;
 }
 
 // The one that `ui` opened; dialogs are windows too.
@@ -239,22 +242,11 @@ void shrike_come_forward(void) {
     [NSApp activateIgnoringOtherApps:YES];
 }
 
-@protocol ShrikeKeyWindow <NSObject>
-- (void)makeKeyAndOrderFront:(id)sender;
-@end
-@interface NSWindow (ShrikeKeyWindow) <ShrikeKeyWindow>
-@end
-
 // A file dialog is a window of its own, and it had the keyboard. AppKit is not run
 // by `[NSApp run]` here and does not always give that back to the window behind:
 // typing would go nowhere until a click.
 static _Thread_local uint32_t keyboard_asked;
-static _Thread_local uint32_t keyboard_taken;
-static void give_keyboard(id<ShrikeKeyWindow> win) {
-    if (!win) return;
-    keyboard_taken++;
-    [win makeKeyAndOrderFront:nil];
-}
+static void give_keyboard(NSWindow *win) { [win makeKeyAndOrderFront:nil]; }
 
 void shrike_take_keyboard(void) {
     keyboard_asked++;
@@ -266,25 +258,23 @@ void shrike_take_keyboard(void) {
 }
 
 // For the tests: how often the dialog layer asked to restore the keyboard, and
-// whether a real target is told so while nil is ignored. A real NSWindow can only
+// whether a target is told so, once, while nil is ignored. A real NSWindow can only
 // be made on the main thread.
 uint32_t shrike_keyboard_taken(void) { return keyboard_asked; }
 
-@interface ShrikeTryWindow : NSObject <ShrikeKeyWindow>
-@property bool isKey;
+@interface ShrikeTryWindow : NSObject
+@property uint32_t told;
 @end
 @implementation ShrikeTryWindow
-- (void)makeKeyAndOrderFront:(id)sender { (void)sender; self.isKey = true; }
+- (void)makeKeyAndOrderFront:(id)sender { (void)sender; self.told++; }
 @end
 
 bool shrike_try_keyboard(void) {
     @autoreleasepool {
-        uint32_t before = keyboard_taken;
-        give_keyboard(nil);
-        if (keyboard_taken != before) return false;
         ShrikeTryWindow *win = [ShrikeTryWindow new];
-        give_keyboard(win);
-        return win.isKey && keyboard_taken == before + 1;
+        give_keyboard(nil);
+        give_keyboard((id)win);
+        return win.told == 1;
     }
 }
 
@@ -435,13 +425,6 @@ static NSString *keys_of(NSMenuItem *item) {
     return [NSString stringWithFormat:@"%@%@%@%@%@", m & NSEventModifierFlagControl ? @"ctrl+" : @"", m & NSEventModifierFlagCommand ? @"cmd+" : @"", m & NSEventModifierFlagOption ? @"opt+" : @"", m & NSEventModifierFlagShift ? @"shift+" : @"", c && (c < 0x20 || c > 0x7E) ? [NSString stringWithFormat:@"%04X", c] : item.keyEquivalent];
 }
 
-static size_t give(NSString *text, uint8_t *out, size_t cap) {
-    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
-    size_t n = MIN(data.length, cap);
-    [data getBytes:out length:n];
-    return n;
-}
-
 // For the tests: the keys that both items from the config show now.
 size_t shrike_try_menu_keys(uint8_t *out, size_t cap) {
     @autoreleasepool { return give([NSString stringWithFormat:@"%@ | %@", keys_of(headings_item), keys_of(shortcuts_item)], out, cap); }
@@ -579,10 +562,8 @@ uint64_t shrike_format_count(uint64_t n, const uint8_t *locale, size_t locale_le
         NSNumberFormatter *format = [NSNumberFormatter new];
         format.numberStyle = NSNumberFormatterDecimalStyle;
         if (locale_len) format.locale = [NSLocale localeWithLocaleIdentifier:ns_str(locale, locale_len)];
-        NSData *text = [[format stringFromNumber:@(n)] dataUsingEncoding:NSUTF8StringEncoding];
-        if (text.length > cap) return 0;
-        [text getBytes:out length:text.length];
-        return text.length;
+        NSString *text = [format stringFromNumber:@(n)];
+        return [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > cap ? 0 : give(text, out, cap);
     }
 }
 

@@ -32,7 +32,7 @@ extern service Mac {
     fn listen(name: [u8]) -> bool = "shrike_listen"
     /// Another launch, or Finder, has called; `len` bytes of paths wait.
     fn was_called(mut len: u64) -> bool = "shrike_was_called"
-    fn take_handed(mut out: [u8]) = "shrike_take_handed"
+    fn take_handed(mut out: [u8]) -> u64 = "shrike_take_handed"
     fn come_forward() = "shrike_come_forward"
     /// Gives the window the keyboard again after a dialog.
     fn take_keyboard() = "shrike_take_keyboard"
@@ -76,19 +76,19 @@ priv fn start() needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.
     Mac.find_assets()
     let app = start_page()
     app.home = home
-    app.build = running_build()
+    app.build = shrike.state.Build.from_text(text_from(BUILD_INFO) { mut out => Mac.build_info(mut out) })
     // Without a home folder there is no place for the settings.
     app.configure(shrike.config.load(config), if config.starts_with("/") { config } else { "" })
     if !paths.is_empty() { open_all(mut app, paths) }
     run(move app, name)
 }
 
-/// Which build this is.
-priv fn running_build() -> shrike.state.Build needs { Mac } {
-    let raw = std.bytes.Bytes.zeroed(BUILD_INFO)
-    let out: [u8] = raw.slice_mut(0, BUILD_INFO)
-    let len = Mac.build_info(mut out)
-    shrike.state.Build.from_text(std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "")
+/// What `write` puts into `room` bytes, of which it answers how many it took. "" when
+/// that is no text.
+priv fn text_from(room: u64, write: |mut [u8]| -> u64) -> str {
+    let raw: Vec<u8> = []
+    let _ = raw.write_zeroed_u8(room, write)
+    std.text.from_utf8(raw) ?? ""
 }
 
 /// An app showing the welcome text, with the caret on a fresh line below it.
@@ -104,10 +104,7 @@ pub fn start_page() -> shrike.state.App {
 priv fn open_handed(mut app: shrike.state.App) -> bool needs { Mac, std.sys.Fs } {
     let len: u64 = 0
     if !Mac.was_called(mut len) { return false }
-    let raw = std.bytes.Bytes.zeroed(len)
-    let out: [u8] = raw.slice_mut(0, len)
-    Mac.take_handed(mut out)
-    let paths = (raw.to_str() ?? "").split("\0").filter { p => !p.is_empty() }
+    let paths = text_from(len) { mut out => Mac.take_handed(mut out) }.split("\0").filter { p => !p.is_empty() }
     if !paths.is_empty() { open_all(mut app, paths) }
     Mac.come_forward()
     true

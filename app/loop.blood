@@ -258,10 +258,8 @@ priv fn write_count(mut app: shrike.state.App, locale: str, anew: bool) -> bool 
 /// `n` as `locale` writes it, or as the user has it set when that is empty.
 fn format_count(n: u64, locale: str) -> str needs { Mac } {
     // The longest `u64` with three bytes for each digit and separator is 78.
-    let raw = std.bytes.Bytes.zeroed(128)
-    let out: [u8] = raw.slice_mut(0, 128)
-    let len = Mac.format_count(n, std.bytes.of_str(locale), mut out)
-    if len == 0 { "${n}" } else { std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "${n}" }
+    let text = text_from(128) { mut out => Mac.format_count(n, std.bytes.of_str(locale), mut out) }
+    if text.is_empty() { "${n}" } else { text }
 }
 
 /// What the pointer looks like where it is now.
