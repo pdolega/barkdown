@@ -1118,12 +1118,29 @@ test "a file handed over by another app ends the search" {
         let n = trail(d).0
         shrike.app.open_all(mut d.app, ["/d/a.md"])
         settle(mut d)
-        hit(mut d, .Char { ch: 'f' }, CMD)
+        // Its box is still open and has the keyboard.
+        assert d.w.focused() == shrike.view.find_id()
         hit(mut d, .Char { ch: 'a' }, CMD)
         say(mut d, "a2")
         assert d.app.file().doc.selection() == .Some((3, 5)) && trail(d) == (n + 2, 0)
         go_back(mut d)
         assert d.app.file().doc.selection() == .Some((0, 2)) && title(d) == "a.md"
+    }
+}
+test "a search that goes on from where the user clicked is another jump" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open("cat\n\n${lines(2)}mid\n\ncat dog")
+        find_it(mut d, "cat")
+        let n = trail(d).0
+        let _ = click_word(mut d, "mid")
+        let was = d.app.file().doc.selection()
+        assert was != .Some((0, 3))
+        click(mut d, shrike.view.find_id())
+        hit(mut d, .Char { ch: 'a' }, CMD)
+        say(mut d, "dog")
+        assert drawn(d.app.file().doc).contains("«dog»") && trail(d) == (n + 1, 0)
+        go_back(mut d)
+        assert d.app.file().doc.selection() == was
     }
 }
 test "deleting everything and not keeping that leaves the places in the file" {
