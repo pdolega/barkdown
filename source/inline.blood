@@ -41,31 +41,21 @@ pub fn pair_at(text: str, from: u64, at: u64, to: u64) -> Option<Pair> {
 /// Every pair and unit in `from..to`, outer before inner.
 pub fn pairs_in(text: str, from: u64, to: u64) -> Vec<Pair> {
     let out: Vec<Pair> = []
-    collect_pairs(text, from, to, mut out)
-    out
-}
-
-priv fn collect_pairs(text: str, from: u64, to: u64, mut out: Vec<Pair>) {
     let i = from
     while i < to {
-        if text.byte(i) == '\\' {
-            i += 2
-            continue
-        }
         let unit = unit_end(text, from, i, to)
         if unit > i {
             out.push(Pair { open: i, inner: i, inner_end: unit, end: unit, kind: .Unit })
             i = unit
-            continue
+        } else if pair_at(text, from, i, to) is .Some(p) {
+            out.push(p)
+            if !p.is_literal() { out.append_move(pairs_in(text, p.inner, p.inner_end)) }
+            i = p.end
+        } else {
+            i += step_over(text, i)
         }
-        let .Some(p) = pair_at(text, from, i, to) else {
-            i += 1
-            continue
-        }
-        out.push(p)
-        if !p.is_literal() { collect_pairs(text, p.inner, p.inner_end, mut out) }
-        i = p.end
     }
+    out
 }
 
 priv fn code_pair(text: str, at: u64, to: u64) -> Option<Pair> {
