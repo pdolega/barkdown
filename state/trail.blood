@@ -145,8 +145,7 @@ priv fn is_same_span(a: Option<(u64, u64)>, b: Option<(u64, u64)>) -> bool { a =
 priv fn OpenFile.land(mut f: OpenFile, stop: Stop) {
     f.close_language()
     f.in_find = false
-    f.dragging = false
-    f.pressed = .None
+    f.let_go()
     f.goal_x = .None
     f.doc.compose("", 0)
     f.doc.put_back(stop.selection)

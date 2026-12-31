@@ -28,8 +28,7 @@ pub fn App.open_palette(mut app: App) {
     let ix = app.active
     app.box_caret = FieldCaret {}
     app.files[ix].close_language()
-    app.files[ix].dragging = false
-    app.files[ix].pressed = .None
+    app.files[ix].let_go()
     app.files[ix].doc.compose("", 0)
     app.search_palette("")
 }

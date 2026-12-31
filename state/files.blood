@@ -83,8 +83,7 @@ pub fn App.turn_to(mut app: App, ix: u64) {
     if ix >= app.files.len() { return }
     if ix != app.active {
         // What was half done with the pointer or an input method stays behind.
-        app.files[app.active].dragging = false
-        app.files[app.active].pressed = .None
+        app.files[app.active].let_go()
         app.files[app.active].doc.compose("", 0)
         app.files[app.active].close_language()
         app.active = ix
@@ -125,6 +124,12 @@ priv fn page_changed(mut app: App) {
     if app.on_page != app.file().id { app.back_to_find = .No }
     app.reveal = true
     app.files[app.active].scroll.wait_for_focus()
+}
+
+/// The press that was held is over.
+pub fn OpenFile.let_go(mut f: OpenFile) {
+    f.dragging = false
+    f.pressed = .None
 }
 
 /// Nothing was ever written on this page.

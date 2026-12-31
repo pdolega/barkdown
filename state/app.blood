@@ -188,8 +188,7 @@ pub fn App.set_reading(mut app: App, reading: bool) {
 priv fn OpenFile.set_reading(mut f: OpenFile, reading: bool) {
     f.reading = reading
     f.close_language()
-    f.dragging = false
-    f.pressed = .None
+    f.let_go()
     f.doc.compose("", 0)
     if !reading { f.doc.make_typable() }
     // There is nothing to replace while reading.

@@ -92,7 +92,7 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
         .Do(command) => run_command(mut app, command, mut cmds)
         .Queue(work) => {
             // The press that asked for it is over.
-            let_go(mut app.files[app.active])
+            app.files[app.active].let_go()
             app.queue(move work)
         }
         .Language(language) => if !app.is_reading() { on_language(mut app.files[app.active], language, mut cmds) }
@@ -117,7 +117,7 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
             // Blocks that turned into source under a Shift+click may have moved the
             // caret out of sight. While it was held, the text had to stay.
             if !app.is_reading() && app.file().pressed is .Some(_) { app.files[app.active].scroll.reveal_caret() }
-            let_go(mut app.files[app.active])
+            app.files[app.active].let_go()
         }
         .Hover { target } => app.hover = move target
         .SwitchTo { file } => if app.find_file(file) is .Some(ix) { app.switch_to(ix) }
@@ -138,12 +138,6 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
         .StayOpen => app.leaving = .None
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
     }
-}
-
-/// The press that was held is over.
-priv fn let_go(mut f: shrike.state.OpenFile) {
-    f.dragging = false
-    f.pressed = .None
 }
 
 priv fn reading_hint(app: shrike.state.App) -> str {
@@ -328,7 +322,7 @@ priv fn on_language(mut f: shrike.state.OpenFile, msg: shrike.view.LanguageMsg, 
 /// The box keeps the keyboard while matches are walked through or replaced.
 priv fn on_find(mut f: shrike.state.OpenFile, move msg: shrike.view.FindMsg, mut cmds: ui.Cmds<shrike.view.Msg>) {
     f.close_language()
-    let_go(mut f)
+    f.let_go()
     let .Some(find) = std.mem.replace(mut f.find, .None) else { return }
     match move msg {
         .Query { text } => {
