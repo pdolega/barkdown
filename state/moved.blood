@@ -32,7 +32,7 @@ fn follow(old: Headings, new: Headings) -> Vec<Option<u64>> {
             for k in alike[std.num.min(rank - std.num.min(rank, NEAR), alike.len())..std.num.min(rank + NEAR + 1, alike.len())] { good.insert(k, SAME_NAME) }
         }
         for b in block..end {
-            if blocks[b] is .Some(to) && over[to] is .Some(k) && (b > block || new.all[k].block == to) {
+            if blocks.get_cloned(b) is .Some(.Some(to)) && over[to] is .Some(k) && (b > block || new.all[k].block == to) {
                 good.insert(k, (good.lookup(k) ?? 0) + (if b > block { SAME_TEXT / (end - block - 1) } else { SAME_BLOCK }))
             }
         }
@@ -46,6 +46,17 @@ fn follow(old: Headings, new: Headings) -> Vec<Option<u64>> {
         out[i] = .Some(k)
         taken[k] = true
     }
+    // As many as before between two pairs only got another name and text, unless one of
+    // them came from elsewhere or is of another level.
+    let (first, from) = (0u64, 0u64)
+    for i in 0..out.len() + 1 {
+        let to = if i == out.len() { taken.len() } else { out[i] ?? continue }
+        if from < to && !taken[from..to].any({ is => is }) && [h.level for h in old.all[first..i]] == [h.level for h in new.all[from..to]] {
+            for k in from..to { out[first + k - from] = .Some(k) }
+        }
+        first = i + 1
+        from = to + 1
+    }
     out
 }
 
@@ -55,7 +66,7 @@ priv fn end_of(h: Headings, i: u64) -> u64 { if i + 1 < h.all.len() { h.all[i + 
 /// Which block of `new` each of `old` is: those that are there once in both, and the same
 /// ones next to them.
 priv fn same_blocks(old: Headings, new: Headings) -> Vec<Option<u64>> {
-    let (a, b): ([u64], [u64]) = (old.blocks, new.blocks)
+    let (a, b): ([BlockStamp], [BlockStamp]) = (old.blocks, new.blocks)
     let (n, m) = (a.len(), b.len())
     let most = std.num.min(n, m)
     let (head, tail) = (0u64, 0u64)
@@ -71,8 +82,8 @@ priv fn same_blocks(old: Headings, new: Headings) -> Vec<Option<u64>> {
     let to: Vec<Option<u64>> = [.None for _ in a]
     let taken = [false for _ in b]
     let there = single(b)
-    for (print, at) in single(a).entries() {
-        if at is .Some(i) && there.lookup(print) is .Some(.Some(k)) {
+    for (block, at) in single(a).entries() {
+        if at is .Some(i) && there.lookup(block) is .Some(.Some(k)) {
             to[i] = .Some(k)
             taken[k] = true
         }
@@ -89,9 +100,9 @@ priv fn same_blocks(old: Headings, new: Headings) -> Vec<Option<u64>> {
     to
 }
 
-/// Where each number is, but none for one that is there more than once.
-priv fn single(blocks: [u64]) -> Map<u64, Option<u64>> {
-    let out = Map.new<u64, Option<u64>>()
+/// Where each block is, but none for one that is there more than once.
+priv fn single(blocks: [BlockStamp]) -> Map<BlockStamp, Option<u64>> {
+    let out = Map.new<BlockStamp, Option<u64>>()
     for i in 0..blocks.len() {
         let is_first = !out.contains(blocks[i])
         out.insert(blocks[i], if is_first { .Some(i) } else { .None })
@@ -99,7 +110,7 @@ priv fn single(blocks: [u64]) -> Map<u64, Option<u64>> {
     out
 }
 
-priv fn tie(a: [u64], b: [u64], i: u64, k: u64, mut to: Vec<Option<u64>>, mut taken: Vec<bool>) {
+priv fn tie(a: [BlockStamp], b: [BlockStamp], i: u64, k: u64, mut to: Vec<Option<u64>>, mut taken: Vec<bool>) {
     if to[i] is .Some(_) || taken[k] || a[i] != b[k] { return }
     to[i] = .Some(k)
     taken[k] = true

@@ -72,7 +72,7 @@ priv struct Pin {
 @derive(Copy, Eq, Hash)
 struct BlockStamp { h1: u64, h2: u64 }
 
-priv fn BlockStamp.of(b: shrike.blocks.Block, text: [u8]) -> BlockStamp {
+fn BlockStamp.of(b: shrike.blocks.Block, text: [u8]) -> BlockStamp {
     let bytes = text[b.start..b.end]
     BlockStamp { h1: std.hash.wyhash(bytes, 0), h2: std.hash.wyhash(bytes, 0x9e3779b97f4a7c15) / 2 * 2 + (if b.defines { 1 } else { 0 }) }
 }

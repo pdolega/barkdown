@@ -8,10 +8,9 @@ pub struct Headings {
     pub list: List<u64> = List {}
     /// The one of `all` that the user is at; none above the first.
     pub current: Option<u64> = .None
-    /// The text they are from, and a number for each of its blocks: equal ones are the
-    /// same.
+    /// The text they are from, and its blocks once that took the place of another.
     version: u64
-    blocks: Vec<u64>
+    blocks: Vec<BlockStamp> = []
 }
 
 /// What a heading without a text is called.
@@ -76,10 +75,7 @@ priv fn OpenFile.heading_here(f: OpenFile, all: Vec<shrike.blocks.Heading>) -> O
 
 // --- The box ------------------------------------------------------------------
 
-fn Headings.of(doc: shrike.document.Document) -> Headings {
-    let text: [u8] = doc.text
-    Headings { all: shrike.blocks.headings(doc.blocks, doc.text), version: doc.version, blocks: [std.hash.wyhash(text[b.start..b.end], 0) for b in doc.blocks] }
-}
+fn Headings.of(doc: shrike.document.Document) -> Headings { Headings { all: shrike.blocks.headings(doc.blocks, doc.text), version: doc.version } }
 
 /// Opens the box with every heading in it, the one that the user is at chosen.
 pub fn App.open_headings(mut app: App) {
@@ -162,6 +158,8 @@ pub fn App.refresh_headings(mut app: App) {
 /// Goes on with the headings that `f` has now.
 priv fn Headings.take(mut h: Headings, f: OpenFile) {
     let old = std.mem.replace(mut h, Headings.of(f.doc))
+    if old.blocks.is_empty() && f.page.version == old.version { old.blocks = f.page.stamps.clone() }
+    h.blocks = [BlockStamp.of(b, f.doc.text) for b in f.doc.blocks]
     let to = follow(old, h)
     let hits = h.matching(old.list.query)
     let is_hit = [false for _ in h.all]

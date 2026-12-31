@@ -453,6 +453,18 @@ test "a reload that changes several places keeps the choice among headings of th
         assert picked == "H2 Dup | H2 Dup | [H2 Dup]"
     }
 }
+test "a chosen heading that another program splits in two stays chosen" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# Intro\n\n# Draft chapter\n\n# End\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H1 Draft chapter]")
+        rewritten(mut d, "# Intro\n\n# Draft\nchapter\n\n# End\n")?
+        assert listed(d).replace("*", "") == "H1 Intro | [H1 Draft] | H1 End"
+        hit(mut d, .Enter, PLAIN)
+        assert d.app.file().doc.caret_block() == .Some(1)
+    }
+}
 test "when the chosen heading is gone, one of the same name far away does not take its place" {
     provide { std.sys.MemFs } {
         let d = with_texts([("a.md", "# A\n\ntext\n\n# Dup\n\n# Neighbour\n\na\n\nb\n\nc\n\nd\n\n# Dup\n\nend\n")])?
