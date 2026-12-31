@@ -7,7 +7,12 @@ namespace shrike.app
 pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys.Fs, ui.desktop.Host } {
     match job.work {
         .ReadClipboard | .WriteClipboard(_) => return
-        .Open => return open_all(mut app, ask_open(mut app))
+        .Open => {
+            let behind = std.mem.replace(mut app.palette_behind, .None)
+            let picked = ask_open(mut app)
+            if picked.is_empty() && behind is .Some(p) { app.reopen_palette(p.clone()) }
+            return open_all(mut app, picked)
+        }
         .Close => return leave(mut app, .Some(job.file))
         .Quit => return leave(mut app, .None)
         .SaveFirst => return save_asked(mut app)

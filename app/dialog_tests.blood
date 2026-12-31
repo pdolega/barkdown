@@ -81,7 +81,7 @@ test "after Cmd+O is cancelled, typing goes on where it was" {
         had = focused_in(mut s)
         cancel_open(mut s, "nt")
         assert focused_in(mut s) == had && s.app.switcher is .Some(b) && b.query == "ant"
-        // Among the commands, which only go once a file is open.
+        // Among the commands.
         let p = held("ant bee")
         defer p.r.close()
         click_on(mut p, "bee")
@@ -90,10 +90,44 @@ test "after Cmd+O is cancelled, typing goes on where it was" {
         had = focused_in(mut p)
         cancel_open(mut p, "om")
         assert focused_in(mut p) == had && p.app.palette is .Some(c) && c.query == "zoom" && p.app.file().doc.text == "ant bee"
-        write("/d/a.md", "cow")?
-        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/d/a.md"]))
-        key_in(mut p, 111, WITH_CMD)
-        assert p.app.palette is .None && p.app.file().doc.text == "cow"
+        // With the caret inside the word, and once more.
+        key_in(mut p, 63234)
+        cancel_open(mut p, "x")
+        assert p.app.palette is .Some(e) && e.query == "zooxm"
+        // Backspace and the shortcut at once, from the end.
+        for _ in 0..2 { key_in(mut p, 63235) }
+        at_once(mut p, [(127, 0), (127, 0), (111, WITH_CMD)])
+        type_in(mut p, "x")
+        assert p.app.palette is .Some(g) && g.query == "zoox"
+        key_in(mut p, 27)
+        type_in(mut p, "y")
+        assert p.app.palette is .None && p.app.file().doc.text == "ant ybee"
+    }
+}
+test "keys right behind a file chosen over the commands reach the text or the find box" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for in_find in [false, true] {
+            let app = showing("ant bee")
+            app.files[0].doc.file.path = .Some("/d/a.md")
+            write("/d/a.md", "ant bee")?
+            let h = running(move app)
+            defer h.r.close()
+            click_on(mut h, "bee")
+            if in_find {
+                key_in(mut h, 102, WITH_CMD)
+                type_in(mut h, "ac")
+                key_in(mut h, 63234)
+            }
+            key_in(mut h, 107, WITH_CMD)
+            // The file that is shown already.
+            ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/d/a.md"]))
+            cancel_open(mut h, "xy")
+            assert h.app.palette is .None && h.app.files.len() == 1
+            if in_find { assert sought(h) == "axyc" } else { assert h.app.file().doc.text == "ant xybee" }
+            // The next dialog has nothing to bring back.
+            cancel_open(mut h, "")
+            assert h.app.palette is .None
+        }
     }
 }
 test "after Cmd+O is cancelled, a page that is read has the keyboard as before" {
