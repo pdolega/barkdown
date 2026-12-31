@@ -57,8 +57,7 @@ priv fn editor_reply(app: shrike.state.App, e: shrike.document.Editor, layout: E
         .Leave => hover_reply(app.hover, .None)
         .Up { .. } | .Cancel => .Send(Msg.DragEnd)
         // Rows are nothing to the language field.
-        .Key { .. } if app.file().language_field() is .Some(_) => typing_reply(ev.kind, ev.mods)
-        .Key { key, .. } => {
+        .Key { key, .. } if app.file().language_field() is .None => {
             let is_row_step = ev.mods == (ui.Mods { shift: true }) && (key is .Up | .Down)
             if is_row_step && row_target(app.file().doc, e, layout, key is .Down) is .Some(to) { return .Send(Msg.Edit(.SelectTo { at: to, goal_x: layout.goal_x })) }
             row_key_reply(layout, key, ev.mods)
@@ -83,10 +82,8 @@ priv fn row_target(doc: shrike.document.Document, e: shrike.document.Editor, lay
         if rows[std.num.max(k, was)].start > rows[std.num.min(k, was)].end + 1 { return .None }
         // The blank rows between two blocks are no place to stop, but for the
         // one the selection began on.
-        let (from, to) = (e.start + rows[k].start, e.start + rows[k].end)
-        let anchor = e.start + e.sel.anchor
-        let has_anchor = anchor >= from && anchor <= to
-        if doc.is_between(to) && !has_anchor { continue }
+        let has_anchor = e.sel.anchor >= rows[k].start && e.sel.anchor <= rows[k].end
+        if doc.is_between(e.start + rows[k].end) && !has_anchor { continue }
         let at = e.start + shrike.layout.offset_on_row(rows, k, layout.goal_x, layout.serif)
         // Nor is what a block is indented by.
         return .Some(if has_anchor { at } else { doc.past_blank(at) })
