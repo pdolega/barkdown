@@ -31,6 +31,8 @@ pub struct Whereabouts {
     view: Visible = Visible { top: 0.0, offset: 0.0, height: 0.0 }
     /// How much of the visible part a box covers, from its upper edge.
     covered: f32 = 0.0
+    /// The caret is in sight.
+    pub sees_caret: bool = false
 }
 
 /// How far below the upper edge of the page a heading is put.
@@ -46,7 +48,7 @@ pub fn OpenFile.note_whereabouts(mut f: OpenFile, view: Visible, covered: f32, b
     let caret = f.caret()
     let w = f.whereabouts
     let at_caret = caret != w.caret || w.at_caret && (by_app || view.offset == w.view.offset)
-    f.whereabouts = Whereabouts { at_caret, caret, view, covered }
+    f.whereabouts = Whereabouts { at_caret, caret, view, covered, sees_caret: w.sees_caret }
 }
 
 /// The page went from offset `from` to `to` without anything on screen moving.

@@ -142,6 +142,15 @@ pub fn Document.take_file(mut d: Document) -> bool needs { std.sys.Fs } {
     }
 }
 
+/// What it does to places in the text that the edits which are not saved go.
+pub fn Document.shifts_to_file(d: Document) -> Vec<Shift> {
+    let .Some(known) = d.file.known else { return [] }
+    if !d.file.dirty { return [] }
+    let patch = difference(d.text, shrike.source.unix_lines_if_all(std.text.from_utf8_slice(known[..]) ?? ""), 0)
+    if patch.old == patch.new { return [] }
+    shifts_of(by_lines(move patch))
+}
+
 priv fn on_disk(path: str) -> OnDisk needs { std.sys.Fs } {
     try { OnDisk.Text(std.sys.Fs.read_text(path)?) } catch {
         std.Malformed { .. } => OnDisk.Unreadable

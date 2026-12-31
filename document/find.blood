@@ -86,6 +86,14 @@ pub fn Find.label(f: Find) -> str {
 /// Whether the current match is what is selected, for the user to see.
 pub fn Find.is_showing(f: Find, d: Document) -> bool { f.shown is .Some(_) && f.shown == d.selection() }
 
+/// Something else selected another place: when that is a match, it is the one shown.
+pub fn Find.catch_up(mut f: Find, d: Document) {
+    let .Some((anchor, caret)) = d.selection() else { return }
+    let .Some(at) = f.hits.find_index({ hit => hit.0 == anchor && hit.1 == caret }) else { return }
+    f.at = at
+    f.shown = d.selection()
+}
+
 /// Replaces the match shown and goes on to the next. When another place is
 /// selected, it only shows the next match: nothing is replaced unseen.
 pub fn Find.replace(mut f: Find, mut d: Document) {

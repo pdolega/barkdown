@@ -80,7 +80,7 @@ pub enum Work {
     KeepMine
     LoadTheirs
     FollowLink(str)
-    /// Back to where the user was, or forward again.
+    /// Back to where the user was, or forward again, in a file that was closed.
     Go { back: bool }
     Close
     Quit

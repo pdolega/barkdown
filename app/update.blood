@@ -5,14 +5,15 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
     let had_box = app.has_box()
     app.follow_edits()
     let is_query = msg is .Find(.Query { .. })
-    let goes_on = is_query && app.is_searching()
+    let goes_on = is_query && app.trail.searching
+    // The pointer may pass over a link meanwhile.
+    if !is_query && !(msg is .Hover { .. }) { app.trail.searching = false }
     if goes_on || !may_jump(app, msg) { handle(mut app, move msg, mut cmds) } else {
         let here = app.here()
         handle(mut app, move msg, mut cmds)
         let has_jumped = app.departed(move here)
-        if is_query { app.note_searching(has_jumped) }
+        if is_query { app.trail.searching = has_jumped }
     }
-    if goes_on { app.note_searching(true) }
     // Keys that wait behind the one that closed a box are for what is there now. The find
     // box gets the keyboard from `give_find_back`: asking for it would lose the caret.
     if had_box && !app.has_box() && app.file().scroll.focus_turns > 0 && !is_find_next(app) { cmds.focus(shrike.view.focus_in_sight(app)) }

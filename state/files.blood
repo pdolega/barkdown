@@ -33,6 +33,8 @@ pub struct OpenFile {
     pub pressed: Option<(f32, f32)> = .None
     /// The x that a selection made with Shift+Up and Shift+Down keeps.
     pub goal_x: Option<f32> = .None
+    /// The text that the places on the trail are in.
+    followed: u64 = 1
     /// The file on disk as it was last read in the background.
     pub seen: Option<shrike.paths.Stamp> = .None
 }
@@ -50,7 +52,6 @@ pub fn App.find_file(app: App, id: u64) -> Option<u64> { app.files.find_index({ 
 /// the start page, makes room for it.
 pub fn App.add(mut app: App, move doc: shrike.document.Document) {
     let reading = app.config.reading && doc.file.path is .Some(_)
-    if doc.file.path is .Some(path) { app.trail.opened(app.next_id, path) }
     let fresh = OpenFile { id: app.next_id, doc, reading }
     app.next_id += 1
     if app.file().is_untouched() {
@@ -102,7 +103,7 @@ pub fn App.step(mut app: App, forward: bool) {
 pub fn App.remove(mut app: App, ix: u64) {
     app.follow_edits()
     let .Some(gone) = app.files.try_remove(ix) else { return }
-    app.trail.closed(gone.id, gone.doc.file.path)
+    app.trail.closed(gone)
     for p in gone.pictures { app.free_picture(p) }
     if app.files.is_empty() {
         app.files.push(OpenFile { id: app.next_id, doc: shrike.document.Document.blank() })

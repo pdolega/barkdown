@@ -10,6 +10,8 @@ pub struct Document {
     pub file: File = File {}
     /// Counts changes of the text, so others can tell when there was one.
     pub version: u64 = 1
+    /// Which text this is: undo brings back the number along with the text.
+    pub text_id: u64 = 1
     /// What was edited since somebody last took these, who keeps places in the text.
     pub shifts: Vec<Shift> = []
     history: History = History {}
@@ -22,9 +24,10 @@ pub struct Document {
 @derive(Copy)
 pub struct Shift { pub at: u64, pub gone: u64, pub come: u64 }
 
-/// Where the place `x` is after that.
-pub fn Shift.follow(s: Shift, x: u64) -> u64 {
-    if x < s.at { x } else if x >= s.at + s.gone { x - s.gone + s.come } else { s.at + std.num.min(x - s.at, s.come) }
+/// Where the place `x` is after that. What comes right there comes before it, or
+/// after it when `x` is an `end`.
+pub fn Shift.follow(s: Shift, x: u64, end: bool = false) -> u64 {
+    if x < s.at || end && x == s.at { x } else if x >= s.at + s.gone { x - s.gone + s.come } else { s.at + std.num.min(x - s.at, s.come) }
 }
 
 /// How many changes `kept` goes back. The page is drawn after one or two.
@@ -165,7 +168,6 @@ priv fn apply(mut d: Document, change: Vec<Patch>) {
     let at: u64 = 0
     for p in change {
         out.push(d.text[at..p.at])
-        d.shifts.push(Shift { at: out.len(), gone: p.old.len(), come: p.new.len() })
         let place = shrike.blocks.Place { from: p.at, old_to: p.at + p.old.len(), new_from: out.len(), new_to: out.len() + p.new.len() }
         if !places.is_empty() && p.at - at < APART {
             let last = places.len() - 1
@@ -190,6 +192,20 @@ priv fn apply(mut d: Document, change: Vec<Patch>) {
     d.kept.push(shrike.blocks.update_places(mut d.blocks, d.text, out, places))
     d.text = move out
     d.version += 1
+    d.text_id = d.version
+    d.shifts.append_move(shifts_of(change))
+}
+
+/// The patches of one change as edits one after the other.
+priv fn shifts_of(change: Vec<Patch>) -> Vec<Shift> {
+    let out: Vec<Shift> = []
+    let (gone, come) = (0u64, 0u64)
+    for p in change {
+        out.push(Shift { at: p.at + come - gone, gone: p.old.len(), come: p.new.len() })
+        gone += p.old.len()
+        come += p.new.len()
+    }
+    out
 }
 
 /// Puts `new` in place of `start..end`, as an edit that is to be saved.

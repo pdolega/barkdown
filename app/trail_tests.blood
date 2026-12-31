@@ -473,7 +473,7 @@ test "a caret on a blank line, or on the fresh one at the end, comes back there"
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let text = "one\n\n\n\ntwo\n\n# Far"
         let d = open(text)
-        d.app.files[0].doc.put_back(.Some((5, 5)), false)
+        d.app.files[0].doc.put_back(.Some((5, 5)))
         settle(mut d)
         assert drawn(d.app.file().doc) == "one\n\n‸\n\ntwo\n\n# Far"
         jump_to(mut d, "Far")
@@ -519,7 +519,7 @@ test "several steps in one turn go as far as one after the other" {
 /// the text, and how far its top is above.
 fn edge_in(h: Held) -> (u64, f64) {
     let f = h.app.file()
-    if f.page.edge(f.whereabouts.view) is .Some(e) { (e.at, e.above) } else { (0, 0.0) }
+    if f.edge() is .Some(e) { (e.at, e.above) } else { (0, 0.0) }
 }
 test "in the window loop Back and Forward put the page where it was, also one never drawn there" {
     provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
@@ -536,7 +536,7 @@ test "in the window loop Back and Forward put the page where it was, also one ne
             tap(mut h, page.x + page.w / 2.0, page.y + 200.0)
             wheel_to(mut h, offset_in(mut h) + 700.0)
             let (left, chosen) = (edge_in(h), h.app.file().doc.selection())
-            assert left.0 > 0
+            assert left.0 > 0 && (is_reading || chosen is .Some(_))
             let first = h.app.file().id
             shrike.app.open_all(mut h.app, ["/d/b.md"])
             h.r.invalidate(ui.app.MAIN)
@@ -628,4 +628,327 @@ test "a place in the text follows edits before it, at it and around it" {
     let at: u64 = 16
     for shift in d.shifts { at = shift.follow(at) }
     assert d.text == "horse a horse b horse c" && at == 22 && d.text[at..] == "c"
+}
+
+// --- What was typed goes where it was meant to --------------------------------
+
+test "in the window loop what is typed right after Cmd+[ goes into the file it leads to" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_closed in [false, true] {
+            write("/d/a.md", "alpha")?
+            write("/d/b.md", "bravo")?
+            let app = showing("")
+            shrike.app.open_all(mut app, ["/d/a.md"])
+            let h = running(move app)
+            defer h.r.close()
+            let page = page_in(mut h)
+            tap(mut h, page.x + page.w / 2.0, page.y + page.h / 2.0)
+            assert h.app.file().doc.selection() is .Some(_)
+            let first = h.app.file().id
+            shrike.app.open_all(mut h.app, ["/d/b.md"])
+            h.r.invalidate(ui.app.MAIN)
+            run_turns(mut h)
+            if is_closed {
+                h.app.work.push(shrike.state.Job { file: first, work: .Close })
+                run_turns(mut h)
+            }
+            assert h.app.files.len() == (if is_closed { 1u64 } else { 2 })
+            tap(mut h, page.x + page.w / 2.0, page.y + page.h / 2.0)
+            key_in(mut h, 97, 1)
+            assert h.app.file().doc.selection() == .Some((0, 5))
+            batch(mut h, [(ui.engine.EV_KEY, 1, 91, 0), (ui.engine.EV_TEXT, 0, 0, 120), (ui.engine.EV_TEXT, 0, 0, 121)])
+            run_turns(mut h)
+            assert h.app.file().name() == "a.md" && h.app.file().doc.text.replace("\n", "") == "alphaxy"
+            assert read("/d/b.md") == "bravo"
+            for f in h.app.files { assert f.name() == "a.md" || f.doc.text == "bravo" }
+        }
+    }
+}
+
+// --- Searching ----------------------------------------------------------------
+
+test "another search is another jump, after going back and after closing the box" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for has_gone_back in [true, false] {
+            let d = open("start\n\ncat dog cat")
+            click_block(mut d, 0)
+            find_it(mut d, "cat")
+            if has_gone_back {
+                hit(mut d, .Enter, PLAIN)
+                go_back(mut d)
+                assert trail(d) == (1, 1)
+            }
+            hit(mut d, .Escape, PLAIN)
+            hit(mut d, .Char { ch: 'f' }, CMD)
+            hit(mut d, .Char { ch: 'a' }, CMD)
+            say(mut d, "dog")
+            assert drawn(d.app.file().doc).contains("«dog»") && trail(d) == (2, 0)
+            go_back(mut d)
+            assert d.app.file().doc.selection() == .Some((7, 10))
+        }
+    }
+}
+test "the find box counts from the match that Back leads to" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open("cat dog cat")
+        click_block(mut d, 0)
+        find_it(mut d, "cat")
+        hit(mut d, .Enter, PLAIN)
+        assert count(d) == "2 of 2"
+        go_back(mut d)
+        assert count(d) == "1 of 2"
+        hit(mut d, .Char { ch: 'g' }, CMD)
+        assert count(d) == "2 of 2" && d.app.file().doc.selection() == .Some((8, 11))
+    }
+}
+test "showing a match that is in sight already is no jump, a heading that goes to the top is one" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_texts([("a.md", "${lines(40)}needle\n\n${lines(40)}"), ("b.md", "other")])?
+        find_it(mut d, "needle")
+        next(mut d)
+        go_back(mut d)
+        assert trail(d) == (1, 1)
+        wheel(mut d, 5.0)
+        hit(mut d, .Char { ch: 'g' }, CMD)
+        assert trail(d) == (1, 1)
+        let e = open(chapters(30))
+        put_caret_in(mut e, 50, 0)
+        let start = sight(e)
+        jump_to(mut e, "Chapter 5")
+        assert !sees(e, start) && is_at_top(e, 50) && trail(e) == (1, 0)
+        go_back(mut e)
+        assert sees(e, start)
+    }
+}
+
+// --- Texts that come back -----------------------------------------------------
+
+test "undo and redo bring the places back with the text" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for how in ["deleted", "other"] {
+            write("/d/x.md", chapters(30))?
+            let d = open("")
+            d.app.config.autosave = false
+            shrike.app.open_all(mut d.app, ["/d/x.md"])
+            settle(mut d)
+            put_caret_in(mut d, 53, 2)
+            let was = sight(d)
+            jump_to(mut d, "Chapter 15")
+            if how == "deleted" {
+                hit(mut d, .Char { ch: 'a' }, CMD)
+                hit(mut d, .Backspace, PLAIN)
+            } else {
+                write("/d/x.md", "short")?
+                let _ = shrike.app.check_files(mut d.app)
+            }
+            settle(mut d)
+            assert shown_text(d).len() < 6
+            hit(mut d, .Char { ch: 'z' }, CMD)
+            assert shown_text(d) == chapters(30)
+            // Once more there and back.
+            hit(mut d, .Char { ch: 'z' }, CMD_SHIFT)
+            hit(mut d, .Char { ch: 'z' }, CMD)
+            assert shown_text(d) == chapters(30)
+            go_back(mut d)
+            assert sees(d, was)
+        }
+    }
+}
+test "edits that were not kept do not move the places in a file" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for key in ["drop", "save"] {
+            write("/d/x.md", chapters(30))?
+            write("/d/y.md", "other")?
+            let d = open("")
+            d.app.config.autosave = false
+            shrike.app.open_all(mut d.app, ["/d/y.md", "/d/x.md"])
+            settle(mut d)
+            d.app.switch_to(1)
+            settle(mut d)
+            put_caret_in(mut d, 155, 3)
+            let (_, caret) = d.app.file().doc.selection() ?? (0, 0)
+            jump_to(mut d, "Chapter 1")
+            say(mut d, "extra")
+            close_shown(mut d)
+            answer(mut d, key)
+            assert title(d) == "y.md"
+            go_back(mut d)
+            assert title(d) == "x.md"
+            while trail(d).0 > 0 { go_back(mut d) }
+            let more: u64 = if key == "save" { 5 } else { 0 }
+            assert d.app.file().doc.text.len() == chapters(30).len() + more
+            assert d.app.file().doc.selection() == .Some((caret + more, caret + more))
+        }
+    }
+}
+test "a file opened again through a link has its places" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, ui.desktop.Host.Memory } {
+        let dir = std.r#test.TempDir.with_prefix("shrike")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (a, b, link) = (dir.join("a.md")?, dir.join("b.md")?, dir.join("link.md")?)
+        std.sys.write_text(a, chapters(20))?
+        std.sys.write_text(b, "other")?
+        std.sys.Fs.symlink(a, link)?
+        let d = open("")
+        shrike.app.open_all(mut d.app, [link.clone()])
+        settle(mut d)
+        put_caret_in(mut d, 33, 2)
+        let (_, caret) = d.app.file().doc.selection() ?? (0, 0)
+        let first = d.app.file().id
+        shrike.app.open_all(mut d.app, [b.clone()])
+        d.app.work.push(shrike.state.Job { file: first, work: .Close })
+        work(mut d)
+        shrike.app.open_all(mut d.app, [a.clone()])
+        settle(mut d)
+        d.app.files[d.app.active].doc.replace([(0, 0)], "new\n\n")
+        go_back(mut d)
+        go_back(mut d)
+        assert d.app.files.len() == 2 && d.app.file().doc.selection() == .Some((caret + 5, caret + 5))
+    }
+}
+test "a place that Forward leads to follows edits, and its file opens again" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        next(mut d)
+        put_caret_in(mut d, 20, 2)
+        let (_, caret) = d.app.file().doc.selection() ?? (0, 0)
+        go_back(mut d)
+        d.app.files[1].doc.replace([(0, 0)], "new\n\n")
+        save_behind(mut d, d.app.files[1].id)
+        d.app.work.push(shrike.state.Job { file: d.app.files[1].id, work: .Close })
+        work(mut d)
+        assert d.app.files.len() == 1 && trail(d) == (0, 1)
+        go_forward(mut d)
+        assert title(d) == "b.md" && d.app.file().doc.selection() == .Some((caret + 5, caret + 5))
+        // Another file is a new way, too.
+        go_back(mut d)
+        assert trail(d) == (0, 1)
+        next(mut d)
+        assert trail(d) == (1, 0)
+    }
+}
+
+// --- In sight again -----------------------------------------------------------
+
+test "Back shows the caret though the text is larger, the window lower or the block longer now" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for how in ["zoom", "low", "longer", "scrolled"] {
+            let d = open(if how == "longer" { "${lines(20)}${"word ".repeat(300)}\n\n${lines(20)}# Far\n\n${lines(40)}" } else { "${lines(60)}# Far\n\n${lines(40)}" })
+            put_caret_in(mut d, 20, 2)
+            wheel(mut d, if how == "scrolled" { 900.0 } else { -20.0 })
+            let was = sight(d)
+            assert d.app.file().whereabouts.sees_caret == (how != "scrolled")
+            jump_to(mut d, "Far")
+            match how {
+                "zoom" => { for _ in 0..4 { hit(mut d, .Char { ch: '=' }, CMD) } }
+                "low" => send(mut d, ui.Input.Resize { width: 800.0, height: 300.0 })
+                "longer" => { let at = d.app.file().doc.blocks[20].start; d.app.files[0].doc.replace([(at, at)], "more ".repeat(400)) }
+                _ => ()
+            }
+            settle(mut d)
+            go_back(mut d)
+            // Where the user had scrolled away from the caret, it stays away.
+            if how == "scrolled" { assert sees(d, was) } else { assert d.app.file().whereabouts.sees_caret }
+        }
+    }
+}
+test "Back never leaves the caret under the find box" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open("${"text ".repeat(9)}\n\n${lines(50)}needle\n\n${lines(20)}")
+        put_caret_in(mut d, 0, 25)
+        find_it(mut d, "needle")
+        go_back(mut d)
+        assert d.app.file().doc.selection() == .Some((25, 25)) && d.app.file().find is .Some(_)
+        let box = rect(d, shrike.view.find_box())
+        let line = if d.app.file().doc.editor is .Some(e) { rect(d, shrike.view.caret_id(shrike.view.editor_id(e))) } else { box }
+        assert line.h > 0.0 && line.y >= box.y + box.h
+    }
+}
+test "a place is kept as well when the page was not drawn since the text changed, or never" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write("/d/x.md", chapters(40))?
+        let d = open("")
+        d.app.config.reading = true
+        shrike.app.open_all(mut d.app, ["/d/x.md"])
+        settle(mut d)
+        wheel(mut d, 2000.0)
+        let was = sight(d)
+        write("/d/x.md", "${chapters(40)}more")?
+        let _ = shrike.app.check_files(mut d.app)
+        follow(mut d.app, "#chapter-25")
+        settle(mut d)
+        go_back(mut d)
+        assert sees(d, was)
+        let e = open("")
+        e.app.config.reading = true
+        shrike.app.open_all(mut e.app, ["/d/x.md"])
+        follow(mut e.app, "#chapter-25")
+        settle(mut e)
+        assert topmost(e) > 200
+        go_back(mut e)
+        assert topmost(e) == 0 && scrolled(e) == 0.0
+    }
+}
+
+// --- Selections ---------------------------------------------------------------
+
+test "a selection comes back as it was, from either end, with blank lines and fences" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for text in ["one\n\ntwo\n\nthree", "\nalpha\n\nbravo\n\n", "```txt\ncode\n```", "a\n\n```\ncode\n```\n\nb"] {
+            let n = text.len()
+            for (anchor, caret) in [(0u64, n), (n, 0), (0, 5), (5, 0), (2, 4), (4, 2)] {
+                write("/d/x.md", text)?
+                write("/d/y.md", "other")?
+                let d = open("")
+                shrike.app.open_all(mut d.app, ["/d/x.md", "/d/y.md"])
+                d.app.files[0].doc.put_back(.Some((anchor, caret)))
+                settle(mut d)
+                assert d.app.file().doc.selection() == .Some((anchor, caret))
+                next(mut d)
+                go_back(mut d)
+                assert d.app.file().doc.selection() == .Some((anchor, caret)) && !d.app.file().doc.file.dirty
+            }
+        }
+        // As the keys select, too.
+        let d = with_texts([("x.md", "\nalpha\n\n```txt\ncode\n```\n\n"), ("y.md", "other")])?
+        click_block(mut d, 0)
+        hit(mut d, .Char { ch: 'a' }, CMD)
+        hit(mut d, .Char { ch: 'a' }, CMD)
+        let all = d.app.file().doc.selection()
+        assert all is .Some(_)
+        next(mut d)
+        go_back(mut d)
+        assert d.app.file().doc.selection() == all
+        say(mut d, "x")
+        assert !shown_text(d).contains("code")
+    }
+}
+test "what is written right after a selection is no part of it when that comes back" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (anchor, caret) in [(0u64, 8u64), (8, 0)] {
+            let d = open("original\n\n${lines(40)}# Far\n\n${lines(20)}")
+            d.app.files[0].doc.put_back(.Some((anchor, caret)))
+            settle(mut d)
+            jump_to(mut d, "Far")
+            d.app.files[0].doc.replace([(8, 8)], " newly written")
+            go_back(mut d)
+            assert drawn(d.app.file().doc).starts_with("«original» newly written")
+        }
+    }
+}
+test "Back changes no text, not even that of a code block emptied by another program" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write("/d/x.md", "```\nx\n```\n\n${lines(40)}# Far\n\n${lines(20)}")?
+        let d = open("")
+        shrike.app.open_all(mut d.app, ["/d/x.md"])
+        settle(mut d)
+        put_caret_in(mut d, 0, 1)
+        jump_to(mut d, "Far")
+        let now = "```\n```\n\n${lines(40)}# Far\n\n${lines(20)}"
+        write("/d/x.md", now)?
+        let _ = shrike.app.check_files(mut d.app)
+        settle(mut d)
+        go_back(mut d)
+        assert shown_text(d) == now && !d.app.file().doc.file.dirty
+    }
 }

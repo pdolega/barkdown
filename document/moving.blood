@@ -46,14 +46,20 @@ priv fn reach(mut d: Document, to: u64) -> Option<u64> {
     // would break it.
     if is_inside && home == block_at(d, caret) && is_closed_fence(d, home) { caret = std.num.clamp(caret, a, b) }
     if from == caret { return .Some(caret) }
-    let hi = std.num.max(from, caret)
-    let first = block_at(d, std.num.min(from, caret))
+    select_exactly(mut d, from, caret)
+    .None
+}
+
+/// Selects from `anchor` to `caret`, which are apart, and nothing but that: blank
+/// lines and the fences of code, too, unless it is all inside one block's text.
+priv fn select_exactly(mut d: Document, anchor: u64, caret: u64) {
+    let (lo, hi) = (std.num.min(anchor, caret), std.num.max(anchor, caret))
+    let first = block_at(d, lo)
     let last = block_at(d, hi)
-    let is_one = first == last && is_inside && caret >= a && caret <= b
+    let (a, b) = edit_range(d, first)
     // From a blank line before the first block, when it began on one, and up to one
     // after the last block, when it ends there.
-    select_in(mut d, if is_one { editor_on(d, first, 0) } else { editor_over(d, first, last, std.num.min(d.blocks[first].start, from), std.num.max(content_end(d, last), hi)) }, from, caret)
-    .None
+    select_in(mut d, if first == last && lo >= a && hi <= b { editor_on(d, first, 0) } else { editor_over(d, first, last, std.num.min(d.blocks[first].start, lo), std.num.max(content_end(d, last), hi)) }, anchor, caret)
 }
 
 /// `select_to` for a press on block `block`, which `to` is in. The page knows the
@@ -201,14 +207,14 @@ pub fn Document.point_at(mut d: Document, at: u64) {
     d.history.streak = .None
 }
 
-/// Selects what was selected before, as far as the text still goes. That may be on
-/// blank lines, and on the fresh one at the end. `looking` never touches the text.
-pub fn Document.put_back(mut d: Document, was: Option<(u64, u64)>, looking: bool) {
+/// Selects what was selected before, as far as the text still goes, also on blank
+/// lines and on the fresh one at the end. It never touches the text.
+pub fn Document.put_back(mut d: Document, was: Option<(u64, u64)>) {
     let .Some((anchor, caret)) = was else { return d.leave() }
+    d.history.streak = .None
     let end = d.text.len()
     let (from, to) = (d.text.floor_char_boundary(std.num.min(anchor, end)), d.text.floor_char_boundary(std.num.min(caret, end)))
-    if from != to { d.select(from, to) } else if looking { d.point_at(to) } else if caret > end { d.enter_end() } else { place(mut d, to) }
-    d.history.streak = .None
+    if d.blocks.is_empty() { let _ = d.enter(0, to) } else if from != to { select_exactly(mut d, from, to) } else if caret > end { d.enter_end() } else if to > content_end(d, block_at(d, to)) { place(mut d, to) } else { d.point_at(to) }
 }
 
 /// Gives an empty code block that the caret is in a line to type on: without one
