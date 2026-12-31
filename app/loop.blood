@@ -23,6 +23,8 @@ struct Turn {
     /// The shortcuts that the menu bar shows for the headings and for the page of
     /// shortcuts.
     menu_keys: Option<(str, str)> = .None
+    /// What had the keyboard when the page of shortcuts opened, and what should have had it.
+    covered: Option<(Typing, ui.Id)> = .None
     /// What a screen reader was last told about the list in a box.
     told: str = ""
     /// What the pictures were last gathered for: a file, its text and its place.
@@ -51,7 +53,7 @@ priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.Window
         show_window(mut r, app)
         if !t.has_window {
             t.has_window = load_fonts(mut r, mut app)
-            if t.has_window { Mac.setup_window(name) }
+            if t.has_window { Mac.setup_window(r.window_handle(ui.app.MAIN), name) }
         }
         if t.has_window { show_keys(app, mut t) }
         let is_gone = pump(mut r, mut app, mut t)
@@ -82,7 +84,10 @@ fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrik
     if chosen & 1 != 0 { open_about(mut app) }
     // The menu takes the shortcut before the window sees that: opens the box or closes it.
     if chosen & 8 != 0 { on(mut app, .Do(.JumpToHeading), mut ui.Cmds.new<shrike.view.Msg>()) }
-    if chosen & 16 != 0 { on(mut app, .Do(.KeyboardShortcuts), mut ui.Cmds.new<shrike.view.Msg>()) }
+    if chosen & 16 != 0 && r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
+        defer r.restore_slot(slot, move lease)
+        turn_shortcuts(mut lease.session.scene, mut app, mut t, mut ui.Cmds.new<shrike.view.Msg>())
+    }
     if is_handed || chosen != 0 {
         t.laid_out = false
         redraw(mut r)
@@ -156,7 +161,12 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     note_find_caret(lease.session.scene, mut app)
                 }
                 settle_page(mut app)
-                on(mut app, move msg, mut cmds)
+                if msg is .Do(.KeyboardShortcuts) && slot is .Some(ix) && move r.take_slot(ix) is .Some(lease) {
+                    defer r.restore_slot(ix, move lease)
+                    turn_shortcuts(mut lease.session.scene, mut app, mut t, mut cmds)
+                } else {
+                    on(mut app, move msg, mut cmds)
+                }
                 if is_press && t.typing is .Some(typing) && slot is .Some(ix) && move r.take_slot(ix) is .Some(lease) {
                     defer r.restore_slot(ix, move lease)
                     give_back(mut lease.session.scene, mut app, typing)
@@ -284,10 +294,25 @@ fn open_about(mut app: shrike.state.App) {
     if !app.about { on(mut app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>()) }
 }
 
-/// What was opened or closed was drawn just now, and the keys that wait are for what has
-/// the keyboard now already, also when that was chosen in the menu bar.
+/// Opens the page of shortcuts or closes it. The keyboard goes back to where it was at
+/// once, with the caret: the next key may be there already.
+priv fn turn_shortcuts(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn, mut cmds: ui.Cmds<shrike.view.Msg>) {
+    if !app.shortcuts {
+        let is_boxed = app.switcher is .Some(_) || app.headings is .Some(_) || app.about
+        let target = shrike.view.focus_target(app)
+        t.covered = if is_boxed { .None } else if typing_in(w, app) is .Some(typing) { .Some((typing, target)) } else { .None }
+    }
+    on(mut app, .Do(.KeyboardShortcuts), mut cmds)
+    if !app.shortcuts && std.mem.replace(mut t.covered, .None) is .Some((typing, target)) && target == shrike.view.focus_target(app) {
+        hold_typing(mut w, typing)
+        app.back_to_find = false
+    }
+}
+
+/// The list of headings or the page of shortcuts was drawn just now, and the keys that
+/// wait are for that already, also when it was opened in the menu bar.
 priv fn hand_over(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) {
-    if app.file().scroll.focus_turns == 0 { return }
+    if app.headings is .None && !app.shortcuts || app.file().scroll.focus_turns == 0 { return }
     if r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
         defer r.restore_slot(slot, move lease)
         focus_box(mut lease.session.scene, mut app)

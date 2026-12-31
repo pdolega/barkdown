@@ -56,9 +56,7 @@ priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, m
         }
         .KeyboardShortcuts => if app.leaving is .None {
             app.show_shortcuts(!app.shortcuts)
-            // What is typed right after goes to where the keyboard is now.
-            let id = shrike.view.focus_target(app)
-            if !id.is_none() { cmds.focus(id) }
+            if app.shortcuts { cmds.focus(shrike.view.shortcuts_id()) }
         }
         .CycleWidth => app.config.width = app.config.width.next()
         .ZoomIn => app.config.zoom_by(ZOOM_STEP)

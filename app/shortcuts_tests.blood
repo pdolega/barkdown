@@ -353,6 +353,11 @@ test "the menu bar follows the config, each item with its own keys" {
         }
     }
 }
+/// Several events that come in one go, in a loop that goes on.
+fn at_once(mut h: Held, mut t: shrike.app.Turn, events: [(u32, u32, i32, i32)]) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    for (kind, mods, a, b) in events { put(mut h, kind, a, b, mods) }
+    turns(mut h, mut t)
+}
 test "what is typed right after the page closes goes into the text" {
     provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for way in ["escape", "keys", "menu"] {
@@ -361,7 +366,7 @@ test "what is typed right after the page closes goes into the text" {
             let t = shrike.app.Turn {}
             turns(mut h, mut t, 12)
             click_in(mut h, 400, 95)
-            key_in(mut h, 47, 1)
+            at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 47, 0)])
             assert h.app.shortcuts
             if way == "menu" {
                 let raw = std.bytes.Bytes.zeroed(1)
@@ -475,5 +480,138 @@ test "the word count stays as long as there is room for it" {
         let (words, sign) = (rect(d, footer.child("words")), rect(d, footer.child("shortcuts")))
         assert is_drawn(d, footer.child("words")) && sign.x + sign.w <= w && words.x + words.w <= sign.x && words.x >= rect(d, footer.child("zoom_in")).x + rect(d, footer.child("zoom_in")).w
         assert words.h < 30.0
+    }
+}
+test "the keys of the menu item come in their turn among the others" {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (keys, ch) in [("cmd+/", 47u32), ("cmd+plus", 43), ("cmd+j", 106)] {
+            let app = configured("one", "keyboard_shortcuts = ${keys}")
+            let h = windowed(move app)
+            defer h.r.close()
+            let t = shrike.app.Turn {}
+            turns(mut h, mut t, 12)
+            click_in(mut h, 400, 95)
+            at_once(mut h, mut t, [(ui.engine.EV_KEY, 2, 63234, 0)])
+            let window = h.r.window_handle(ui.app.MAIN)
+            let _ = shrike.app.Mac.menu_chosen()
+            assert !AppMenu.press(window, std.bytes.of_str(keys), 'u')
+            // It opens before the Backspace, and closes before the x.
+            for (code, says) in [((ui.engine.EV_KEY, 0u32, 127i32, 0i32), "one"), ((ui.engine.EV_TEXT, 0, 0, 120), "onx")] {
+                assert AppMenu.press(window, std.bytes.of_str(keys), ch) && shrike.app.Mac.menu_chosen() == 0
+                at_once(mut h, mut t, [code])
+                assert h.app.shortcuts == (says == "one")
+                std.test.assert_eq(keys, h.app.file().doc.text, says)
+            }
+        }
+    }
+}
+test "keys that come at once with those of the page go where they were meant" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("one")
+        defer h.r.close()
+        let t = shrike.app.Turn {}
+        turns(mut h, mut t, 12)
+        click_in(mut h, 400, 95)
+        at_once(mut h, mut t, [(ui.engine.EV_KEY, 2, 63234, 0)])
+        // It opens before the Backspace, and closes before the x takes what is selected.
+        at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 47, 0), (ui.engine.EV_KEY, 0, 127, 0)])
+        assert h.app.shortcuts && h.app.file().doc.text == "one"
+        at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 47, 0), (ui.engine.EV_TEXT, 0, 0, 120)])
+        assert !h.app.shortcuts
+        std.test.assert_eq("the text", h.app.file().doc.text, "onx")
+    }
+}
+test "the first key after the page goes to a caret that is out of sight" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for pages in [1u64, 6] {
+            let h = held(lines(200))
+            defer h.r.close()
+            let t = shrike.app.Turn {}
+            turns(mut h, mut t, 12)
+            click_in(mut h, 400, 95)
+            for _ in 0..pages { at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 63277, 0)]) }
+            at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 47, 0)])
+            at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 27, 0), (ui.engine.EV_TEXT, 0, 0, 120)])
+            assert h.app.file().doc.text.starts_with("line 0x")
+        }
+    }
+}
+test "the first key after the page goes to the caret of a field" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for wait in [false, true] {
+            let h = held("line line")
+            defer h.r.close()
+            let t = shrike.app.Turn {}
+            turns(mut h, mut t, 12)
+            find_line(mut h, 114)
+            at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 9, 0)])
+            for c in [108i32, 97, 116] { at_once(mut h, mut t, [(ui.engine.EV_TEXT, 0, 0, c)]) }
+            at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 63234, 0)])
+            at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 47, 0)])
+            if wait {
+                put(mut h, ui.engine.EV_KEY, 27, 0)
+                turns(mut h, mut t, 1)
+                put(mut h, ui.engine.EV_TEXT, 0, 115)
+                turns(mut h, mut t)
+            } else {
+                at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 27, 0), (ui.engine.EV_TEXT, 0, 0, 115)])
+            }
+            std.test.assert_eq("the replacement", if h.app.file().find is .Some(f) { f.with.clone() } else { "" }, "last")
+        }
+    }
+}
+test "a link that was pressed when the page opened is not followed" {
+    let d = reading("[one](target.md) two")
+    let at = word_rect(d, "one")
+    assert at.w > 0.0
+    press_at(mut d, at.x + 4.0, at.y + 6.0)
+    call_shortcuts(mut d)
+    release_at(mut d, at.x + 4.0, at.y + 6.0)
+    assert has_shortcuts(d) && d.app.work.is_empty()
+}
+test "a narrow page has its dots, and a screen reader says each line once" {
+    for w in [420.0f32, 1000.0] {
+        let d = shown_shortcuts(configured("one", "find = cmd+j\nzoom_reset = none\nsidebar = on\nsidebar_width = 210"), w, 560.0)
+        let columns = shrike.view.sheet_list_id().child("columns")
+        let (find, normal) = (columns.index(0).index(1).index(2), columns.index(1).index(0).index(6))
+        assert text_of(d, find.child("name")) == "Find" && text_of(d, normal.child("name")) == "Normal size"
+        let (find_keys, normal_keys) = if w < 500.0 { (find.child("below"), normal.child("below")) } else { (find, normal) }
+        assert is_drawn(d, find_keys.child("dot")) && is_drawn(d, normal_keys.child("dot"))
+        assert d.w.a11y.speak(find.child("name")).contains("Command J, changed in your config")
+        assert d.w.a11y.speak(find_keys.child("keys").index(0).child("face").child("cap")).is_empty()
+        assert is_drawn(d, normal_keys.child("none")) && d.w.a11y.speak(normal_keys.child("none")).is_empty()
+    }
+}
+test "the find box under the page is out of reach" {
+    let d = open("one two")
+    find_it(mut d, "one")
+    let box = rect(d, shrike.view.find_id())
+    call_shortcuts(mut d)
+    click_xy(mut d, box.x + 5.0, box.y + 5.0)
+    say(mut d, "x")
+    assert has_shortcuts(d) && d.w.focused() == shrike.view.shortcuts_id()
+    hit(mut d, .Escape, PLAIN)
+    assert d.app.file().find is .Some(f) && f.query == "one" && shown_text(d) == "one two"
+    assert d.w.focused() == shrike.view.find_id()
+}
+test "a key that scrolls and comes right after the shortcut scrolls the page" {
+    provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for by_menu in [false, true] {
+            let app = showing(lines(200))
+            app.set_reading(true)
+            let h = windowed(move app)
+            defer h.r.close()
+            let t = shrike.app.Turn {}
+            turns(mut h, mut t, 12)
+            put(mut h, ui.engine.EV_RESIZE, 420 * 16, 360 * 16)
+            turns(mut h, mut t)
+            if by_menu { assert AppMenu.press(h.r.window_handle(ui.app.MAIN), std.bytes.of_str("cmd+/"), '/') } else { put(mut h, ui.engine.EV_KEY, 47, 0, 1) }
+            at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 63277, 0)])
+            assert h.app.shortcuts
+            assert seen_at(mut h, shrike.view.scroll_id()).1 == 0.0
+            let top: f32 = 0.0
+            with_session(mut h) { s => top = s.scene.scroll_of(shrike.view.sheet_id()) }
+            assert top > 0.0
+        }
     }
 }

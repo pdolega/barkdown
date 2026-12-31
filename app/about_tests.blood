@@ -408,6 +408,9 @@ extern service AppMenu {
     fn choose(at: u64, keys: [u8], mut out: [u8]) -> u64 = "shrike_try_app_menu"
     /// The same for the first item of the View menu, with `keys` as its shortcut.
     fn choose_headings(keys: [u8], mut out: [u8]) -> u64 = "shrike_try_view_menu"
+    /// Presses Cmd and `ch` in `window`, for a menu that has Keyboard Shortcuts with
+    /// `keys`. Whether the menu took them.
+    fn press(window: u64, keys: [u8], ch: u32) -> bool = "shrike_try_menu_press"
     /// The keys that Jump to Heading… and Keyboard Shortcuts show now, after both menus
     /// were made.
     fn keys_now(mut out: [u8]) -> u64 = "shrike_try_menu_keys"

@@ -244,14 +244,17 @@ priv fn travel_step(way: shrike.state.Travel, line: f32, view_h: f32, all_h: f32
     if way.down { step } else { -step }
 }
 
-/// Moves the page of shortcuts, which lies over the text.
+/// Moves the page of shortcuts, which lies over the text. Not by a wheel step: that is
+/// for what is painted there, which right after it opened is still the text.
 priv fn travel_sheet(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, way: shrike.state.Travel) {
     let sheet = shrike.view.sheet_id()
-    let .Some(view) = w.rect_of(sheet) else { return }
-    let .Some(list) = w.rect_of(shrike.view.sheet_list_id()) else { return }
-    if list.h <= view.h { return }
-    scroll_by(mut w, mut app, view, travel_step(way, shrike.view.SHORTCUT_H, view.h, list.h))
-    if way.by is .All { be_there(mut w, sheet) }
+    if w.rect_of(sheet) is .Some(view) && w.rect_of(shrike.view.sheet_list_id()) is .Some(list) {
+        let to = w.scroll_of(sheet) + travel_step(way, shrike.view.SHORTCUT_H, view.h, list.h)
+        scroll_to(mut w, sheet, std.num.clamp(to, 0.0, std.num.max(list.h - view.h, 0.0)))
+    } else {
+        // It is drawn in the next turn.
+        app.files[app.active].scroll.travel = .Some(way)
+    }
 }
 
 /// How far one turn scrolls at most while a drag is held past the edge.
@@ -307,7 +310,7 @@ priv fn retry_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App,
     put_caret(mut w, mut app)
 }
 
-/// Gives the keyboard to what should have it once that is drawn.
+/// Gives the keyboard to the box or the page over the text once that is drawn.
 fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     let id = shrike.view.focus_target(app)
     if id.is_none() || w.focused() == id || w.control(id) is .None { return }

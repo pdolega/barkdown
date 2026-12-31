@@ -137,7 +137,9 @@ pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.Ca
                     v.on_input(|move ev| if ev.kind is .Down { button: .Left, .. } { .Send(if ev.mods.shift && has_caret { to_end } else { below }) } else { .Pass })
                 }
                 draw_scrollbar(app, mut v)
-                if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.headings is .Some(h) { draw_headings(app, h, page_w, mut v) } else if app.palette is .Some(p) { draw_palette(app, p, page_w, mut v) } else if app.about { draw_about(app, page_w, mut v) } else if app.shortcuts { draw_shortcuts(app, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
+                if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.headings is .Some(h) { draw_headings(app, h, page_w, mut v) } else if app.palette is .Some(p) { draw_palette(app, p, page_w, mut v) } else if app.about { draw_about(app, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
+                // What it covers stays there for the first key after it.
+                if app.shortcuts { draw_shortcuts(app, page_w, mut v) }
             }
         }
         if !app.config.problems.is_empty() { draw_problem(app, mut v) }

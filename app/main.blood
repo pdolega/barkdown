@@ -40,7 +40,7 @@ extern service Mac {
     /// Once there is a window: puts it where it was the last time, or on half of the
     /// screen, remembered as `name`. Files dropped on it come in like those of
     /// another launch. Adds our items to the menu bar, too.
-    fn setup_window(name: [u8]) = "shrike_setup_window"
+    fn setup_window(window: u64, name: [u8]) = "shrike_setup_window"
     /// What was chosen there since the last time: 1 for About, 2 for Settings…, 4 for
     /// Reload Configuration, 8 for Jump to Heading…, 16 for Keyboard Shortcuts.
     fn menu_chosen() -> u32 = "shrike_menu_chosen"

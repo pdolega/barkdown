@@ -281,10 +281,28 @@ uint32_t shrike_scrollbar_wish(void) {
 enum { ABOUT = 1, SETTINGS = 2, RELOAD = 4, HEADINGS = 8, SHORTCUTS = 16 };
 static uint32_t menu_chosen;
 
+// The window as `ui` knows it.
+static uint64_t ui_window;
+// Of `ui`: puts an event where the window's own go.
+extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
+
+// Whether `item` was chosen by its keys, and those are with the others typed in the
+// window now. There they come in their turn: the next ones may be there already.
+static bool pass_on_keys(NSMenuItem *item) {
+    NSEvent *e = NSApp.currentEvent;
+    if (e.type != NSEventTypeKeyDown || !(e.modifierFlags & NSEventModifierFlagCommand) || e.window != main_window() || !item.keyEquivalent.length) return false;
+    NSEventModifierFlags m = item.keyEquivalentModifierMask;
+    uint64_t mods = (m & NSEventModifierFlagCommand ? 1 : 0) | (m & NSEventModifierFlagShift ? 2 : 0) | (m & NSEventModifierFlagOption ? 4 : 0) | (m & NSEventModifierFlagControl ? 8 : 0);
+    unichar c = [item.keyEquivalent characterAtIndex:0];
+    enum { KEY = 7 };
+    return blood_ui_post_event(ui_window, KEY, mods, c == NSBackspaceCharacter ? NSDeleteCharacter : c, 0) != 0;
+}
+
 @interface ShrikeMenu : NSObject <NSMenuItemValidation>
 @end
 @implementation ShrikeMenu
 - (void)choose:(NSMenuItem *)item {
+    if (item.tag == SHORTCUTS && pass_on_keys(item)) return;
     menu_chosen |= (uint32_t)item.tag;
     // What these open is in the window, which may be in the Dock.
     if (item.tag & (ABOUT | HEADINGS | SHORTCUTS)) show_window();
@@ -405,6 +423,23 @@ size_t shrike_try_app_menu(uint64_t at, const uint8_t *keys, size_t len, uint8_t
     }
 }
 
+// Presses Cmd and `ch` in `window`, for a menu with our item that has `keys`. Whether
+// the menu took them.
+bool shrike_try_menu_press(uint64_t window, const uint8_t *keys, size_t len, uint32_t ch) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        ui_window = window;
+        NSMenu *menu = [NSMenu new];
+        shortcuts_item = add_item(menu, 0, @"Keyboard Shortcuts", @"", SHORTCUTS);
+        shrike_set_menu_keys(SHORTCUTS, keys, len);
+        unichar c = (unichar)ch;
+        NSString *text = [NSString stringWithCharacters:&c length:1];
+        [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:0 context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:0] atStart:YES];
+        NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskKeyDown untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES];
+        return e && [menu performKeyEquivalent:e];
+    }
+}
+
 size_t shrike_try_view_menu(const uint8_t *keys, size_t len, uint8_t *out, size_t cap) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -451,7 +486,8 @@ static void place_window(NSWindow *win, NSString *name) {
 }
 
 // What there is to do once, as soon as there is a window.
-void shrike_setup_window(const uint8_t *name, size_t len) {
+void shrike_setup_window(uint64_t window, const uint8_t *name, size_t len) {
+    ui_window = window;
     @autoreleasepool {
         NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
         if (menu) setup_menu(menu);
