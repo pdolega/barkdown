@@ -12,9 +12,9 @@ pub struct File {
     /// The file uses Windows line ends; the document's text never does.
     crlf: bool = false
     /// The file's content as last read or written here: anything else found
-    /// there came from another program. Stored without duplicating the text when
-    /// it still matches `Document.text`, else as a dual-seed wyhash digest and length.
-    known: Known = .None
+    /// there came from another program. `.None` while that is `Document.text`,
+    /// which is neither kept twice nor hashed then.
+    known: Option<Digest> = .None
     /// Which text of the document that is, see `Document.text_id`.
     pub text_id: u64 = 1
     /// Which version of the file the text, and the file itself, descend from: 0 for
@@ -42,15 +42,9 @@ pub enum News {
     Conflict
 }
 
+/// The length of a text and two independent 64-bit wyhash digests.
 @derive(Copy, Eq)
-priv enum Known {
-    None
-    /// Matches `Document.text` verbatim (only used when `!crlf`).
-    SameAsText
-    /// Length + two independent 64-bit wyhash digests once the document text
-    /// diverges or uses CRLF.
-    Digest { len: u64, h1: u64, h2: u64 }
-}
+priv struct Digest { len: u64, h1: u64, h2: u64 }
 
 priv const KNOWN_SEED: u64 = 0x9e3779b97f4a7c15
 
@@ -138,7 +132,7 @@ pub fn Document.take_file(mut d: Document) -> bool needs { std.sys.Fs } {
 
 /// What it does to places in the text that the edits which are not saved go.
 pub fn Document.shifts_to_file(d: Document) -> Vec<Shift> needs { std.sys.Fs } {
-    if !d.file.dirty || d.file.known is .None { return [] }
+    if !d.file.dirty { return [] }
     let OnDisk.Text(raw) = on_disk(d) else { return [] }
     if !is_known(d, raw) { return [] }
     let patch = difference(d.text, shrike.source.unix_lines_if_all(raw), 0)
@@ -155,22 +149,21 @@ priv fn on_disk(d: Document) -> OnDisk needs { std.sys.Fs } {
     }
 }
 
-priv fn digest_of(s: str) -> Known {
+priv fn digest_of(s: str) -> Digest {
     let bytes: [u8] = s
-    Known.Digest { len: bytes.len(), h1: std.hash.wyhash(bytes, 0), h2: std.hash.wyhash(bytes, KNOWN_SEED) }
+    Digest { len: bytes.len(), h1: std.hash.wyhash(bytes, 0), h2: std.hash.wyhash(bytes, KNOWN_SEED) }
 }
 
-/// Saves the digest of `d.text` right before `d.text` is replaced, if `known`
-/// was still borrowing `d.text`.
+/// Saves the digest of `d.text` right before that is replaced, if the file holds
+/// the same.
 fn snapshot_known(mut d: Document) {
-    if d.file.known is .SameAsText { d.file.known = digest_of(d.text) }
+    if d.file.path is .Some(_) && d.file.known is .None { d.file.known = .Some(digest_of(d.text)) }
 }
 
 priv fn is_known(d: Document, raw: str) -> bool {
     match d.file.known {
-        .None => false
-        .SameAsText => raw == d.text
-        .Digest { .. } => digest_of(raw) == d.file.known
+        .Some(known) => digest_of(raw) == known
+        .None => raw == d.text
     }
 }
 
@@ -197,7 +190,7 @@ priv fn follow(mut d: Document, raw: str) {
 /// The document and its file hold the same. `raw` is what the file holds, which only
 /// counts where that has other line ends than the text.
 priv fn settle(mut d: Document, raw: str = "") {
-    d.file.known = if d.file.crlf { digest_of(raw) } else { .SameAsText }
+    d.file.known = if d.file.crlf { .Some(digest_of(raw)) } else { .None }
     d.file.text_id = d.text_id
     d.file.disk_epoch = d.file.epoch
     d.file.dirty = false
