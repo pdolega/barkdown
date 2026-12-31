@@ -103,6 +103,7 @@ pub fn App.close_boxes(mut app: App) {
     app.switcher = .None
     app.headings = .None
     app.palette = .None
+    app.palette_behind = .None
     app.about = false
 }
 

@@ -317,11 +317,15 @@ priv fn is_in_find(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool 
 /// box, for when something else has had the keyboard. The first keeps it while its
 /// box is open.
 priv fn note_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
-    let now = shrike.state.FieldCaret { of: w.focused(), caret: w.eph.caret, selection: w.eph.selection }
-    if shrike.view.list_field(app) is .Some(field) {
-        if w.focused() == field { app.box_caret = now } else if app.file().scroll.focus_turns == 0 && app.leaving is .None { app.files[app.active].scroll.wait_for_focus() }
-    }
+    if shrike.view.list_field(app) is .Some(_) && !note_box_caret(w, mut app) && app.file().scroll.focus_turns == 0 && app.leaving is .None { app.files[app.active].scroll.wait_for_focus() }
     note_find_caret(w, mut app)
+}
+
+/// The part of that for the field over a list. False when that has not the keyboard.
+fn note_box_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
+    if shrike.view.list_field(app) != .Some(w.focused()) { return false }
+    app.box_caret = shrike.state.FieldCaret { of: w.focused(), caret: w.eph.caret, selection: w.eph.selection }
+    true
 }
 
 /// The part of that for the find box. Also comes before each message: keys that came with

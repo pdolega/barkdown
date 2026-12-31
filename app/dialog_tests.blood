@@ -143,3 +143,28 @@ test "after Cmd+O is cancelled, a page that is read has the keyboard as before" 
         assert seen_at(mut h, shrike.view.scroll_id()).1 > 100.0
     }
 }
+test "the commands come back with the caret as it was right before Cmd+O, but not over what opened since" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (with, want) in [(LEFT, "abc"), (ALL, "b")] {
+            let h = held("ant bee")
+            defer h.r.close()
+            key_in(mut h, 107, WITH_CMD)
+            type_in(mut h, "ac")
+            at_once(mut h, [with, (111, WITH_CMD)])
+            type_in(mut h, "b")
+            assert h.app.palette is .Some(p) && p.query == want
+        }
+        // Cmd+N, and Cmd+F.
+        for key in [110i32, 102] {
+            let h = held("ant bee")
+            defer h.r.close()
+            click_on(mut h, "bee")
+            key_in(mut h, 107, WITH_CMD)
+            type_in(mut h, "zo")
+            at_once(mut h, [(111, WITH_CMD), (key, WITH_CMD)])
+            type_in(mut h, "x")
+            assert ui.desktop.MemoryDesktopCtrl.open_calls().len() > 0 && h.app.palette is .None
+            if key == 102 { assert sought(h) == "x" } else { assert h.app.file().doc.text == "x" }
+        }
+    }
+}

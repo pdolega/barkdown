@@ -146,6 +146,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if move r.take_slot(slot ?? 0) is .Some(lease) {
                     defer r.restore_slot(slot ?? 0, move lease)
                     note_find_caret(lease.session.scene, mut app)
+                    // That one comes back when the dialog is cancelled.
+                    if msg is .Do(.OpenFile) { let _ = note_box_caret(lease.session.scene, mut app) }
                 }
                 settle_page(mut app)
                 on(mut app, move msg, mut cmds)
