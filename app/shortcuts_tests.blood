@@ -484,7 +484,7 @@ test "the word count stays as long as there is room for it" {
 }
 test "the keys of the menu item come in their turn among the others" {
     provide { shrike.app.Mac, AppMenu, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for (keys, ch) in [("cmd+/", 47u32), ("cmd+plus", 43), ("cmd+j", 106)] {
+        for (keys, ch) in [("cmd+/", 47u32), ("cmd+plus", 43), ("cmd+j", 106), ("cmd+enter", 13)] {
             let app = configured("one", "keyboard_shortcuts = ${keys}")
             let h = windowed(move app)
             defer h.r.close()
@@ -539,7 +539,7 @@ test "the first key after the page goes to a caret that is out of sight" {
 /// Opens or closes the page in one of the ways there are.
 fn turn_by(mut h: Held, mut t: shrike.app.Turn, way: str) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     if way == "footer" {
-        let (at, _) = seen_at(mut h, shrike.view.shortcuts_button_id())
+        let (at, _) = seen_at(mut h, ui.key("root").child("footer").child("shortcuts"))
         let (x, y) = (((at.x + 8.0) * 16.0).to_i32(), ((at.y + 8.0) * 16.0).to_i32())
         // The press and its end come apart, as by hand.
         at_once(mut h, mut t, [(ui.engine.EV_MOVE, 0, x, y), (ui.engine.EV_DOWN, 0, x, y)])
@@ -608,8 +608,6 @@ test "with Cmd+Enter as its shortcut the page opens, and nothing is replaced" {
         at_once(mut h, mut t, [(ui.engine.EV_TEXT, 0, 0, 120)])
         assert AppMenu.press(h.r.window_handle(ui.app.MAIN), std.bytes.of_str("cmd+enter"), 13)
         turns(mut h, mut t)
-        shrike.app.take_calls(mut h.r, mut h.app, mut t)
-        turns(mut h, mut t)
         assert h.app.shortcuts && h.app.file().doc.text == "line line"
     }
 }
@@ -665,6 +663,92 @@ test "a key that scrolls and comes right after the shortcut scrolls the page" {
             let top: f32 = 0.0
             with_session(mut h) { s => top = s.scene.scroll_of(shrike.view.sheet_id()) }
             assert top > 0.0
+        }
+    }
+}
+/// Types `text`, one turn after the other.
+fn type_in(mut h: Held, mut t: shrike.app.Turn, text: str) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    for c in text.chars() { at_once(mut h, mut t, [(ui.engine.EV_TEXT, 0, 0, c.to_i32())]) }
+}
+test "Find and Replace go on where the caret is, wherever the pointer was" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // Keys that move the caret in the field, and what typing an x makes of it.
+        let left = (ui.engine.EV_KEY, 0u32, 63234i32, 0i32)
+        let left_shift = (ui.engine.EV_KEY, 2u32, 63234i32, 0i32)
+        let cases: Vec<(bool, Vec<(u32, u32, i32, i32)>, str)> = [(false, [], "linex"), (false, [left, left, left_shift], "lxne"), (true, [], "latx"), (true, [left], "laxt"), (true, [left, left_shift], "lxt")]
+        for (in_with, moves, makes) in cases {
+            for opened in ["keys", "footer"] {
+                for before in ["", "search"] {
+                    for wait in [0u64, 1, 12] {
+                        let h = held("line line")
+                        defer h.r.close()
+                        let t = shrike.app.Turn {}
+                        turns(mut h, mut t, 12)
+                        click_in(mut h, 400, 95)
+                        // The pointer rests on the keyboard in the footer from now on.
+                        let (at, _) = seen_at(mut h, ui.key("root").child("footer").child("shortcuts"))
+                        let (x, y) = (((at.x + 8.0) * 16.0).to_i32(), ((at.y + 8.0) * 16.0).to_i32())
+                        at_once(mut h, mut t, [(ui.engine.EV_MOVE, 0, x, y)])
+                        at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 114, 0)])
+                        type_in(mut h, mut t, "line")
+                        if in_with {
+                            at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 9, 0)])
+                            type_in(mut h, mut t, "lat")
+                        }
+                        for m in moves { at_once(mut h, mut t, [m]) }
+                        if before == "search" { at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 112, 0)]) }
+                        if opened == "footer" {
+                            at_once(mut h, mut t, [(ui.engine.EV_DOWN, 0, x, y)])
+                            at_once(mut h, mut t, [(ui.engine.EV_UP, 0, x, y)])
+                        } else { at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 47, 0)]) }
+                        assert h.app.shortcuts
+                        put(mut h, ui.engine.EV_KEY, 27, 0)
+                        turns(mut h, mut t, wait)
+                        type_in(mut h, mut t, "x")
+                        let .Some(f) = h.app.file().find else { assert false; return }
+                        std.test.assert_eq("${in_with}, ${moves.len()}, ${opened}, ${before}, ${wait}", if in_with { f.with.clone() } else { f.query.clone() }, makes)
+                    }
+                }
+            }
+        }
+    }
+}
+test "right after Tab the page gives the keyboard back to the field for the replacement" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for opened in ["keys", "footer"] {
+            let h = held("line line")
+            defer h.r.close()
+            let t = shrike.app.Turn {}
+            turns(mut h, mut t, 12)
+            click_in(mut h, 400, 95)
+            at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 114, 0)])
+            type_in(mut h, mut t, "line")
+            at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 9, 0)])
+            turn_by(mut h, mut t, opened)
+            turns(mut h, mut t)
+            at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 27, 0), (ui.engine.EV_TEXT, 0, 0, 120)])
+            assert h.app.file().find is .Some(f) && f.query == "line" && f.with == "x"
+        }
+    }
+}
+test "after a change of mode the first key goes to a caret that is out of sight" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for opened in ["keys", "footer"] {
+            for has_changed in [false, true] {
+                let h = held(lines(200))
+                defer h.r.close()
+                let t = shrike.app.Turn {}
+                turns(mut h, mut t, 12)
+                click_in(mut h, 400, 95)
+                for _ in 0..6 { at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 63277, 0)]) }
+                if has_changed { at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 101, 0)]) }
+                turn_by(mut h, mut t, opened)
+                turns(mut h, mut t)
+                if has_changed { at_once(mut h, mut t, [(ui.engine.EV_KEY, 1, 101, 0)]) }
+                at_once(mut h, mut t, [(ui.engine.EV_KEY, 0, 27, 0), (ui.engine.EV_TEXT, 0, 0, 120)])
+                type_in(mut h, mut t, "z")
+                assert h.app.file().doc.text.starts_with("line 0xz")
+            }
         }
     }
 }

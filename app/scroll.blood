@@ -319,6 +319,18 @@ fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     put_caret(mut w, mut app)
 }
 
+/// Gives the keyboard back to what the page of shortcuts covered, before the next key,
+/// which may be there already.
+fn go_on_typing(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    w.eph.focus = shrike.view.focus_target(app)
+    w.eph.focus_owner = .None
+    app.back_to_find = false
+    if is_in_find(w, app) {
+        w.eph.caret = app.find_caret.caret
+        w.eph.selection = app.find_caret.selection
+    }
+}
+
 /// Puts the caret back in the field that just got the keyboard again.
 priv fn put_caret(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     if app.file().scroll.focus_turns > 0 { return }

@@ -116,9 +116,6 @@ struct Typing {
     by_pointer: bool
 }
 
-/// What takes the keyboard when it is pressed, though what had it should go on.
-priv fn is_pressed(id: ui.Id) -> bool { id == shrike.view.scrollbar_id() || id == shrike.view.shortcuts_button_id() }
-
 /// Comes before `ui` acts on an input. None while the app is about to move the
 /// keyboard elsewhere, such as after a switch to another file.
 fn typing_in(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> Option<Typing> {
@@ -126,18 +123,14 @@ fn typing_in(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> Option<Typi
     .Some(Typing { focus: w.eph.focus, owner: w.eph.focus_owner, caret: w.eph.caret, selection: w.eph.selection, by_pointer: w.eph.pointer_focus })
 }
 
-fn hold_typing(mut w: ui.Scene<shrike.view.Msg>, t: Typing) {
+/// Comes right after a press, so the next key already goes there.
+fn give_back(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, t: Typing) {
+    if w.focused() != shrike.view.scrollbar_id() { return }
     w.eph.focus = t.focus
     w.eph.focus_owner = t.owner
     w.eph.caret = t.caret
     w.eph.selection = t.selection
     w.eph.pointer_focus = t.by_pointer
-}
-
-/// Comes right after a press, so the next key already goes there.
-fn give_back(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, t: Typing) {
-    if w.focused() != shrike.view.scrollbar_id() { return }
-    hold_typing(mut w, t)
     // Nothing to wait for any more.
     app.files[app.active].scroll.focus_turns = 0
 }

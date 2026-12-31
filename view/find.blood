@@ -62,6 +62,8 @@ pub fn find_room(f: shrike.state.OpenFile) -> f32 {
 priv fn draw_find(app: shrike.state.App, f: shrike.document.Find, page_w: f32, mut v: ui.View<Msg>) {
     let look = app.look()
     let width = box_width(page_w)
+    // The menu bar has it for the page of shortcuts, if that is what the user wants.
+    let has_all = app.config.keys_text(.KeyboardShortcuts) != "cmd+enter"
     // Beside the box the page stays in reach.
     v.col("find", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { overlay: true, blocks_input: false }), pad: top_left((page_w - width) / 2.0, BOX_TOP) }) { mut v =>
         v.col("panel", box_panel(width, look, mut v)) { mut v =>
@@ -83,13 +85,13 @@ priv fn draw_find(app: shrike.state.App, f: shrike.document.Find, page_w: f32, m
                     v.field("r", "Replace with", f.with, box_field(f.with, look, mut v), |move text| Msg.Find(.With { text }))
                     keep_shortcuts(app, mut v)
                     v.on_key(.Enter, ui.Mods {}, Msg.Find(.ReplaceOne))
-                    v.on_key(.Enter, ui.Mods { cmd: true }, Msg.Find(.ReplaceAll))
+                    if has_all { v.on_key(.Enter, ui.Mods { cmd: true }, Msg.Find(.ReplaceAll)) }
                     box_keys(f, mut v)
                     button("one", "Replace", Msg.Find(.ReplaceOne), action, mut v)
                     button("all", "All", Msg.Find(.ReplaceAll), action, mut v)
                 }
             }
-            let keys = if f.replacing { "Tab, then Enter replaces, Cmd+Enter all" } else { "Enter next, Shift+Enter previous" }
+            let keys = if f.replacing { "Tab, then Enter replaces${if has_all { ", Cmd+Enter all" } else { "" }}" } else { "Enter next, Shift+Enter previous" }
             draw_hint("In ${app.file().name()}", keys, width, look, mut v)
         }
     }

@@ -23,8 +23,6 @@ struct Turn {
     /// The shortcuts that the menu bar shows for the headings and for the page of
     /// shortcuts.
     menu_keys: Option<(str, str)> = .None
-    /// What had the keyboard when the page of shortcuts opened, and what should have had it.
-    covered: Option<(Typing, ui.Id)> = .None
     /// What a screen reader was last told about the list in a box.
     told: str = ""
     /// What the pictures were last gathered for: a file, its text and its place.
@@ -86,7 +84,7 @@ fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrik
     if chosen & 8 != 0 { on(mut app, .Do(.JumpToHeading), mut ui.Cmds.new<shrike.view.Msg>()) }
     if chosen & 16 != 0 && r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
         defer r.restore_slot(slot, move lease)
-        turn_shortcuts(mut lease.session.scene, mut app, mut t, mut ui.Cmds.new<shrike.view.Msg>())
+        turn_shortcuts(mut lease.session.scene, mut app, mut ui.Cmds.new<shrike.view.Msg>())
     }
     if is_handed || chosen != 0 {
         t.laid_out = false
@@ -146,7 +144,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     defer r.restore_slot(slot, move lease)
                     // A probe is thrown away: the change would never be shown.
                     if !lease.session.scene.draft.is_probe { let _ = write_count(mut app, t.locale, false) }
-                    if lease.session.scene.draft.is_probe && !is_pressed(lease.session.scene.focused()) { t.typing = typing_in(lease.session.scene, app) }
+                    if lease.session.scene.draft.is_probe && lease.session.scene.focused() != shrike.view.scrollbar_id() { t.typing = typing_in(lease.session.scene, app) }
                     give_find_back(mut lease.session.scene, mut app)
                     draw_page(mut lease.session.scene, mut app)
                 }
@@ -163,7 +161,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 settle_page(mut app)
                 if msg is .Do(.KeyboardShortcuts) && slot is .Some(ix) && move r.take_slot(ix) is .Some(lease) {
                     defer r.restore_slot(ix, move lease)
-                    turn_shortcuts(mut lease.session.scene, mut app, mut t, mut cmds)
+                    turn_shortcuts(mut lease.session.scene, mut app, mut cmds)
                 } else {
                     on(mut app, move msg, mut cmds)
                 }
@@ -205,6 +203,8 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
         defer r.restore_slot(slot, move lease)
         let _ = lease.sh.set_cursor(pointer_over(lease.session.scene, app))
         if is_waiting && t.laid_out { after_input(mut lease.session.scene, mut app) }
+        // A caret that moves in a field has nothing drawn again.
+        note_caret(lease.session.scene, mut app)
         let is_news = note_shown(lease.session.scene, mut app)
         run_out = has_run_out(lease.session.scene, app) || is_news
         // After a wheel step, before that is painted.
@@ -294,26 +294,10 @@ fn open_about(mut app: shrike.state.App) {
     if !app.about { on(mut app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>()) }
 }
 
-/// Opens the page of shortcuts or closes it. The keyboard goes back to where it was at
-/// once, with the caret: the next key may be there already.
-priv fn turn_shortcuts(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn, mut cmds: ui.Cmds<shrike.view.Msg>) {
-    if !app.shortcuts {
-        let is_boxed = app.switcher is .Some(_) || app.headings is .Some(_) || app.about
-        let target = shrike.view.focus_target(app)
-        // The press on the footer took the keyboard already.
-        let typing = if is_pressed(w.focused()) { std.mem.replace(mut t.typing, .None) } else { typing_in(w, app) }
-        t.covered = if is_boxed { .None } else if typing is .Some(was) { .Some((was, target)) } else { .None }
-    }
+/// Opens the page of shortcuts or closes it.
+priv fn turn_shortcuts(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, mut cmds: ui.Cmds<shrike.view.Msg>) {
     on(mut app, .Do(.KeyboardShortcuts), mut cmds)
-    if app.shortcuts { return }
-    let id = shrike.view.focus_target(app)
-    if std.mem.replace(mut t.covered, .None) is .Some((typing, target)) && target == id {
-        hold_typing(mut w, typing)
-        app.back_to_find = false
-    } else if !id.is_none() {
-        // Something else was there before it, or the text is for reading now.
-        cmds.focus(id)
-    }
+    if !app.shortcuts { go_on_typing(mut w, mut app) }
 }
 
 /// The list of headings or the page of shortcuts was drawn just now, and the keys that
