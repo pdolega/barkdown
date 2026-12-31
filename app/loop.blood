@@ -71,7 +71,10 @@ fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrik
     if asked & 1 != 0 { open_about(mut app) }
     // The menu takes the shortcut before the window sees that: opens the box or closes it.
     if asked & 8 != 0 { on(mut app, .Do(.JumpToHeading), mut ui.Cmds.new<shrike.view.Msg>()) }
-    if asked & 16 != 0 { with_scene(mut r) { mut w => turn_shortcuts(mut w, mut app, mut ui.Cmds.new<shrike.view.Msg>()) } }
+    if asked & 16 != 0 {
+        on(mut app, .Do(.KeyboardShortcuts), mut ui.Cmds.new<shrike.view.Msg>())
+        with_scene(mut r) { mut w => go_on_typing(mut w, mut app) }
+    }
     if asked != 0 {
         t.laid_out = false
         redraw(mut r)
@@ -156,11 +159,9 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     }
                 }
                 settle_page(mut app)
-                if msg is .Do(.KeyboardShortcuts) {
-                    with_scene(mut r) { mut w => turn_shortcuts(mut w, mut app, mut cmds) }
-                } else {
-                    on(mut app, move msg, mut cmds)
-                }
+                let is_sheet = msg is .Do(.KeyboardShortcuts)
+                on(mut app, move msg, mut cmds)
+                if is_sheet { with_scene(mut r) { mut w => go_on_typing(mut w, mut app) } }
                 if is_press && t.typing is .Some(typing) { with_scene(mut r) { mut w => give_back(mut w, mut app, typing) } }
                 t.laid_out = false
                 if app.is_going() || app.is_opening() {
@@ -298,12 +299,6 @@ priv fn use_clipboard(host: u64, mut app: shrike.state.App, job: shrike.state.Jo
 fn open_about(mut app: shrike.state.App) {
     // What it wants to have the keyboard gets it by `wait_for_focus`.
     if !app.about { on(mut app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>()) }
-}
-
-/// Opens the page of shortcuts or closes it.
-priv fn turn_shortcuts(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, mut cmds: ui.Cmds<shrike.view.Msg>) {
-    on(mut app, .Do(.KeyboardShortcuts), mut cmds)
-    if !app.shortcuts { go_on_typing(mut w, mut app) }
 }
 
 /// A box with a list, the page of shortcuts, or what an Open dialog just left behind

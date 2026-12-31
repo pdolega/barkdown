@@ -329,9 +329,10 @@ fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
 /// Whether a Find field or overlay owns the keyboard.
 priv fn is_for_box(app: shrike.state.App) -> bool { app.has_box() || app.file().in_find && app.file().find is .Some(_) }
 
-/// Gives the keyboard back to what the page of shortcuts covered, before the next key,
-/// which may be there already.
+/// Gives the keyboard back to what the page of shortcuts covered, if that was just closed,
+/// before the next key, which may be there already.
 fn go_on_typing(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    if app.shortcuts { return }
     w.eph.focus = shrike.view.focus_target(app)
     w.eph.focus_owner = .None
     app.back_to_find = .No
