@@ -38,9 +38,8 @@ pub fn pair_at(text: str, from: u64, at: u64, to: u64) -> Option<Pair> {
     }
 }
 
-/// Every pair and unit in `from..to`, outer before inner.
-pub fn pairs_in(text: str, from: u64, to: u64) -> Vec<Pair> {
-    let out: Vec<Pair> = []
+/// Every pair and unit in `from..to` behind those in `out`, outer before inner.
+pub fn pairs_in(text: str, from: u64, to: u64, move out: Vec<Pair> = []) -> Vec<Pair> {
     let i = from
     while i < to {
         let unit = unit_end(text, from, i, to)
@@ -49,7 +48,7 @@ pub fn pairs_in(text: str, from: u64, to: u64) -> Vec<Pair> {
             i = unit
         } else if pair_at(text, from, i, to) is .Some(p) {
             out.push(p)
-            if !p.is_literal() { out.append_move(pairs_in(text, p.inner, p.inner_end)) }
+            if !p.is_literal() { out = pairs_in(text, p.inner, p.inner_end, move out) }
             i = p.end
         } else {
             i += step_over(text, i)
