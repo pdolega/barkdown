@@ -98,11 +98,7 @@ pub fn Editor.replace(mut e: Editor, lo: u64, hi: u64, text: str) {
 }
 
 priv fn word_around(text: str, at: u64) -> (u64, u64) {
-    let lo = at
-    let hi = at
-    while lo > 0 && shrike.source.is_word_byte(text.byte(lo - 1)) { lo -= 1 }
-    while hi < text.len() && shrike.source.is_word_byte(text.byte(hi)) { hi += 1 }
-    (lo, hi)
+    (std.text.rskip_bytes(text, at, shrike.source.is_word_byte), std.text.skip_bytes(text, at, shrike.source.is_word_byte))
 }
 
 /// One of several changes that are made at once, from top to bottom and with their
