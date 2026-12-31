@@ -81,9 +81,6 @@ priv fn block_hash(bytes: [u8]) -> (u64, u64) {
 
 fn BlockStamp.is_defining(s: BlockStamp) -> bool { (s.h2 & 1) != 0 }
 fn BlockStamp.key(s: BlockStamp) -> (u64, u64) { (s.h1, s.h2 & HASH_MASK) }
-fn BlockStamp.print(s: BlockStamp) -> u64 { s.h1 | 1 }
-
-fn block_print(bytes: [u8]) -> u64 { std.hash.wyhash(bytes, 0) | 1 }
 
 priv const MAX_DIAGRAMS: u64 = 24
 

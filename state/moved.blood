@@ -1,345 +1,132 @@
-/// Where each heading went when the text changed, maybe in several places at once.
-/// When something was only added or only removed in one place, that is known. Else
-/// every heading that another could be is weighed by all that speaks for it: the
-/// name, what is under it, and what is next to it. The best pairs come first, and no
-/// two headings become the same one.
+/// Where each heading went when the text changed, maybe in several places at once. Every
+/// heading that another could be is weighed by what speaks for it: that it is the same
+/// block, the name, and the text under it. The best pairs come first, and no two headings
+/// become the same one.
 namespace shrike.state
 
-/// One of the two texts. The numbers stand for texts: equal ones are the same.
-priv struct Side {
-    all: Vec<shrike.blocks.Heading>
-    /// The title of each heading, and before which block all that is under it ends.
-    titles: Vec<u64> = []
-    ends: Vec<u64> = []
-    /// For each heading the one it is under, or itself.
-    parents: Vec<u64> = []
-    /// Each block, 0 where that is not known, and the last heading up to it, counted
-    /// from 1.
-    blocks: Vec<u64> = []
-    owners: Vec<u64> = []
-    /// Which block of the other text each is, counted from 1.
-    others: Vec<u64> = []
-}
-
-/// So many blocks at each end of what is under a heading are compared, and so many
-/// bytes at each end of a long one.
-priv const MOST_BLOCKS: u64 = 32
-priv const MOST_BYTES: u64 = 4096
+/// What speaks for a pair. The text counts by how much of it is still there.
+priv const SAME_BLOCK: u64 = 130_000
+priv const SAME_NAME: u64 = 50_000
+priv const SAME_TEXT: u64 = 80_000
 /// So many headings of the same name are weighed, near the same place among them.
 priv const NEAR: u64 = 2
 
-/// What speaks for a pair, and against it: text that was under another heading. One
-/// that is there once, as before, needs little else.
-priv const SAME_SOURCE: i64 = 60
-/// The same blocks around it are in both, up to it.
-priv const IN_LINE: i64 = 130
-priv const ONLY_ONE: i64 = 60
-priv const SAME_NAME: i64 = 50
-priv const SAME_TITLE: i64 = 45
-priv const SAME_UNDER: i64 = 80
-priv const FOREIGN: i64 = 60
-priv const SAME_ABOVE: i64 = 20
-priv const SAME_PARENT: i64 = 20
-priv const SAME_NEXT: i64 = 30
-/// The least for a pair of the same name, and for others.
-priv const LEAST: i64 = 1
-priv const LEAST_RENAMED: i64 = 40
-
-/// Which of the headings `new`, those of `f`, each of `old` is; none for one that is
-/// gone. Those were there at `version`, in `blocks` blocks.
-fn OpenFile.follow(f: OpenFile, version: u64, blocks: u64, old: Vec<shrike.blocks.Heading>, new: Vec<shrike.blocks.Heading>) -> Vec<Option<u64>> {
-    let n = f.doc.blocks.len()
-    let has_text = f.page.version == version && f.page.stamps.len() == blocks
-    let (a, b) = (side_of(old, blocks), side_of(new, n))
-    if has_text {
-        let (head, tail) = f.page.unchanged(f.doc)
-        if head + tail == std.num.min(blocks, n) { return f.one_change(move a, move b, head) }
-        let (cut, new_cut) = (blocks - tail, n - tail)
-        // One block became another, or new headings came between that are not named
-        // like one before them.
-        let is_plain = blocks == n && head + 1 == cut || !old.any({ h => h.block >= head && h.block < cut })
-            && !new.any({ k => k.block >= head && k.block < new_cut && old.any({ h => h.block < head && h.title == k.title }) })
-        if is_plain { return in_place(old, new, head, cut, new_cut) }
-        let now: [u8] = f.doc.text
-        for k in 0..blocks { a.blocks[k] = f.page.stamps[k].print() }
-        for k in 0..n { b.blocks[k] = block_print(now[f.doc.blocks[k].start..f.doc.blocks[k].end]) }
-    } else {
-        for i in 0..old.len() { a.blocks[old[i].block] = join(a.titles[i], old[i].level) }
-        for i in 0..new.len() { b.blocks[new[i].block] = join(b.titles[i], new[i].level) }
-        let kept = f.doc.kept_since(version)
-        let head = std.num.min(kept.head, std.num.min(blocks, n))
-        for k in 0..head { tie(mut a, mut b, k, k) }
-        for k in 0..std.num.min(kept.tail, std.num.min(blocks, n) - head) { tie(mut a, mut b, blocks - 1 - k, n - 1 - k) }
+/// Which of the headings of `new` each of `old` is; none for one that is gone.
+fn follow(old: Headings, new: Headings) -> Vec<Option<u64>> {
+    let blocks = same_blocks(old, new)
+    // The last heading up to each block, and those of each name.
+    let over: Vec<Option<u64>> = [.None for _ in new.blocks]
+    let named = Map.new<str, Vec<u64>>()
+    for k in 0..new.all.len() {
+        for b in new.all[k].block..end_of(new, k) { over[b] = .Some(k) }
+        named.push_entry(new.all[k].title.clone(), k)
     }
-    match_blocks(mut a, mut b)
-    let to: Vec<Option<u64>> = [.None for _ in old]
-    let taken = [false for _ in new]
-    for (_, _, i, k) in weighed(a, b) {
-        if to[i] is .Some(_) || taken[k] { continue }
-        to[i] = .Some(k)
+    let ranks = Map.new<str, u64>()
+    let pairs: Vec<(u64, u64, u64)> = []
+    for i in 0..old.all.len() {
+        let (block, end) = (old.all[i].block, end_of(old, i))
+        let good = Map.new<u64, u64>()
+        if named.get_view(old.all[i].title) is .Some(alike) {
+            let rank = ranks.lookup(old.all[i].title) ?? 0
+            ranks.insert(old.all[i].title.clone(), rank + 1)
+            for k in alike[std.num.min(rank - std.num.min(rank, NEAR), alike.len())..std.num.min(rank + NEAR + 1, alike.len())] { good.insert(k, SAME_NAME) }
+        }
+        for b in block..end {
+            if blocks[b] is .Some(to) && over[to] is .Some(k) && (b > block || new.all[k].block == to) {
+                good.insert(k, (good.lookup(k) ?? 0) + (if b > block { SAME_TEXT / (end - block - 1) } else { SAME_BLOCK }))
+            }
+        }
+        for (k, much) in good.entries() { pairs.push((std.u64.MAX - much, i, k)) }
+    }
+    pairs.sort()
+    let out: Vec<Option<u64>> = [.None for _ in old.all]
+    let taken = [false for _ in new.all]
+    for (_, i, k) in pairs {
+        if out[i] is .Some(_) || taken[k] { continue }
+        out[i] = .Some(k)
         taken[k] = true
     }
-    fill(mut to, taken, old, new)
+    out
+}
+
+/// Before which block the text under heading `i` ends.
+priv fn end_of(h: Headings, i: u64) -> u64 { if i + 1 < h.all.len() { h.all[i + 1].block } else { h.blocks.len() } }
+
+/// Which block of `new` each of `old` is: those that are there once in both, and the same
+/// ones next to them.
+priv fn same_blocks(old: Headings, new: Headings) -> Vec<Option<u64>> {
+    let (a, b): ([u64], [u64]) = (old.blocks, new.blocks)
+    let (n, m) = (a.len(), b.len())
+    let most = std.num.min(n, m)
+    let (head, tail) = (0u64, 0u64)
+    while head < most && a[head] == b[head] { head += 1 }
+    while tail < most - head && a[n - 1 - tail] == b[m - 1 - tail] { tail += 1 }
+    // One block became another.
+    if n == m && head + tail + 1 >= n { return [.Some(i) for i in 0..n] }
+    // Something was only added, or only removed.
+    if head + tail == most {
+        if tail > 0 { head = if n < m { begin(old, new, head) } else { begin(new, old, head) } }
+        return [if i < head { Option.Some(i) } else if i + m >= n + head { .Some(i + m - n) } else { .None } for i in 0..n]
+    }
+    let to: Vec<Option<u64>> = [.None for _ in a]
+    let taken = [false for _ in b]
+    let there = single(b)
+    for (print, at) in single(a).entries() {
+        if at is .Some(i) && there.lookup(print) is .Some(.Some(k)) {
+            to[i] = .Some(k)
+            taken[k] = true
+        }
+    }
+    // First upwards: a heading belongs to what is under it.
+    for back in 1..n {
+        let i = n - back
+        if to[i] is .Some(k) && k > 0 { tie(a, b, i - 1, k - 1, mut to, mut taken) }
+    }
+    for i in 0..n {
+        let k = if i == 0 { 0 } else if to[i - 1] is .Some(above) { above + 1 } else { continue }
+        if k < m { tie(a, b, i, k, mut to, mut taken) }
+    }
     to
 }
 
-/// The same when blocks were only added or only removed after the first `head`. If
-/// what is new begins like what comes after it, it may as well begin further up: where
-/// all after it stays under the heading it was under, and then at the highest heading.
-priv fn OpenFile.one_change(f: OpenFile, move a: Side, move b: Side, head: u64) -> Vec<Option<u64>> {
-    let is_more = b.blocks.len() >= a.blocks.len()
-    let (less, more) = if is_more { (move a, move b) } else { (move b, move a) }
+/// Where each number is, but none for one that is there more than once.
+priv fn single(blocks: [u64]) -> Map<u64, Option<u64>> {
+    let out = Map.new<u64, Option<u64>>()
+    for i in 0..blocks.len() {
+        let is_first = !out.contains(blocks[i])
+        out.insert(blocks[i], if is_first { .Some(i) } else { .None })
+    }
+    out
+}
+
+priv fn tie(a: [u64], b: [u64], i: u64, k: u64, mut to: Vec<Option<u64>>, mut taken: Vec<bool>) {
+    if to[i] is .Some(_) || taken[k] || a[i] != b[k] { return }
+    to[i] = .Some(k)
+    taken[k] = true
+}
+
+/// Where what `more` has more than `less` begins: after the first `head` blocks. If it
+/// begins like what comes after it, it may as well begin further up, at the highest
+/// heading there.
+priv fn begin(less: Headings, more: Headings, head: u64) -> u64 {
     let size = more.blocks.len() - less.blocks.len()
-    // One text is how the other begins: the change is at the end.
-    if head == less.blocks.len() { return if is_more { in_place(less.all, more.all, head, head, head + size) } else { in_place(more.all, less.all, head, head + size, head) } }
-    let at = head
-    let best = (true, 8u64)
-    let k = head
-    loop {
-        let level = if more.heading_at(k) is .Some(i) { more.all[i].level } else { 7 }
-        let is_torn = less.over(k) != more.over(k + size)
-        if (is_torn, level) <= best {
-            at = k
-            best = (is_torn, level)
-        }
-        if k == 0 || !(if is_more { f.page.is_same(f.doc, k - 1, k - 1 + size) } else { f.page.is_same(f.doc, k - 1 + size, k - 1) }) { break }
-        k -= 1
-    }
-    if is_more { in_place(less.all, more.all, at, at, at + size) } else { in_place(more.all, less.all, at, at + size, at) }
-}
-
-priv fn Side.heading_at(s: Side, k: u64) -> Option<u64> { if k < s.owners.len() && s.owners[k] > 0 && s.all[s.owners[k] - 1].block == k { .Some(s.owners[k] - 1) } else { .None } }
-
-/// Which block has the heading that block `k` is under.
-priv fn Side.over(s: Side, k: u64) -> Option<u64> {
-    if s.heading_at(k) is .Some(i) { return if s.parents[i] == i { .None } else { .Some(s.all[s.parents[i]].block) } }
-    if s.owners[k] == 0 { .None } else { .Some(s.all[s.owners[k] - 1].block) }
-}
-
-/// Those before block `head` and from block `end` on, now `new_end`, are what they
-/// were. Of those between only a single one is, when there is still one block.
-priv fn in_place(old: Vec<shrike.blocks.Heading>, new: Vec<shrike.blocks.Heading>, head: u64, end: u64, new_end: u64) -> Vec<Option<u64>> {
-    let to: Vec<Option<u64>> = []
-    let k: u64 = 0
-    for h in old {
-        let goal = if h.block < head || end == new_end && end == head + 1 { h.block } else if h.block >= end { h.block - end + new_end } else {
-            to.push(.None)
-            continue
-        }
-        while k < new.len() && new[k].block < goal { k += 1 }
-        to.push(if k < new.len() && new[k].block == goal { .Some(k) } else { .None })
-    }
-    to
+    let first = head
+    while first > 0 && less.blocks[first - 1] == more.blocks[first - 1 + size] { first -= 1 }
+    let heads = [(h.level, h.block) for h in more.all if h.block >= first && h.block <= head]
+    heads.sort()
+    if heads.is_empty() { first } else { heads[0].1 }
 }
 
 /// Which heading to choose after `hits[at]` of `old`, where `to` says what they are
 /// now: that one, or the nearest of `hits` that is still there and `is_hit`.
 fn nearest(old: Vec<shrike.blocks.Heading>, to: Vec<Option<u64>>, hits: Vec<u64>, at: u64, is_hit: Vec<bool>) -> Option<u64> {
-    let block = old[hits[at]].block
-    // Those from `up` to before `down` are gone.
-    let (up, down) = (at, at)
-    while up > 0 || down < hits.len() {
-        let is_down = up == 0 || down < hits.len() && old[hits[down]].block - block <= block - old[hits[up - 1]].block
-        let next = if is_down { down } else { up - 1 }
-        if is_down { down += 1 } else { up -= 1 }
-        if to[hits[next]] is .Some(k) && is_hit[k] { return .Some(k) }
+    let here = old[hits[at]].block
+    let left: Vec<(u64, bool, u64)> = []
+    for i in hits {
+        let block = old[i].block
+        // Of two as near the one below.
+        if to[i] is .Some(k) && is_hit[k] { left.push((std.num.max(block, here) - std.num.min(block, here), block < here, k)) }
     }
-    .None
-}
-
-priv fn side_of(all: Vec<shrike.blocks.Heading>, blocks: u64) -> Side {
-    let s = Side { all: all.clone(), ends: [blocks for _ in all], parents: [i for i in 0..all.len()], blocks: [0u64 for _ in 0..blocks], owners: [0u64 for _ in 0..blocks], others: [0u64 for _ in 0..blocks] }
-    let open: Vec<u64> = []
-    for i in 0..all.len() {
-        s.titles.push(print_of(all[i].title))
-        while !open.is_empty() && all[open[open.len() - 1]].level >= all[i].level {
-            s.ends[open[open.len() - 1]] = all[i].block
-            open.truncate(open.len() - 1)
-        }
-        if !open.is_empty() { s.parents[i] = open[open.len() - 1] }
-        open.push(i)
-        let stop = if i + 1 < all.len() { all[i + 1].block } else { blocks }
-        for k in all[i].block..stop { s.owners[k] = i + 1 }
-    }
-    s
-}
-
-/// Finds the blocks that are in both texts: those that are there once, alone or with
-/// the next one, and the same ones around.
-priv fn match_blocks(mut a: Side, mut b: Side) {
-    let (end, new_end) = (a.blocks.len(), b.blocks.len())
-    for with_next in [false, true] {
-        // How often each is there, and where.
-        let seen = Map.new<u64, u64>()
-        let found: Vec<(u64, u64, u64)> = []
-        for i in 0..end {
-            let key = a.key(i, with_next)
-            if key == 0 { continue }
-            if seen.lookup(key) is .Some(g) { found[g].1 = 2 } else {
-                seen.insert(key, found.len())
-                found.push((i, 1, 0))
-            }
-        }
-        let news: Vec<(u64, u64)> = []
-        for k in 0..new_end {
-            let key = b.key(k, with_next)
-            if key == 0 { continue }
-            if seen.lookup(key) is .Some(g) {
-                found[g].2 += 1
-                news.push((k, g))
-            }
-        }
-        for (k, g) in news { if found[g].1 == 1 && found[g].2 == 1 { tie(mut a, mut b, found[g].0, k) } }
-        // First upwards: a heading belongs to what is under it. The end of the text
-        // says less, as what is new may be a copy.
-        spread_up(mut a, mut b)
-        for i in 0..end {
-            let k = if i == 0 { 0 } else if a.others[i - 1] > 0 { a.others[i - 1] } else { continue }
-            if k < new_end { tie(mut a, mut b, i, k) }
-        }
-        if end > 0 && new_end > 0 { tie(mut a, mut b, end - 1, new_end - 1) }
-        spread_up(mut a, mut b)
-    }
-}
-
-/// Ties the blocks above those that are tied.
-priv fn spread_up(mut a: Side, mut b: Side) {
-    let i = a.blocks.len()
-    while i > 1 {
-        i -= 1
-        if a.others[i] > 1 { tie(mut a, mut b, i - 1, a.others[i] - 2) }
-    }
-}
-
-priv fn Side.key(s: Side, i: u64, with_next: bool) -> u64 {
-    if s.others[i] > 0 || s.blocks[i] == 0 { return 0 }
-    if !with_next { return s.blocks[i] }
-    if i + 1 < s.blocks.len() { join(s.blocks[i], s.blocks[i + 1]) } else { 0 }
-}
-
-priv fn tie(mut a: Side, mut b: Side, i: u64, k: u64) {
-    if a.others[i] > 0 || b.others[k] > 0 || a.blocks[i] == 0 || a.blocks[i] != b.blocks[k] { return }
-    a.others[i] = k + 1
-    b.others[k] = i + 1
-}
-
-/// The pairs that may be, best first: how good, how near in order, and the two.
-priv fn weighed(a: Side, b: Side) -> Vec<(i64, i64, u64, u64)> {
-    let out: Vec<(i64, i64, u64, u64)> = []
-    // The new headings of each title, and how many old ones there are.
-    let groups = Map.new<u64, u64>()
-    let news: Vec<Vec<u64>> = []
-    for k in 0..b.all.len() {
-        if groups.lookup(b.titles[k]) is .Some(g) { news[g].push(k) } else {
-            groups.insert(b.titles[k], news.len())
-            news.push([k])
-        }
-    }
-    let counts = [0u64 for _ in news]
-    for i in 0..a.all.len() { if groups.lookup(a.titles[i]) is .Some(g) { counts[g] += 1 } }
-    let ranks = [0u64 for _ in news]
-    for i in 0..a.all.len() {
-        let tried: Vec<u64> = []
-        let place = i
-        let is_only = false
-        if groups.lookup(a.titles[i]) is .Some(g) {
-            let rank = ranks[g]
-            ranks[g] += 1
-            let n = news[g].len()
-            // The same place from the first one, and from the last.
-            for mid in [rank, rank + n - std.num.min(counts[g], rank + n)] {
-                for r in mid - std.num.min(mid, NEAR)..std.num.min(mid + NEAR + 1, n) { if !tried.contains(news[g][r]) { tried.push(news[g][r]) } }
-            }
-            is_only = n == 1 && counts[g] == 1
-            place = if rank < n { news[g][rank] } else { news[g][n - 1] }
-        }
-        // Those that have now what was under it.
-        for j in a.sample(i) {
-            if a.others[j] == 0 { continue }
-            let k = b.owners[a.others[j] - 1]
-            if k == 0 { continue }
-            k -= 1
-            loop {
-                if !tried.contains(k) { tried.push(k) }
-                if b.parents[k] == k { break }
-                k = b.parents[k]
-            }
-        }
-        for k in tried {
-            let is_named = a.titles[i] == b.titles[k]
-            let good = weigh(a, b, i, k, is_only && is_named)
-            let far = if k > place { k - place } else { place - k }
-            if good >= (if is_named { LEAST } else { LEAST_RENAMED }) { out.push((-good, far.to_i64(), i, k)) }
-        }
-    }
-    out.sort()
-    out
-}
-
-/// How much speaks for old heading `i` being new heading `k`. `is_only` when no others
-/// have the name.
-priv fn weigh(a: Side, b: Side, i: u64, k: u64, is_only: bool) -> i64 {
-    let (at, now) = (a.all[i].block, b.all[k].block)
-    let good: i64 = if a.titles[i] != b.titles[k] { 0 } else if a.blocks[at] == b.blocks[now] { SAME_SOURCE } else if a.all[i].level == b.all[k].level { SAME_NAME } else { SAME_TITLE }
-    if a.others[at] == now + 1 { good += IN_LINE }
-    let olds = a.sample(i)
-    let news = b.sample(k)
-    if a.is_same(b, at + 1, a.ends[i], now + 1, b.ends[k]) { good += SAME_UNDER + (if is_only { ONLY_ONE } else { 0 }) } else {
-        let kept = olds.count({ j => a.others[j] > now + 1 && a.others[j] <= b.ends[k] })
-        if kept > 0 { good += SAME_UNDER * kept.to_i64() / olds.len().to_i64() }
-        let foreign = news.count({ j => b.others[j] > 0 && (b.others[j] <= at + 1 || b.others[j] > a.ends[i]) })
-        if foreign > 0 { good -= FOREIGN * foreign.to_i64() / news.len().to_i64() }
-        // Not when it only took the name.
-        if is_only && 2 * foreign <= news.len() { good += ONLY_ONE }
-    }
-    let (over, over_now) = (a.parents[i], b.parents[k])
-    if over != i && over_now != k && a.blocks[a.all[over].block] == b.blocks[b.all[over_now].block] { good += SAME_PARENT }
-    if at == 0 && now == 0 || at > 0 && now > 0 && a.blocks[at - 1] == b.blocks[now - 1] { good += SAME_ABOVE }
-    let (is_last, is_last_now) = (i + 1 == a.all.len(), k + 1 == b.all.len())
-    if is_last && is_last_now || !is_last && !is_last_now && a.titles[i + 1] == b.titles[k + 1] { good += SAME_NEXT }
-    good
-}
-
-/// Whether there is something under both, and it is the same.
-priv fn Side.is_same(a: Side, b: Side, from: u64, end: u64, new_from: u64, new_end: u64) -> bool {
-    if from >= end || end - from != new_end - std.num.min(new_from, new_end) { return false }
-    for j in 0..end - from { if a.blocks[from + j] == 0 || a.blocks[from + j] != b.blocks[new_from + j] { return false } }
-    true
-}
-
-/// The blocks under heading `i`, of many only the first and last.
-priv fn Side.sample(s: Side, i: u64) -> Vec<u64> {
-    let (from, end) = (s.all[i].block + 1, s.ends[i])
-    if end - from <= 2 * MOST_BLOCKS { return [j for j in from..end] }
-    [if j < MOST_BLOCKS { from + j } else { end - 2 * MOST_BLOCKS + j } for j in 0..2 * MOST_BLOCKS]
-}
-
-/// Where there are as many between two pairs as before, they only got another name
-/// and text.
-priv fn fill(mut to: Vec<Option<u64>>, taken: Vec<bool>, old: Vec<shrike.blocks.Heading>, new: Vec<shrike.blocks.Heading>) {
-    let i: u64 = 0
-    while i < to.len() {
-        if to[i] is .Some(_) {
-            i += 1
-            continue
-        }
-        let first = i
-        while i < to.len() && to[i] is .None { i += 1 }
-        let from = if first == 0 { 0 } else { (to[first - 1] ?? 0) + 1 }
-        let stop = if i == to.len() { taken.len() } else { to[i] ?? 0 }
-        if stop < from || stop - from != i - first { continue }
-        // Not when one of them came from elsewhere, or is of another level.
-        if ![k for k in from..stop if taken[k] || old[first + k - from].level != new[k].level].is_empty() { continue }
-        for j in 0..i - first { to[first + j] = .Some(from + j) }
-    }
-}
-
-/// A number for two, in this order.
-priv fn join(a: u64, b: u64) -> u64 { std.hash.mix64(std.hash.mix64(a ^ std.hash.FNV_BASIS) ^ b) | 1 }
-
-/// A number for a text.
-priv fn print_of(text: [u8]) -> u64 {
-    if text.len() <= 2 * MOST_BYTES { return std.hash.fnv1a_from(std.hash.FNV_BASIS, text) | 1 }
-    let ends = std.hash.fnv1a_from(std.hash.fnv1a_from(std.hash.FNV_BASIS, text[0..MOST_BYTES]), text[text.len() - MOST_BYTES..])
-    join(ends, text.len())
+    left.sort()
+    if left.is_empty() { .None } else { .Some(left[0].2) }
 }

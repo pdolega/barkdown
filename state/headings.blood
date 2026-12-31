@@ -8,9 +8,10 @@ pub struct Headings {
     pub list: List<u64> = List {}
     /// The one of `all` that the user is at; none above the first.
     pub current: Option<u64> = .None
-    /// The text they are from, and how many blocks that had.
+    /// The text they are from, and a number for each of its blocks: equal ones are the
+    /// same.
     version: u64
-    blocks: u64
+    blocks: Vec<u64>
 }
 
 /// What a heading without a text is called.
@@ -75,6 +76,11 @@ priv fn OpenFile.heading_here(f: OpenFile, all: Vec<shrike.blocks.Heading>) -> O
 
 // --- The box ------------------------------------------------------------------
 
+fn Headings.of(doc: shrike.document.Document) -> Headings {
+    let text: [u8] = doc.text
+    Headings { all: shrike.blocks.headings(doc.blocks, doc.text), version: doc.version, blocks: [std.hash.wyhash(text[b.start..b.end], 0) for b in doc.blocks] }
+}
+
 /// Opens the box with every heading in it, the one that the user is at chosen.
 pub fn App.open_headings(mut app: App) {
     app.close_boxes()
@@ -83,8 +89,7 @@ pub fn App.open_headings(mut app: App) {
     app.files[ix].let_go()
     app.files[ix].doc.compose("", 0)
     app.files[ix].scroll.wait_for_focus()
-    let all = shrike.blocks.headings(app.files[ix].doc.blocks, app.files[ix].doc.text)
-    app.headings = .Some(Headings { all, version: app.files[ix].doc.version, blocks: app.files[ix].doc.blocks.len() })
+    app.headings = .Some(Headings.of(app.files[ix].doc))
     app.search_headings("")
 }
 
@@ -156,13 +161,12 @@ pub fn App.refresh_headings(mut app: App) {
 
 /// Goes on with the headings that `f` has now.
 priv fn Headings.take(mut h: Headings, f: OpenFile) {
-    let old = std.mem.replace(mut h.all, shrike.blocks.headings(f.doc.blocks, f.doc.text))
-    let to = f.follow(h.version, h.blocks, old, h.all)
-    h.version = f.doc.version
-    h.blocks = f.doc.blocks.len()
-    let hits = h.matching(h.list.query)
+    let old = std.mem.replace(mut h, Headings.of(f.doc))
+    let to = follow(old, h)
+    let hits = h.matching(old.list.query)
     let is_hit = [false for _ in h.all]
     for k in hits { is_hit[k] = true }
-    let goal: Option<u64> = if h.list.at < h.list.hits.len() { nearest(old, to, h.list.hits, h.list.at, is_hit) } else { .None }
+    let goal: Option<u64> = if old.list.at < old.list.hits.len() { nearest(old.all, to, old.list.hits, old.list.at, is_hit) } else { .None }
+    h.list = old.list
     h.list.renew(move hits, goal)
 }

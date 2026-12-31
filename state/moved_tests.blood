@@ -37,22 +37,17 @@ test "after any one change every heading that is left is known, and after two mo
             for _ in 0..edits { change(mut new, mut s, mut id)? }
             let (a, b) = (text_of_all(old), text_of_all(new))
             if a == b { continue }
-            let f = OpenFile { doc: shrike.document.Document.new(a) }
-            let was = shrike.blocks.headings(f.doc.blocks, a)
-            let (blocks, version) = (f.doc.blocks.len(), f.doc.version)
-            let _ = f.plan_page(Setting { width: 600.0, char_w: 8.0, scale: 1.0, plex: false, reading: false }, .None, .None, Visible { top: 0.0, offset: 0.0, height: 500.0 })
-            f.doc = shrike.document.Document.new(b)
-            f.doc.version = version + 1
-            let now = shrike.blocks.headings(f.doc.blocks, b)
-            assert blocks == old.len() && f.doc.blocks.len() == new.len()
-            let to = f.follow(version, blocks, was, now)
-            for i in 0..was.len() {
-                let goal = now.find_index({ h => new[h.block].id == old[was[i].block].id })
+            let was = Headings.of(shrike.document.Document.new(a))
+            let now = Headings.of(shrike.document.Document.new(b))
+            assert was.blocks.len() == old.len() && now.blocks.len() == new.len()
+            let to = follow(was, now)
+            for i in 0..was.all.len() {
+                let goal = now.all.find_index({ h => new[h.block].id == old[was.all[i].block].id })
                 if goal is .None { continue }
                 total += 1
                 if to[i] == goal { continue }
                 wrong += 1
-                if edits == 1 { std.test.assert_eq("block ${was[i].block} of ${a}", b, "") }
+                if edits == 1 { std.test.assert_eq("block ${was.all[i].block} of ${a}", b, "") }
             }
         }
         // Two changes, one of them a copy of what is there, may leave it open which of
