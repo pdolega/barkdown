@@ -6,7 +6,7 @@ namespace shrike.document
 pub fn Document.type_text(mut d: Document, text: str) -> bool {
     let word = !text.is_empty() && !text.contains(" ") && !text.contains("\n") && !text.contains("\t")
     let begins = false
-    let _ = edit(mut d, if word { .Word } else { .None }) { d, mut e =>
+    edit(mut d, if word { .Word } else { .None }) { d, mut e =>
         let changed = e.insert(text)
         if changed && text == "`" && starts_fence(d, e) {
             // Typora rule: a third backtick on its own line is a code block.
@@ -20,21 +20,19 @@ pub fn Document.type_text(mut d: Document, text: str) -> bool {
     begins
 }
 
-pub fn Document.paste(mut d: Document, text: str) -> bool {
+pub fn Document.paste(mut d: Document, text: str) {
     edit(mut d, .None) { _d, mut e => e.insert(shrike.source.unix_lines(text)) }
 }
 
-/// Runs `change` on the editor as one undo step.
-priv fn edit(mut d: Document, streak: Streak, change: |Document, mut Editor| -> bool) -> bool {
+/// Runs `change`, which answers whether it did something, on the editor as one undo step.
+priv fn edit(mut d: Document, streak: Streak, change: |Document, mut Editor| -> bool) {
     d.make_typable()
     as_step(mut d, streak) { mut d =>
-        let changed = false
         if std.mem.replace(mut d.editor, .None) is .Some(e) {
-            changed = change(d, mut e)
+            let changed = change(d, mut e)
             d.editor = .Some(move e)
             if changed { sync(mut d) }
         }
-        changed
     }
 }
 
@@ -73,14 +71,16 @@ priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
         if key is .Char { ch: 'i' } { return format(mut d, false) }
     }
     if mods == (ui.Mods {}) {
-        let done: Option<Outcome> = match key {
-            .Up | .Down => if leave(mut d, true, key is .Down) { .Some(.Changed) } else { .None }
+        // Blank lines after a blank line collapse anyway.
+        if key is .Enter && d.editor is .Some(e) && e.is_gap() { return .None }
+        let done = match key {
+            .Up | .Down => leave(mut d, true, key is .Down)
             .Backspace => backspace_at_start(mut d)
             .Delete => delete_at_end(mut d)
             .Enter => enter(mut d)
-            _ => .None
+            _ => false
         }
-        if done is .Some(outcome) { return outcome }
+        if done { return .Changed }
     }
     let .Some(e) = std.mem.replace(mut d.editor, .None) else { return .None }
     let outcome = e.apply_key(key, mods)
@@ -112,40 +112,37 @@ priv fn format(mut d: Document, bold: bool) -> Outcome {
     .Changed
 }
 
-// The three keys below answer `.None` when the editor should handle them.
+// The three keys below answer whether they did something. If not, the editor goes on
+// with the key.
 
 /// Backspace at a block's start joins it onto the block above, or steps into
 /// the end of a code block, table or rule there.
-priv fn backspace_at_start(mut d: Document) -> Option<Outcome> {
-    let .Some(e) = d.editor else { return .None }
-    if e.has_selection() || e.sel.caret > 0 || e.is_gap() { return .None }
-    if e.is_code() {
+priv fn backspace_at_start(mut d: Document) -> bool {
+    let .Some(e) = d.editor else { return false }
+    if e.has_selection() || e.sel.caret > 0 { return false }
+    if e.is_code() && e.text.is_empty() {
         // Fences are syntax: an empty code block goes away whole.
-        if !e.text.is_empty() { return .Some(.None) }
         let (start, end) = (d.blocks[e.block].start, content_end(d, e.block))
         splice(mut d, start, end, "")
         place(mut d, start)
-        return .Some(.Changed)
+        return true
     }
-    if !e.is_one_block() { return .None }
-    if e.block == 0 || e.block >= d.blocks.len() { return .Some(.None) }
+    if !e.is_one_block() || e.block == 0 || e.block >= d.blocks.len() { return false }
     if is_solid(d, e.block - 1) || is_solid(d, e.block) {
         enter_from_below(mut d, e.block - 1)
     } else {
         join(mut d, e.block - 1)
     }
-    .Some(.Changed)
+    true
 }
 
 /// Delete at a block's end pulls the next block up onto it.
-priv fn delete_at_end(mut d: Document) -> Option<Outcome> {
-    let .Some(e) = d.editor else { return .None }
-    if e.has_selection() || e.sel.caret < e.text.len() || e.is_gap() { return .None }
-    if e.is_code() { return .Some(.None) }
-    if !e.is_one_block() { return .None }
-    if e.block + 1 >= d.blocks.len() || is_solid(d, e.block + 1) || is_solid(d, e.block) { return .Some(.None) }
+priv fn delete_at_end(mut d: Document) -> bool {
+    let .Some(e) = d.editor else { return false }
+    if e.has_selection() || e.sel.caret < e.text.len() || !e.is_one_block() { return false }
+    if e.block + 1 >= d.blocks.len() || is_solid(d, e.block + 1) || is_solid(d, e.block) { return false }
     join(mut d, e.block)
-    .Some(.Changed)
+    true
 }
 
 /// Makes blocks `ix` and `ix + 1` one, the caret at the seam.
@@ -156,24 +153,22 @@ priv fn join(mut d: Document, ix: u64) {
 }
 
 /// Enter: Typora rules for blocks. Lists, quotes and code keep it inside.
-priv fn enter(mut d: Document) -> Option<Outcome> {
-    let .Some(e) = d.editor else { return .None }
-    // Blank lines after a blank line collapse anyway.
-    if e.is_gap() { return .Some(.None) }
+priv fn enter(mut d: Document) -> bool {
+    let .Some(e) = d.editor else { return false }
     if e.is_one_block() && !e.has_selection() && e.sel.caret == 0 && !e.text.is_empty() && e.block > 0 && e.block < d.blocks.len() {
         // At the start of a block: an empty line opens above it.
         let start = d.blocks[e.block].start
         splice(mut d, start, start, "\n\n")
         place(mut d, start)
-        return .Some(.Changed)
+        return true
     }
-    let (text, back) = if opens_fence(e) { ("\n\n```", 4u64) } else if ends_block(d, e) { ("\n\n", 0u64) } else { return .None }
+    let (text, back) = if opens_fence(e) { ("\n\n```", 4u64) } else if ends_block(d, e) { ("\n\n", 0u64) } else { return false }
     on_editor(mut d) { mut e =>
         let _ = e.insert(text)
         e.set_caret(e.sel.caret - back, false)
     }
     sync(mut d)
-    .Some(.Changed)
+    true
 }
 
 /// Whether a just-typed backtick made the caret's line a bare ``` outside any
@@ -189,19 +184,13 @@ priv fn starts_fence(d: Document, e: Editor) -> bool {
 priv fn opens_fence(e: Editor) -> bool {
     let caret = e.sel.caret
     let start = shrike.source.line_start(e.text, caret)
-    if caret != shrike.source.line_end(e.text, caret) || !e.text[start..caret].trim().starts_with("```") { return false }
-    let upto: u64 = 0
-    let at: u64 = 0
-    while at <= e.text.len() {
-        let end = shrike.source.line_end(e.text, at)
-        if e.text[at..end].trim().starts_with("```") {
-            if at > start { return false }
-            upto += 1
-        }
-        at = end + 1
-    }
-    upto % 2 == 1
+    if caret != shrike.source.line_end(e.text, caret) || fences(e.text[start..caret]) == 0 { return false }
+    // Those above are in pairs, and below there is none.
+    fences(e.text[..start]) % 2 == 0 && fences(e.text[caret..]) == 0
 }
+
+/// How many lines of `text` start with ```.
+priv fn fences(text: str) -> u64 { text.split("\n").count({ line => line.trim().starts_with("```") }) }
 
 /// Whether a plain Enter ends the block. Lists and quotes go on with their
 /// markers, code and tables take plain newlines.

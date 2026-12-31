@@ -52,7 +52,7 @@ pub fn paste(mut app: shrike.state.App, file: u64, text: str) {
         app.files[ix].type_language(text)
     } else {
         app.files[ix].close_language()
-        let _ = app.files[ix].doc.paste(text)
+        app.files[ix].doc.paste(text)
     }
     // A pointer that was selecting has nothing left to go on from.
     app.files[ix].dragging = false
