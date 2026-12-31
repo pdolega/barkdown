@@ -65,11 +65,10 @@ pub fn Find.step(mut f: Find, mut d: Document, forward: bool) {
     f.refresh(d)
     let n = f.hits.len()
     if n == 0 { return }
-    let here = d.selection()
-    if f.at < n && f.shown is .Some(_) && f.shown == here {
+    if f.at < n && f.is_showing(d) {
         f.at = (f.at + (if forward { 1 } else { n - 1 })) % n
     } else {
-        let (anchor, caret) = here ?? (f.origin, f.origin)
+        let (anchor, caret) = d.selection() ?? (f.origin, f.origin)
         let from = std.num.min(anchor, caret)
         let next = f.hits.find_index({ hit => hit.0 >= from }) ?? n
         f.at = if forward { next % n } else { (next + n - 1) % n }
@@ -102,9 +101,8 @@ pub fn Find.catch_up(mut f: Find, d: Document) {
 /// selected, it only shows the next match: nothing is replaced unseen.
 pub fn Find.replace(mut f: Find, mut d: Document) {
     f.refresh(d)
-    if !f.is_showing(d) || f.at >= f.hits.len() { return f.step(mut d, true) }
+    if !f.is_showing(d) || f.at >= f.hits.len() || f.shown != .Some(f.hits[f.at]) { return f.step(mut d, true) }
     let hit = f.hits[f.at]
-    if d.selection() != .Some(hit) { return f.step(mut d, true) }
     d.replace([hit], f.with)
     f.replaced += 1
     // Not into what was just put there.

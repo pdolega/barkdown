@@ -33,8 +33,7 @@ pub fn Document.set_language(mut d: Document, language: str, typing: bool = fals
     let at = shrike.source.skip_spaces(d.text, start, end)
     at += shrike.source.run_len(d.text, at, end, d.text.byte(at))
     let word = shrike.source.skip_spaces(d.text, at, end)
-    let rest = word
-    while rest < end && d.text.byte(rest) != ' ' { rest += 1 }
+    let rest = std.bytes.find_byte(d.text, word, end, ' ')
     if d.text[word..rest] == language { return }
     as_step(mut d, if typing { .Language } else { .None }) { mut d => splice(mut d, at, if language.is_empty() { end } else { rest }, language) }
     d.editor = .Some(Editor { sel, ..editor_on(d, ix, 0) })
