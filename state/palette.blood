@@ -1,0 +1,144 @@
+/// The box that runs a command, or goes to an open file by its name.
+namespace shrike.state
+
+pub struct Palette {
+    pub query: str = ""
+    pub hits: Vec<Choice> = []
+    /// The chosen one.
+    pub at: u64 = 0
+    /// How many of `hits` are above the visible part of the list, once that was
+    /// scrolled; until then it goes along with the choice.
+    pub top: Option<f32> = .None
+}
+
+@derive(Copy)
+pub struct Choice {
+    pub what: Target
+    /// Where the query is in its name.
+    pub from: u64 = 0
+    pub to: u64 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Target {
+    Run(shrike.config.Command)
+    /// The id of an open file.
+    File(u64)
+}
+
+/// How well a query fits a name, the best first: it is all of it, its beginning, the
+/// beginning of a word in it, or somewhere inside.
+priv const FITS: u64 = 4
+
+/// Opens the box with every command in it.
+pub fn App.open_palette(mut app: App) {
+    app.close_boxes()
+    let ix = app.active
+    app.box_caret = FieldCaret {}
+    app.files[ix].close_language()
+    app.files[ix].dragging = false
+    app.files[ix].pressed = .None
+    app.files[ix].doc.compose("", 0)
+    app.search_palette("")
+}
+
+/// Closes it and changes nothing; the keyboard goes back to where it was.
+pub fn App.close_palette(mut app: App) {
+    app.palette = .None
+    app.back_to_find = true
+    app.files[app.active].scroll.wait_for_focus()
+}
+
+/// Leaves the commands and open files with `query` in their names, the best fit
+/// chosen. Of two that fit alike the file comes first; a command whose whole name was
+/// typed is before a file that only begins so. Without a query there are only commands.
+pub fn App.search_palette(mut app: App, query: str) {
+    let wanted = query.trim()
+    let found: Vec<Vec<Choice>> = [[] for _ in 0..FITS]
+    if !wanted.is_empty() {
+        for f in app.files { if fit(f.name(), wanted) is .Some((rank, from, to)) { found[rank].push(Choice { what: .File(f.id), from, to }) } }
+    }
+    for command in app.config.commands() {
+        // It is open already.
+        if command is .CommandPalette { continue }
+        if wanted.is_empty() { found[0].push(Choice { what: .Run(command) }) } else if fit(command.title(), wanted) is .Some((rank, from, to)) { found[rank].push(Choice { what: .Run(command), from, to }) }
+    }
+    let hits: Vec<Choice> = []
+    for rank in found { for c in rank { hits.push(c) } }
+    app.palette = .Some(Palette { query: query.clone(), hits })
+}
+
+/// The best place of `query` in `name`: its rank, and from where to where it goes.
+priv fn fit(name: str, query: str) -> Option<(u64, u64, u64)> {
+    let best: Option<(u64, u64, u64)> = .None
+    for (from, to) in shrike.document.matches(name, query, name.len()) {
+        let rank: u64 = if from == 0 && to == name.len() { 0 } else if from == 0 { 1 } else if is_in_word(name.byte(from - 1)) { 3 } else { 2 }
+        if best is .Some((r, _, _)) && r <= rank { continue }
+        best = .Some((rank, from, to))
+    }
+    best
+}
+
+/// Letters outside ASCII are, too.
+priv fn is_in_word(b: u8) -> bool { b >= 128 || std.text.is_ascii_alnum(b) }
+
+/// Moves the choice, around the ends.
+pub fn App.step_palette(mut app: App, down: bool) {
+    let .Some(p) = std.mem.replace(mut app.palette, .None) else { return }
+    let n = p.hits.len()
+    if n > 0 { p.at = (p.at + (if down { 1 } else { n - 1 })) % n }
+    p.top = .None
+    app.palette = .Some(move p)
+}
+
+/// Scrolls the list so that `top` of them are above its visible part. The choice
+/// stays.
+pub fn App.roll_palette(mut app: App, top: f32) {
+    let .Some(p) = std.mem.replace(mut app.palette, .None) else { return }
+    p.top = .Some(top)
+    app.palette = .Some(move p)
+}
+
+/// Closes the box and shows the chosen file, or number `at`. Answers the command to
+/// run when it is one. Without anything to choose the box stays open.
+pub fn App.take_choice(mut app: App, at: Option<u64>) -> Option<shrike.config.Command> {
+    let .Some(p) = app.palette else { return .None }
+    let k = at ?? p.at
+    if k >= p.hits.len() { return .None }
+    let what = p.hits[k].what
+    app.close_palette()
+    match what {
+        .Run(command) => .Some(command)
+        .File(id) => {
+            // It may have been closed meanwhile.
+            if app.find_file(id) is .Some(ix) { app.switch_to(ix) }
+            .None
+        }
+    }
+}
+
+/// The name of `what`, "" for a file that is closed by now.
+pub fn App.name_of(app: App, what: Target) -> str {
+    match what {
+        .Run(command) => command.title()
+        .File(id) => if app.find_file(id) is .Some(ix) { app.files[ix].name() } else { "" }
+    }
+}
+
+/// What a screen reader says about number `i` of the list.
+pub fn App.palette_spoken(app: App, p: Palette, i: u64) -> str {
+    let more = match p.hits[i].what {
+        .Run(command) => app.config.keys_text(command)
+        .File(_) => "open file"
+    }
+    "${app.name_of(p.hits[i].what)}${if more.is_empty() { "" } else { ", ${more}" }}"
+}
+
+pub const NO_CHOICE: str = "No matching commands or open files"
+
+/// What Enter does, to be said aloud each time that changes, as the keyboard stays in
+/// the field; "" while the box is closed.
+pub fn App.palette_told(app: App) -> str {
+    let .Some(p) = app.palette else { return "" }
+    if p.hits.is_empty() { NO_CHOICE.clone() } else { "${app.palette_spoken(p, p.at)}, ${p.at + 1} of ${p.hits.len()}" }
+}

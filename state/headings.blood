@@ -78,10 +78,9 @@ priv fn OpenFile.heading_here(f: OpenFile, all: Vec<shrike.blocks.Heading>) -> O
 
 /// Opens the box with every heading in it, the one that the user is at chosen.
 pub fn App.open_headings(mut app: App) {
-    app.switcher = .None
-    app.about = false
+    app.close_boxes()
     let ix = app.active
-    app.headings_caret = FieldCaret {}
+    app.box_caret = FieldCaret {}
     app.files[ix].dragging = false
     app.files[ix].pressed = .None
     app.files[ix].doc.compose("", 0)

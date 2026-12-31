@@ -115,9 +115,8 @@ pub fn App.remove(mut app: App, ix: u64) {
 priv fn page_changed(mut app: App) {
     app.hover = ""
     app.status = ""
-    app.switcher = .None
-    app.headings = .None
-    app.about = false
+    app.close_boxes()
+    app.back_to_find = false
     app.reveal = true
     app.files[app.active].scroll.wait_for_focus()
 }

@@ -68,6 +68,22 @@ test "two commands on the same keys: the first keeps them, swapping works" {
     let freed = shrike.config.parse("save = none\nnext_file = cmd+s")
     assert freed.problems.is_empty() && keys_of(freed, "next_file") == "cmd+s"
 }
+test "the command palette has its shortcut like any other command" {
+    assert shortcut("", "command_palette") == "cmd+k"
+    assert shortcut("command_palette = cmd+shift+p", "command_palette") == "cmd+shift+p" && problems("command_palette = cmd+shift+p") == ""
+    assert shortcut("command_palette = none", "command_palette") == "none" && problems("command_palette = none") == ""
+    // Keys that another command has, or that type, are refused.
+    assert shortcut("command_palette = cmd+s", "command_palette") == "cmd+k" && problems("command_palette = cmd+s") == "Config line 1: cmd+s already belongs to save"
+    assert shortcut("command_palette = k", "command_palette") == "cmd+k" && problems("command_palette = k").contains("needed for typing")
+    assert shortcut("find = cmd+k", "find") == "cmd+f" && problems("find = cmd+k") == "Config line 1: cmd+k already belongs to command_palette"
+    let freed = shrike.config.parse("command_palette = none\nfind = cmd+k")
+    assert freed.problems.is_empty() && keys_of(freed, "find") == "cmd+k" && keys_of(freed, "command_palette") == "none"
+}
+test "every command has a name of its own" {
+    let all = shrike.config.Config {}.commands()
+    for i in 0..all.len() { for k in 0..i { assert all[i] != all[k] && all[i].title() != all[k].title() } }
+    assert all.len() == 21 && all.contains(.CycleWidth) && all.contains(.About)
+}
 test "a config that is not text is reported and changes nothing" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/c")?

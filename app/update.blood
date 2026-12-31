@@ -7,12 +7,20 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
     if msg is .Edit(_) | .Find(_) | .Queue(.Quit) && app.about { app.show_about(false) }
     if msg is .Find(_) | .Queue(.Quit) && app.switcher is .Some(_) { app.close_switcher() }
     if msg is .Find(_) | .Queue(.Quit) && app.headings is .Some(_) { app.close_headings() }
+    if msg is .Find(_) | .Queue(.Quit) && app.palette is .Some(_) { app.close_palette() }
     if app.headings is .Some(h) && msg is .Edit(edit) {
         // The box is up and its field may only just get the keyboard: nothing goes
         // into the text behind it.
         if edit is .Typed { text } {
             app.search_headings("${h.query}${text}")
-            app.headings_caret = shrike.state.FieldCaret {}
+            app.box_caret = shrike.state.FieldCaret {}
+        }
+        return
+    }
+    if app.palette is .Some(p) && msg is .Edit(edit) {
+        if edit is .Typed { text } {
+            app.search_palette("${p.query}${text}")
+            app.box_caret = shrike.state.FieldCaret {}
         }
         return
     }
@@ -58,7 +66,11 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
         .HeadingsStep { down } => app.step_headings(down)
         .HeadingsGo { at } => app.go_to_choice(at)
         .HeadingsRoll { top } => app.roll_headings(top)
-        .HeadingsStay => app.files[app.active].scroll.wait_for_focus()
+        .PaletteQuery { text } => app.search_palette(text)
+        .PaletteStep { down } => app.step_palette(down)
+        .PaletteGo { at } => if app.take_choice(at) is .Some(command) { run_command(mut app, command, mut cmds) }
+        .PaletteRoll { top } => app.roll_palette(top)
+        .StayInField => app.files[app.active].scroll.wait_for_focus()
         .StayOpen => app.leaving = .None
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
     }

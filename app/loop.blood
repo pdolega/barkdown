@@ -22,7 +22,7 @@ struct Turn {
     typing: Option<Typing> = .None
     /// The shortcut that the menu bar shows for the headings.
     menu_keys: Option<str> = .None
-    /// What a screen reader was last told about the list of headings.
+    /// What a screen reader was last told about the list in a box.
     told: str = ""
     /// What the pictures were last gathered for: a file, its text and its place.
     pictured: (u64, u64, str) = NOTHING
@@ -125,7 +125,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 }
                 r.reconcile_wakes()
                 r.begin_post_route()
-                focus_headings(mut r, mut app)
+                focus_field(mut r, mut app)
                 step = r.poll_and_begin_route()
             }
             .Draw { slot } => {
@@ -259,20 +259,20 @@ fn open_about(mut app: shrike.state.App) {
     if !app.about { on(mut app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>()) }
 }
 
-/// The list of headings was drawn just now, and the keys that wait are for its field
+/// A box with a list was drawn just now, and the keys that wait are for its field
 /// already, also when it was opened in the menu bar.
-priv fn focus_headings(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) {
-    if app.headings is .None || app.file().scroll.focus_turns == 0 { return }
+priv fn focus_field(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) {
+    if shrike.view.list_field(app) is .None || app.file().scroll.focus_turns == 0 { return }
     if r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
         defer r.restore_slot(slot, move lease)
         focus_box(mut lease.session.scene, mut app)
     }
 }
 
-/// Has a screen reader say which heading is chosen, when that is another one: it
+/// Has a screen reader say what is chosen in a list, when that is another one: it
 /// only follows the keyboard, which stays in the field.
 priv fn tell_choice(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App, mut t: Turn) needs { ui.WindowHost } {
-    let says = app.headings_told()
+    let says = if app.palette is .Some(_) { app.palette_told() } else { app.headings_told() }
     if says == t.told { return }
     if !says.is_empty() { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.a11y_announce(says, false) } } }
     t.told = move says

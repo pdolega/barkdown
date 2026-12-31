@@ -35,9 +35,15 @@ pub enum Msg {
     HeadingsQuery { text: str }
     HeadingsStep { down: bool }
     HeadingsGo { at: Option<u64> }
-    /// The wheel over the list, and a press on what is no heading.
+    /// The wheel over the list.
     HeadingsRoll { top: f32 }
-    HeadingsStay
+    /// The box over the commands and open files, in the same way.
+    PaletteQuery { text: str }
+    PaletteStep { down: bool }
+    PaletteGo { at: Option<u64> }
+    PaletteRoll { top: f32 }
+    /// A press on what cannot be chosen in one of these two.
+    StayInField
     /// Not closing after all.
     StayOpen
     /// The user has read the first problem with the config.

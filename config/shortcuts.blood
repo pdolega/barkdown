@@ -21,6 +21,7 @@ pub enum Command {
     ZoomIn
     ZoomOut
     ZoomReset
+    CommandPalette
     /// Has only a button.
     CycleWidth
     /// Is in the application menu, see `mac.m`.
@@ -63,10 +64,46 @@ priv fn default_shortcuts() -> Vec<Shortcut> {
         (Command.ZoomIn, "zoom_in", "cmd+=")
         (Command.ZoomOut, "zoom_out", "cmd+-")
         (Command.ZoomReset, "zoom_reset", "cmd+0")
+        (Command.CommandPalette, "command_palette", "cmd+k")
     ] {
         let chord = Chord.from_text(keys)
         out.push(Shortcut { command, name: name.clone(), keys: chord, standard: chord })
     }
+    out
+}
+
+/// What the window calls the command.
+pub fn Command.title(c: Command) -> str {
+    match c {
+        .NewFile => "New File"
+        .OpenFile => "Open File…"
+        .Save => "Save"
+        .SaveAs => "Save As…"
+        .CloseFile => "Close File"
+        .NextFile => "Next File"
+        .PreviousFile => "Previous File"
+        .ToggleSidebar => "Toggle Sidebar"
+        .SearchFiles => "Search Open Files"
+        .JumpToHeading => "Jump to Heading"
+        .Find => "Find"
+        .Replace => "Replace"
+        .ToggleReading => "Toggle Reading Mode"
+        .ToggleTheme => "Toggle Light and Dark Theme"
+        .ToggleFont => "Toggle Mono and Serif Font"
+        .ZoomIn => "Zoom In"
+        .ZoomOut => "Zoom Out"
+        .ZoomReset => "Reset Zoom"
+        .CommandPalette => "Command Palette"
+        .CycleWidth => "Change Text Width"
+        .About => "About Shrike"
+    }
+}
+
+/// Every command, also those without a shortcut.
+pub fn Config.commands(c: Config) -> Vec<Command> {
+    let out = [s.command for s in c.shortcuts]
+    out.push(.CycleWidth)
+    out.push(.About)
     out
 }
 

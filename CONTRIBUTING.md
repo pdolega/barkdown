@@ -57,7 +57,7 @@ What Blood's `ui` package does not offer on macOS is in `app/mac.m`: the added m
 
 ## Where new things go
 
-- **A command**: a line in `Command`, one in the table under it for its shortcut (`config/shortcuts.blood`), and what it does in `app/commands.blood`.
+- **A command**: a line in `Command`, one in the table under it for its shortcut, its name for the command palette in `Command.title` (`config/shortcuts.blood`), and what it does in `app/commands.blood`.
 - **A setting**: a field in `Config`, a line in `SETTINGS`, and one each in `set` and `value` (`config/config.blood`). When the window changes the field, it is written to the file by itself.
 - **Something that needs the disk or a dialog**: a case of `Work` (`state/app.blood`), done in `app/work.blood`.
 - **Something only macOS can do**: a `shrike_*` function in `app/mac.m`, and its line in `app/main.blood`.

@@ -38,9 +38,11 @@ pub struct App {
     pub switcher: Option<Switcher> = .None
     /// The one over the headings of the file being shown.
     pub headings: Option<Headings> = .None
-    /// Where the caret was in the field over the headings, and in that of the find
-    /// box, which gets it back when the headings are closed.
-    pub headings_caret: FieldCaret = FieldCaret {}
+    /// The one that runs a command or goes to an open file.
+    pub palette: Option<Palette> = .None
+    /// Where the caret was in the field over the headings or the commands, and in that
+    /// of the find box, which gets it back when those are closed.
+    pub box_caret: FieldCaret = FieldCaret {}
     pub find_caret: FieldCaret = FieldCaret {}
     pub back_to_find: bool = false
     /// The panel that tells which build this is, and what it tells.
@@ -92,6 +94,14 @@ pub struct Leaving {
     /// Files the user gave up, with the version of the text that was given up:
     /// what is typed later is not. The text goes only once the window does.
     pub dropped: Vec<(u64, u64)> = []
+}
+
+/// Closes whatever lies over the page; only one box does at a time.
+pub fn App.close_boxes(mut app: App) {
+    app.switcher = .None
+    app.headings = .None
+    app.palette = .None
+    app.about = false
 }
 
 /// Whether the sidebar shows.
