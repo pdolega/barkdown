@@ -342,10 +342,9 @@ test "the menu bar follows the config, each item with its own keys" {
         let _ = AppMenu.choose_headings(std.bytes.of_str(""), mut out)
         let _ = shrike.app.Mac.menu_chosen()
         let app = showing("one")
-        let t = shrike.app.Turn {}
         for (config, shows) in [("", "cmd+shift+o | cmd+/"), ("keyboard_shortcuts = f1", "cmd+shift+o | F704"), ("keyboard_shortcuts = f1\njump_to_heading = cmd+j", "cmd+j | F704"), ("jump_to_heading = cmd+j", "cmd+j | cmd+/")] {
             app.configure(shrike.config.parse(config), "")
-            shrike.app.show_keys(app, mut t)
+            shrike.app.show_keys(app)
             let buf = std.bytes.Bytes.zeroed(100)
             let into: [u8] = buf.slice_mut(0, 100)
             let len = AppMenu.keys_now(mut into)

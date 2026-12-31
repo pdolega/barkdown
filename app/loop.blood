@@ -17,9 +17,6 @@ struct Turn {
     locale: str = ""
     /// What had the keyboard before the input that is being handled.
     typing: Option<Typing> = .None
-    /// The shortcuts that the menu bar shows for the headings and for the page of
-    /// shortcuts.
-    menu_keys: Option<(str, str)> = .None
     /// What a screen reader was last told about the list in a box.
     told: str = ""
     /// What the pictures were last gathered for: a file, its text and its place.
@@ -43,11 +40,11 @@ priv fn run(move app: shrike.state.App, name: [u8]) needs { Mac, ui.WindowHost, 
         // Wake up in time to hide the scrollbar.
         r.set_idle_wait_ms(sleep_ms(app.scrollbar.rest(ui.WindowHost.now_ns())))
         show_window(mut r, app)
-        if !t.has_window {
-            t.has_window = load_fonts(mut r, mut app)
-            if t.has_window { Mac.setup_window(r.window_handle(ui.app.MAIN), name) }
+        if !t.has_window && load_fonts(mut r, mut app) {
+            t.has_window = true
+            Mac.setup_window(r.window_handle(ui.app.MAIN), name)
+            show_keys(app)
         }
-        if t.has_window { show_keys(app, mut t) }
         if pump(mut r, mut app, mut t) { break }
         finish_turn(mut r, mut app, mut t)
         // Before the next key: it should find the settings reloaded.
@@ -65,7 +62,10 @@ fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrik
     if chosen & 2 != 0 && ready_settings(mut app) {
         app.status = if Mac.edit_text(std.bytes.of_str(app.settings_file.path)) { "Settings opened in a text editor" } else { "Could not open ${app.settings_file.path}" }
     }
-    if chosen & 4 != 0 { reload_settings(mut app) }
+    if chosen & 4 != 0 {
+        reload_settings(mut app)
+        show_keys(app)
+    }
     // Another file closes what is open over the page, so that comes first.
     let is_handed = open_handed(mut app)
     if chosen & 1 != 0 { open_about(mut app) }
@@ -322,13 +322,11 @@ priv fn tell_choice(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shr
     t.told = move says
 }
 
-/// Has the menu bar show the shortcuts as they are now: the config may change them.
-fn show_keys(app: shrike.state.App, mut t: Turn) needs { Mac } {
-    let (headings, shortcuts) = (app.config.keys_text(.JumpToHeading), app.config.keys_text(.KeyboardShortcuts))
-    if t.menu_keys is .Some((h, s)) && h == headings && s == shortcuts { return }
-    Mac.set_menu_keys(8, std.bytes.of_str(headings))
-    Mac.set_menu_keys(16, std.bytes.of_str(shortcuts))
-    t.menu_keys = .Some((headings, shortcuts))
+/// Has the menu bar show the shortcuts for the headings and for the page of shortcuts,
+/// which the config may change.
+fn show_keys(app: shrike.state.App) needs { Mac } {
+    Mac.set_menu_keys(8, std.bytes.of_str(app.config.keys_text(.JumpToHeading)))
+    Mac.set_menu_keys(16, std.bytes.of_str(app.config.keys_text(.KeyboardShortcuts)))
 }
 
 /// Reads the picture at `path` and hands it to the window. Without an `id` when it
