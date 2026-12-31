@@ -350,8 +350,12 @@ priv fn put_caret(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     w.eph.selection = was.selection
 }
 
-/// Whether the find box is to get the keyboard back, in the field that had it.
-fn is_find_next(app: shrike.state.App) -> bool { app.waits_for_find() && app.find_caret.of == shrike.view.focus_target(app) }
+/// Whether the find box is to get the keyboard back, in the field that had it, now that
+/// nothing lies over it.
+fn is_find_next(app: shrike.state.App) -> bool {
+    let f = app.file()
+    app.back_to_find == .Due && f.scroll.focus_turns > 0 && !app.has_box() && f.in_find && app.is_find_caret_valid() && app.find_caret.of == shrike.view.focus_target(app)
+}
 
 /// Gives the find box the keyboard and its caret back in the draw after what lay over it
 /// is gone. That is before `ui` sends on the keys that waited, so they find both.

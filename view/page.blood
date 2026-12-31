@@ -102,7 +102,8 @@ pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.Ca
     let drawn: Vec<shrike.state.Drawn> = []
     v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(bg(look.light)) }) }) { mut v =>
         draw_title(app, mut v)
-        if app.has_tabs() { draw_tabs(app, mut v) }
+        // Tabs that name just the one file would repeat the title.
+        if app.config.tabs && app.files.len() > 1 { draw_tabs(app, mut v) }
         v.row("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             if side > 0.0 { draw_sidebar(app, side, mut v) }
             v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
