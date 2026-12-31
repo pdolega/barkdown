@@ -305,8 +305,9 @@ priv fn hand_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, 
         // it also takes the keyboard from the button that was clicked.
         id = block_in_sight(w, app.file()) ?? ui.Id.none()
         settled = id.is_none() || w.focused() == id
-        // Without a caret there is nothing more to wait for.
-        if settled && !id.is_none() && shrike.view.focus_target(app).is_none() { app.files[app.active].scroll.focus_turns = 0 }
+        // Without a caret there is nothing more to wait for. Behind a dialog that is so at
+        // once: what is clicked in the same turn keeps the keyboard.
+        if (settled || after_open) && !id.is_none() && shrike.view.focus_target(app).is_none() { app.files[app.active].scroll.focus_turns = 0 }
     }
     if !settled { w.input_with(mut app, ui.Input.Focus { id }, shrike.view.draw, on_cmd) }
     put_caret(mut w, mut app)

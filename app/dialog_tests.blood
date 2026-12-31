@@ -414,3 +414,16 @@ test "after an Open dialog the page has the keyboard, also without a caret" {
         assert focused_in(mut h) == shrike.view.block_id(0)
     }
 }
+test "a control clicked right behind Cmd+O keeps the keyboard, also without a caret" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee")
+        defer h.r.close()
+        let theme = ui.key("root").child("footer").child("theme")
+        let at = seen_at(mut h, theme).0
+        let (x, y) = ((at.x * 16.0).to_i32() + 80, (at.y * 16.0).to_i32() + 80)
+        // The dialog is left again without a file.
+        batch(mut h, [(ui.engine.EV_KEY, WITH_CMD, 111, 0), (ui.engine.EV_DOWN, 0, x, y), (ui.engine.EV_UP, 0, x, y)])
+        run_turns(mut h)
+        assert h.app.file().doc.focus() is .None && focused_in(mut h) == theme
+    }
+}
