@@ -45,8 +45,11 @@ priv fn shortcut_columns(app: shrike.state.App) -> Vec<Vec<ShortcutGroup>> {
                 of_config(app, "Close file", .CloseFile)
                 of_config(app, "Next file", .NextFile)
                 of_config(app, "Previous file", .PreviousFile)
+                of_config(app, "Go back", .GoBack)
+                of_config(app, "Go forward", .GoForward)
             ] }
             ShortcutGroup { title: "Find", lines: [
+                of_config(app, "Command palette", .CommandPalette)
                 of_config(app, "Search open files", .SearchFiles)
                 of_config(app, "Jump to heading", .JumpToHeading)
                 of_config(app, "Find", .Find)

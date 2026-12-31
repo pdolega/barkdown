@@ -324,7 +324,7 @@ fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
 fn go_on_typing(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     w.eph.focus = shrike.view.focus_target(app)
     w.eph.focus_owner = .None
-    app.back_to_find = false
+    app.back_to_find = .No
     if is_in_find(w, app) {
         w.eph.caret = app.find_caret.caret
         w.eph.selection = app.find_caret.selection

@@ -53,6 +53,6 @@ pub fn App.show_shortcuts(mut app: App, on: bool) {
         app.about = false
     }
     app.shortcuts = on
-    app.back_to_find = !on
+    app.back_to_find = if on { .No } else { .Due }
     app.files[app.active].scroll.wait_for_focus()
 }
