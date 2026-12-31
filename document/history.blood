@@ -447,11 +447,7 @@ priv fn Lines.anchors(l: Lines) -> Vec<(u64, u64)> {
     let ends: Vec<u64> = []
     let before: Vec<u64> = []
     for p in 0..pairs.len() {
-        let (lo, hi) = (0u64, ends.len())
-        while lo < hi {
-            let mid = (lo + hi) / 2
-            if pairs[ends[mid]].1 < pairs[p].1 { lo = mid + 1 } else { hi = mid }
-        }
+        let lo = std.slice.partition_point(ends) { e => pairs[e].1 < pairs[p].1 }
         before.push(if lo > 0 { ends[lo - 1] } else { 0 })
         if lo == ends.len() { ends.push(p) } else { ends[lo] = p }
     }
