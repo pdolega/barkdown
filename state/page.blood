@@ -81,17 +81,15 @@ priv fn BlockStamp.is_defining(s: BlockStamp) -> bool { s.h2 % 2 == 1 }
 
 priv const MAX_DIAGRAMS: u64 = 24
 
-/// A laid-out Mermaid diagram cached for reuse across redraws: the `scene` of its
-/// source `text` in that mode and width.
+/// A laid-out Mermaid diagram cached for reuse across redraws, by its source, whether it
+/// is light, and its width.
 pub struct CachedDiagram {
-    text: str
-    light: bool
-    width: f32
+    key: (shrike.document.Digest, bool, f32)
     pub scene: mermaid.Scene
 }
 
 pub fn CachedDiagram.new(text: str, light: bool, width: f32, move scene: mermaid.Scene) -> CachedDiagram {
-    CachedDiagram { text: text.clone(), light, width, scene: move scene }
+    CachedDiagram { key: (shrike.document.digest_of(text), light, width), scene: move scene }
 }
 
 /// What is at the upper edge of the visible part. Unlike an offset it holds when
@@ -151,15 +149,16 @@ pub struct Page {
 }
 
 pub fn Page.diagram_scene(p: Page, text: str, light: bool, width: f32) -> Option<view mermaid.Scene> from { p } {
+    let key = (shrike.document.digest_of(text), light, width)
     for d in p.diagrams {
-        if d.text == text && d.light == light && d.width == width { return .Some(d.scene) }
+        if d.key == key { return .Some(d.scene) }
     }
     .None
 }
 
 pub fn Page.cache_diagrams(mut p: Page, move fresh: Vec<CachedDiagram>) {
     for d in move fresh {
-        if p.diagram_scene(d.text, d.light, d.width) is .Some(_) { continue }
+        if p.diagrams.any({ was => was.key == d.key }) { continue }
         if p.diagrams.len() >= MAX_DIAGRAMS { p.diagrams.drop_front(1) }
         p.diagrams.push(move d)
     }

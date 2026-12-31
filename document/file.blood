@@ -44,7 +44,7 @@ pub enum News {
 
 /// The length of a text and two independent 64-bit wyhash digests.
 @derive(Copy, Eq)
-priv struct Digest { len: u64, h1: u64, h2: u64 }
+struct Digest { len: u64, h1: u64, h2: u64 }
 
 priv const KNOWN_SEED: u64 = 0x9e3779b97f4a7c15
 
@@ -149,7 +149,7 @@ priv fn on_disk(d: Document) -> OnDisk needs { std.sys.Fs } {
     }
 }
 
-priv fn digest_of(s: str) -> Digest {
+fn digest_of(s: str) -> Digest {
     let bytes: [u8] = s
     Digest { len: bytes.len(), h1: std.hash.wyhash(bytes, 0), h2: std.hash.wyhash(bytes, KNOWN_SEED) }
 }
