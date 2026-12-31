@@ -67,20 +67,17 @@ priv struct Pin {
 }
 
 /// Compact fingerprint of a block's source text: two independent 64-bit
-/// wyhashes (bit 0 of `h2` stores whether the block contains a link
-/// definition). Avoids duplicating the document text in `Page`.
-@derive(Copy, Eq)
+/// wyhashes (bit 0 of `h2` stores whether the block may define links).
+/// Avoids duplicating the document text in `Page`.
+@derive(Copy, Eq, Hash)
 struct BlockStamp { h1: u64, h2: u64 }
 
-priv const STAMP_SEED2: u64 = 0x9e3779b97f4a7c15
-priv const HASH_MASK: u64 = 0xfffffffffffffffe
-
-priv fn block_hash(bytes: [u8]) -> (u64, u64) {
-    (std.hash.wyhash(bytes, 0), std.hash.wyhash(bytes, STAMP_SEED2) & HASH_MASK)
+priv fn BlockStamp.of(b: shrike.blocks.Block, text: [u8]) -> BlockStamp {
+    let bytes = text[b.start..b.end]
+    BlockStamp { h1: std.hash.wyhash(bytes, 0), h2: std.hash.wyhash(bytes, 0x9e3779b97f4a7c15) / 2 * 2 + (if b.defines { 1 } else { 0 }) }
 }
 
-fn BlockStamp.is_defining(s: BlockStamp) -> bool { (s.h2 & 1) != 0 }
-fn BlockStamp.key(s: BlockStamp) -> (u64, u64) { (s.h1, s.h2 & HASH_MASK) }
+priv fn BlockStamp.is_defining(s: BlockStamp) -> bool { s.h2 % 2 == 1 }
 
 priv const MAX_DIAGRAMS: u64 = 24
 
@@ -267,10 +264,7 @@ fn Page.unchanged(p: Page, doc: shrike.document.Document) -> (u64, u64) {
 }
 
 /// Whether what was block `i` is block `k` of `doc`.
-fn Page.is_same(p: Page, doc: shrike.document.Document, i: u64, k: u64) -> bool {
-    let now: [u8] = doc.text
-    p.stamps[i].key() == block_hash(now[doc.blocks[k].start..doc.blocks[k].end])
-}
+fn Page.is_same(p: Page, doc: shrike.document.Document, i: u64, k: u64) -> bool { p.stamps[i] == BlockStamp.of(doc.blocks[k], doc.text) }
 
 /// Brings the heights up to date with the document. Of the first and last `kept`
 /// blocks they stay, but none without that.
@@ -280,9 +274,9 @@ priv fn Page.fit(mut p: Page, doc: shrike.document.Document, setting: Setting, k
     // Between two changes, a block with the same text is as tall, wherever it was.
     // A link or picture may look different once what it refers to changed.
     let redefined = kept is .Some(_) && (p.stamps[head..old - tail].any({ s => s.is_defining() })
-        || doc.blocks[head..n - tail].any({ b => shrike.source.has_definition(doc.text[b.start..b.end]) }))
-    let between = Map.new<(u64, u64), u64>()
-    if kept is .Some(_) { for k in head..old - tail { if p.measured[k] { between.insert(p.stamps[k].key(), k) } } }
+        || doc.blocks[head..n - tail].any({ b => b.defines }))
+    let between = Map.new<BlockStamp, u64>()
+    if kept is .Some(_) { for k in head..old - tail { if p.measured[k] { between.insert(p.stamps[k], k) } } }
     // Blocks before `from` and from `to` on are the same, and have the same next to
     // them. Others may only have the same text.
     let (from, to) = (0u64, n)
@@ -297,25 +291,18 @@ priv fn Page.fit(mut p: Page, doc: shrike.document.Document, setting: Setting, k
     let measured = Vec.with_capacity<bool>(count)
     let spaces = Vec.with_capacity<f32>(count)
     let stamps = Vec.with_capacity<BlockStamp>(if update_stamps { count } else { 0 })
-    let raw: [u8] = doc.text
     // Blocks that are not kept at the head or the tail are hashed, for their stamps or
     // to find them among those between.
     let hashes = update_stamps || !between.is_empty()
     for i in from..to {
-        let (bstart, bend) = (doc.blocks[i].start, doc.blocks[i].end)
-        let text: view str = doc.text[bstart..bend]
-        let hash: Option<(u64, u64)> = if hashes && i >= head && i < n - tail { .Some(block_hash(raw[bstart..bend])) } else { .None }
-        let was: Option<u64> = if kept is .None || redefined && text.contains("[") { .None } else if i < head { .Some(i) } else if i >= n - tail { .Some(i + old - n) } else if hash is .Some(key) { between.lookup(key) } else { .None }
-        let space = if i + 1 < n { shrike.layout.space_between(doc.blocks[i].kind, doc.blocks[i + 1].kind, setting.scale) } else { shrike.layout.SPACE * setting.scale }
-        heights.push(if was is .Some(k) { p.heights[k] + (space - p.spaces[k]) } else { shrike.layout.estimate_block(doc.blocks[i], doc.text, setting.width, setting.scale, setting.char_w, !setting.reading && doc.takes_language(i)) + space })
+        let b = doc.blocks[i]
+        let stamp: Option<BlockStamp> = if hashes && i >= head && i < n - tail { .Some(BlockStamp.of(b, doc.text)) } else { .None }
+        let was: Option<u64> = if kept is .None || redefined && b.refers { .None } else if i < head { .Some(i) } else if i >= n - tail { .Some(i + old - n) } else if stamp is .Some(s) { between.lookup(s) } else { .None }
+        let space = if i + 1 < n { shrike.layout.space_between(b.kind, doc.blocks[i + 1].kind, setting.scale) } else { shrike.layout.SPACE * setting.scale }
+        heights.push(if was is .Some(k) { p.heights[k] + (space - p.spaces[k]) } else { shrike.layout.estimate_block(b, doc.text, setting.width, setting.scale, setting.char_w, !setting.reading && doc.takes_language(i)) + space })
         measured.push(if was is .Some(k) { p.measured[k] } else { false })
         spaces.push(space)
-        if update_stamps {
-            if hash is .Some((h1, h2)) {
-                let def: u64 = if shrike.source.has_definition(text) { 1 } else { 0 }
-                stamps.push(BlockStamp { h1, h2: h2 | def })
-            } else { stamps.push(p.stamps[if i < head { i } else { i + old - n }]) }
-        }
+        if update_stamps { stamps.push(stamp ?? p.stamps[if i < head { i } else { i + old - n }]) }
     }
     let gone = to + old - n
     put(mut p.heights, from, gone, move heights)
