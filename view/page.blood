@@ -337,4 +337,3 @@ priv fn own_pictures(app: shrike.state.App, ix: u64, width: f32) -> Vec<(u64, ui
     }
     out
 }
-

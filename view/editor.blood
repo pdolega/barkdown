@@ -251,4 +251,3 @@ priv fn draw_emoji(text: str, side: f32, mut v: ui.View<Msg>) {
 }
 
 priv fn fill(at: ui.Rect, color: ui.Color, mut v: ui.View<Msg>) { let _ = v.paint_rect(ui.PaintRect { at, fill: color }) }
-
