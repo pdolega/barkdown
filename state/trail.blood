@@ -1,0 +1,154 @@
+/// Where the user has been, for Back and Forward. Only a jump leaves a place
+/// here: typing, moving the caret and scrolling do not.
+namespace shrike.state
+
+/// The way back and the way forward again, the nearest place last in both.
+pub struct Trail {
+    back: Vec<Stop> = []
+    ahead: Vec<Stop> = []
+    /// The file and what typing into its find box has selected last. The next letter
+    /// only makes that jump a better one.
+    found: Option<(u64, Option<(u64, u64)>)> = .None
+}
+
+/// A place in a file, as it was on screen.
+pub struct Stop {
+    /// The id of the file while it is open. Once it is closed, `path` is where to
+    /// find it again.
+    pub file: u64
+    pub path: Option<str> = .None
+    /// Anchor and caret; none without a caret.
+    selection: Option<(u64, u64)>
+    /// What was at the upper edge of the page; none when that was not laid out.
+    edge: Option<Edge>
+    /// The user was at the caret, not where they had scrolled to.
+    at_caret: bool
+}
+
+/// More places than this in one direction are forgotten, the oldest first.
+pub const MOST_STOPS: u64 = 100
+
+/// Where the user is now.
+pub fn App.here(mut app: App) -> Stop {
+    app.follow_edits()
+    let f = app.file()
+    Stop { file: f.id, selection: f.doc.selection(), edge: f.edge(), at_caret: f.is_at_caret() }
+}
+
+/// The user was at `here`, and what they did since may have been a jump. If they
+/// are elsewhere now, Back goes there, and the way forward is gone. True then.
+pub fn App.departed(mut app: App, move here: Stop) -> bool {
+    let f = app.file()
+    let is_there = f.id == here.file && is_same_span(f.doc.selection(), here.selection)
+    // Still the same selection, but the page goes back to it.
+    if is_there && (here.at_caret || !f.scroll.to_caret) { return false }
+    app.trail.ahead.clear()
+    app.keep_stop(move here, true)
+    true
+}
+
+/// Has Back, or else Forward, go to `stop` next.
+pub fn App.keep_stop(mut app: App, move stop: Stop, back: bool) {
+    // An untouched page that made room for another file is nowhere to go to.
+    if app.find_file(stop.file) is .None { return }
+    if back { add_stop(mut app.trail.back, move stop) } else { add_stop(mut app.trail.ahead, move stop) }
+}
+
+priv fn add_stop(mut stops: Vec<Stop>, move stop: Stop) {
+    if !stops.is_empty() && stops[stops.len() - 1].is_same(stop) { return }
+    if stops.len() >= MOST_STOPS { stops.drop_front(1) }
+    stops.push(move stop)
+}
+
+/// Takes the next place that way off the trail.
+pub fn Trail.next(mut t: Trail, back: bool) -> Option<Stop> {
+    try { Option.Some(if back { t.back.pop()? } else { t.ahead.pop()? }) } catch { NotFound { .. } => .None }
+}
+
+/// Whether the find box is being typed into and shows what that found.
+pub fn App.is_searching(app: App) -> bool { app.trail.found == .Some((app.file().id, app.file().doc.selection())) }
+
+/// Takes note of whether it does.
+pub fn App.note_searching(mut app: App, searching: bool) {
+    app.trail.found = if searching { .Some((app.file().id, app.file().doc.selection())) } else { .None }
+}
+
+/// Whether both are the same place, give or take what nobody sees.
+pub fn Stop.is_same(a: Stop, b: Stop) -> bool {
+    if a.file != b.file || a.path != b.path || !is_same_span(a.selection, b.selection) { return false }
+    match (a.edge, b.edge) {
+        (.Some(x), .Some(y)) => x.at == y.at && (x.above - y.above).abs() < 1.0
+        _ => a.selection is .Some(_)
+    }
+}
+
+/// Whether the same text is selected, from either end.
+priv fn is_same_span(a: Option<(u64, u64)>, b: Option<(u64, u64)>) -> bool {
+    match (a, b) {
+        (.Some((from, to)), .Some((start, end))) => std.num.min(from, to) == std.num.min(start, end) && std.num.max(from, to) == std.num.max(start, end)
+        (.None, .None) => true
+        _ => false
+    }
+}
+
+/// Shows the file on the page as it was at `stop`. It is read or edited as before.
+pub fn App.land(mut app: App, stop: Stop) { app.files[app.active].land(stop) }
+
+priv fn OpenFile.land(mut f: OpenFile, stop: Stop) {
+    f.close_language()
+    f.in_find = false
+    f.dragging = false
+    f.pressed = .None
+    f.goal_x = .None
+    f.doc.compose("", 0)
+    f.doc.put_back(stop.selection, f.reading)
+    f.page.to_edge = stop.edge
+    f.scroll = Scroll { to_caret: stop.edge is .None }
+    f.scroll.wait_for_focus()
+    f.keep_whereabouts()
+    f.whereabouts.at_caret = stop.at_caret
+}
+
+priv fn OpenFile.edge(f: OpenFile) -> Option<Edge> {
+    // On its way there, or to the caret.
+    if f.page.to_edge is .Some(edge) { return .Some(edge) }
+    if f.scroll.to_caret || !f.page.is_about(f.doc) { return .None }
+    f.page.edge(f.doc, f.whereabouts.view)
+}
+
+// --- When files change, close and open ----------------------------------------
+
+/// Moves the places along with the text around them.
+pub fn App.follow_edits(mut app: App) {
+    for i in 0..app.files.len() {
+        if app.files[i].doc.shifts.is_empty() { continue }
+        let shifts = std.mem.take(mut app.files[i].doc.shifts)
+        let id = app.files[i].id
+        for s in mut app.trail.back { if s.file == id { s.follow(shifts) } }
+        for s in mut app.trail.ahead { if s.file == id { s.follow(shifts) } }
+    }
+}
+
+priv fn Stop.follow(mut s: Stop, shifts: Vec<shrike.document.Shift>) {
+    for shift in shifts {
+        if s.selection is .Some((anchor, caret)) { s.selection = .Some((shift.follow(anchor), shift.follow(caret))) }
+        if s.edge is .Some(edge) { s.edge = .Some(Edge { at: shift.follow(edge.at), ..edge }) }
+    }
+}
+
+/// File `id` is closed: from now on its places are found by `path`.
+fn Trail.closed(mut t: Trail, id: u64, path: Option<str>) {
+    for s in mut t.back { if s.file == id { s.path = path.clone() } }
+    for s in mut t.ahead { if s.file == id { s.path = path.clone() } }
+}
+
+/// The file at `path` is open again, as `id`.
+fn Trail.opened(mut t: Trail, id: u64, path: str) {
+    for s in mut t.back { if s.path is .Some(p) && p == path { s.reopen(id) } }
+    for s in mut t.ahead { if s.path is .Some(p) && p == path { s.reopen(id) } }
+}
+
+priv fn Stop.reopen(mut s: Stop, id: u64) {
+    s.file = id
+    s.path = .None
+}

@@ -51,6 +51,8 @@ pub struct App {
     /// The picture in it, an empty one when it cannot be read; `.None` until
     /// the panel first opens.
     pub painting: Option<ui.ImageId> = .None
+    /// Where Back and Forward go.
+    pub trail: Trail = Trail {}
     /// The list has to scroll to the file being shown.
     pub reveal: bool = false
     /// Pictures of closed files that the window still holds.
@@ -78,6 +80,8 @@ pub enum Work {
     KeepMine
     LoadTheirs
     FollowLink(str)
+    /// Back to where the user was, or forward again.
+    Go { back: bool }
     Close
     Quit
     /// The answers to the question about unsaved text.

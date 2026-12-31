@@ -8,6 +8,7 @@ pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys
     match job.work {
         .ReadClipboard | .WriteClipboard(_) => return
         .Open => return open_all(mut app, ask_open(mut app))
+        .Go { back } => return go(mut app, back)
         .Close => return leave(mut app, .Some(job.file))
         .Quit => return leave(mut app, .None)
         .SaveFirst => return save_asked(mut app)
@@ -25,7 +26,11 @@ pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys
             if taken { followed_file(mut app.files[ix]) }
             tell(mut app, ix, if taken { "Loaded the file - Cmd+Z brings yours back" } else { "The file cannot be read as text" })
         }
-        .FollowLink(target) => follow_link(mut app, ix, target)
+        .FollowLink(target) => {
+            let here = app.here()
+            follow_link(mut app, ix, target)
+            let _ = app.departed(move here)
+        }
         _ => ()
     }
     // Any of these may have settled the file a close is waiting for.
@@ -53,6 +58,7 @@ pub fn paste(mut app: shrike.state.App, file: u64, text: str) {
 /// Opens `paths` beside the files that are open already and shows the first of
 /// them. The ones that cannot be opened are named and change nothing.
 pub fn open_all(mut app: shrike.state.App, paths: Vec<str>) needs { std.sys.Fs } {
+    let here = app.here()
     let first: Option<u64> = .None
     let failed: Vec<str> = []
     for path in paths {
@@ -64,6 +70,27 @@ pub fn open_all(mut app: shrike.state.App, paths: Vec<str>) needs { std.sys.Fs }
         app.status = "Opened"
     }
     if !failed.is_empty() { app.status = std.text.join(failed, "; ") }
+    let _ = app.departed(move here)
+}
+
+/// Goes to where the user jumped from, or forward again. A file that was closed
+/// since is opened again; one that cannot be is left out.
+priv fn go(mut app: shrike.state.App, back: bool) needs { std.sys.Fs } {
+    let here = app.here()
+    while app.trail.next(back) is .Some(stop) {
+        if stop.is_same(here) || !show_file(mut app, stop) { continue }
+        app.keep_stop(move here, !back)
+        return app.land(stop)
+    }
+}
+
+/// Shows the file of `stop`. False when it is gone.
+priv fn show_file(mut app: shrike.state.App, stop: shrike.state.Stop) -> bool needs { std.sys.Fs } {
+    if app.find_file(stop.file) is .Some(ix) {
+        app.switch_to(ix)
+        return true
+    }
+    if stop.path is .Some(path) { open(mut app, path).is_empty() } else { false }
 }
 
 /// Opens `path`, or switches to it when it is open. Answers why it could not.

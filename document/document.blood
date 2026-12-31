@@ -10,10 +10,21 @@ pub struct Document {
     pub file: File = File {}
     /// Counts changes of the text, so others can tell when there was one.
     pub version: u64 = 1
+    /// What was edited since somebody last took these, who keeps places in the text.
+    pub shifts: Vec<Shift> = []
     history: History = History {}
     word_count: u64 = 0
     /// What the last few changes left as it was, the newest last.
     kept: Vec<shrike.blocks.Kept> = []
+}
+
+/// From `at` on, `come` bytes are now where `gone` were.
+@derive(Copy)
+pub struct Shift { pub at: u64, pub gone: u64, pub come: u64 }
+
+/// Where the place `x` is after that.
+pub fn Shift.follow(s: Shift, x: u64) -> u64 {
+    if x < s.at { x } else if x >= s.at + s.gone { x - s.gone + s.come } else { s.at + std.num.min(x - s.at, s.come) }
 }
 
 /// How many changes `kept` goes back. The page is drawn after one or two.
@@ -154,6 +165,7 @@ priv fn apply(mut d: Document, change: Vec<Patch>) {
     let at: u64 = 0
     for p in change {
         out.push(d.text[at..p.at])
+        d.shifts.push(Shift { at: out.len(), gone: p.old.len(), come: p.new.len() })
         let place = shrike.blocks.Place { from: p.at, old_to: p.at + p.old.len(), new_from: out.len(), new_to: out.len() + p.new.len() }
         if !places.is_empty() && p.at - at < APART {
             let last = places.len() - 1

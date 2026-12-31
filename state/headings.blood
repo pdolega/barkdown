@@ -57,11 +57,13 @@ pub fn OpenFile.keep_whereabouts(mut f: OpenFile) { f.whereabouts.caret = f.care
 
 priv fn OpenFile.caret(f: OpenFile) -> Option<u64> { if f.doc.selection() is .Some((_, caret)) { .Some(caret) } else { .None } }
 
+/// Whether the user is at the caret, which may have moved since the last look.
+fn OpenFile.is_at_caret(f: OpenFile) -> bool { f.whereabouts.at_caret || f.caret() != f.whereabouts.caret }
+
 /// The block that the user is in; none on an empty page.
 priv fn OpenFile.block_here(f: OpenFile) -> Option<u64> {
     let w = f.whereabouts
-    // The caret may have moved since.
-    if !f.reading && (w.at_caret || f.caret() != w.caret) && f.caret_block() is .Some(block) { return .Some(block) }
+    if !f.reading && f.is_at_caret() && f.caret_block() is .Some(block) { return .Some(block) }
     if f.page.heights.is_empty() { return .None }
     let line = (w.view.offset + w.covered + READING_LINE).to_f64()
     .Some(f.page.find(w.view.top, f.page.drawn_editor(), { _, end => end > line }).0)

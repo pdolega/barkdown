@@ -201,6 +201,16 @@ pub fn Document.point_at(mut d: Document, at: u64) {
     d.history.streak = .None
 }
 
+/// Selects what was selected before, as far as the text still goes. That may be on
+/// blank lines, and on the fresh one at the end. `looking` never touches the text.
+pub fn Document.put_back(mut d: Document, was: Option<(u64, u64)>, looking: bool) {
+    let .Some((anchor, caret)) = was else { return d.leave() }
+    let end = d.text.len()
+    let (from, to) = (d.text.floor_char_boundary(std.num.min(anchor, end)), d.text.floor_char_boundary(std.num.min(caret, end)))
+    if from != to { d.select(from, to) } else if looking { d.point_at(to) } else if caret > end { d.enter_end() } else { place(mut d, to) }
+    d.history.streak = .None
+}
+
 /// Gives an empty code block that the caret is in a line to type on: without one
 /// the text would run into its closing fence.
 pub fn Document.make_typable(mut d: Document) {

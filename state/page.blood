@@ -103,6 +103,20 @@ pub fn CachedDiagram.new(text: str, light: bool, width: f32, move scene: mermaid
     CachedDiagram { h1, h2, len: bytes.len(), light, width, scene: move scene }
 }
 
+/// What is at the upper edge of the visible part. Unlike an offset it holds when
+/// blocks above it turn out taller, or change.
+@derive(Copy)
+pub struct Edge {
+    /// Where the block there starts in the text, and how far the edge is below its top.
+    pub at: u64
+    pub above: f64
+    /// The same as a part of the block, for when its lines wrap elsewhere.
+    share: Option<f64>
+    setting: Setting
+    /// The edge is not below the end of that block.
+    within: bool
+}
+
 /// Sums are in `f64`: a long page is too tall to add it up in `f32`.
 pub struct Page {
     /// The text the rest is about; version 0 before the first draw.
@@ -135,6 +149,8 @@ pub struct Page {
     /// Scrolled to the caret in this block, which put the page at this offset. The
     /// block stays in sight until the user scrolls.
     pub to_caret: Option<(f32, u64)> = .None
+    /// The next draw puts this at the upper edge.
+    pub to_edge: Option<Edge> = .None
     /// The visible part that the rest was picked for.
     seen: Visible = Visible { top: 0.0, offset: 0.0, height: 0.0 }
     /// The blocks to draw, as ranges `from..to` in order.
@@ -205,6 +221,11 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
     } else { page.to_end = .None }
     // At the very top the page starts with what comes first, new or not.
     if at.offset <= 0.0 { page.pin = .None }
+    if std.mem.replace(mut page.to_edge, .None) is .Some(edge) {
+        page.pin = .Some(edge.pin(f.doc, setting))
+        page.to_end = .None
+        page.to_caret = .None
+    }
     page.put_back(editor)
     let offset = page.pinned(at, page.with_height(editor), []).to_f32()
     page.choose(f.doc, Visible { offset, ..at }, editor, caret, held, if is_dragged { DRAG_BEYOND } else { 0.0 })
@@ -448,6 +469,31 @@ priv fn Page.pin_visible(p: Page, at: Visible, editor: Option<Edited>, held: Opt
     let h = p.height_of(block, was)
     let share: Option<f64> = if resized && offset > y && h > 0.0 { .Some((offset - y) / std.num.max(h, 1.0)) } else { .None }
     Pin { block, above: offset - y, share, within: true }
+}
+
+/// Whether the page is laid out for the text as it is now.
+pub fn Page.is_about(p: Page, doc: shrike.document.Document) -> bool { p.version == doc.version }
+
+/// What is at the upper edge of `at`; none before the first draw.
+pub fn Page.edge(p: Page, doc: shrike.document.Document, at: Visible) -> Option<Edge> {
+    let .Some(setting) = p.setting else { return .None }
+    let was = p.drawn_editor()
+    let offset = at.offset.to_f64()
+    let n = std.num.min(p.heights.len(), doc.blocks.len())
+    let (block, y) = p.find(at.top, was) { _, end => end > offset }
+    if block < n {
+        let h = p.height_of(block, was)
+        let share: Option<f64> = if offset > y && h > 0.0 { .Some((offset - y) / h) } else { .None }
+        return .Some(Edge { at: doc.blocks[block].start, above: offset - y, share, setting, within: true })
+    }
+    // Below the text: that far from the top of its last block.
+    let (at_last, top) = if n > 0 { p.top_of(at.top, n - 1, was) } else { (0u64, y) }
+    .Some(Edge { at: if n > 0 { doc.blocks[at_last].start } else { 0 }, above: offset - top, share: .None, setting, within: false })
+}
+
+priv fn Edge.pin(e: Edge, doc: shrike.document.Document, setting: Setting) -> Pin {
+    let block = if doc.blocks.is_empty() { 0 } else { shrike.blocks.block_at(doc.blocks, e.at) }
+    Pin { block, above: e.above, share: if e.setting == setting { .None } else { e.share }, within: e.within }
 }
 
 /// With another text: the first visible block that is as it was, or else where
