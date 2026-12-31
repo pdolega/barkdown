@@ -174,16 +174,16 @@ fn reload_settings(mut app: shrike.state.App) needs { std.sys.Fs } {
     // What was just changed in the window may not be in the file yet, or could not
     // be written before. A file that is gone is not made again here.
     let lost = (std.sys.Fs.exists(path) ?? true) && save_settings(mut app, true)
-    match move shrike.config.read(path) {
-        .Missing => {
+    match move try shrike.config.read(path) {
+        .Ok(.None) => {
             app.config.problems = []
             app.status = "No config file yet, see Settings…"
         }
-        .Unusable(why) => {
+        .Err(shrike.config.Unusable { why }) => {
             app.config.problems = [why]
             app.status = "Not reloaded"
         }
-        .Settings(c) => {
+        .Ok(.Some(c)) => {
             let wrong = c.problems.len()
             if lost { c.problems.insert(0, "Your last change was undone: the config file cannot be written") ?? () }
             app.configure(move c, path)

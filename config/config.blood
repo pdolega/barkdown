@@ -63,30 +63,21 @@ pub fn location(home: str, xdg: str) -> str {
     std.path.join(dir, "shrike/config")
 }
 
-/// What a look at the config file found.
-pub enum Found {
-    Missing
-    /// Why nothing in it can be used.
-    Unusable(str)
-    /// Maybe with `problems` in single lines.
-    Settings(Config)
-}
+/// Nothing in the config file can be used.
+pub struct Unusable { pub why: str }
 
-/// Reads the config at `path`.
-pub fn read(path: str) -> Found needs { std.sys.Fs } {
-    try { Found.Settings(parse(std.sys.Fs.read_text(path)?)) } catch {
-        std.Malformed { .. } => Found.Unusable("The config file is not text: ${path}")
-        std.sys.IoError { .. } => if std.sys.Fs.exists(path) ?? true { Found.Unusable("The config file cannot be read: ${path}") } else { Found.Missing }
+/// Reads the config at `path`, maybe with `problems` in single lines. `.None` when
+/// there is no such file.
+pub fn read(path: str) -> Option<Config> needs { std.sys.Fs } fails { Unusable } {
+    try { Option.Some(parse(std.sys.Fs.read_text(path)?)) } catch {
+        std.Malformed { .. } => fail Unusable { why: "The config file is not text: ${path}" }
+        std.sys.IoError { .. } => if std.sys.Fs.exists(path) ?? true { fail Unusable { why: "The config file cannot be read: ${path}" } } else { .None }
     }
 }
 
 /// The config to start with. Without a usable one everything has its default.
 pub fn load(path: str) -> Config needs { std.sys.Fs } {
-    match move read(path) {
-        .Missing => Config {}
-        .Unusable(why) => Config { problems: [why] }
-        .Settings(c) => c
-    }
+    try { read(path)? ?? Config {} } catch { Unusable { why } => Config { problems: [why] } }
 }
 
 pub fn parse(text: str) -> Config {
