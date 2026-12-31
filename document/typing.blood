@@ -82,26 +82,23 @@ priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
         }
         if done { return .Changed }
     }
-    let .Some(e) = std.mem.replace(mut d.editor, .None) else { return .None }
-    let outcome = e.apply_key(key, mods)
-    d.editor = .Some(move e)
+    let outcome = Outcome.None
+    with(mut d.editor) { mut e => outcome = e.apply_key(key, mods) }
     if !(outcome is .None) { sync(mut d) }
     outcome
 }
 
 /// Cmd+B / Cmd+I, keeping what was selected selected.
 priv fn format(mut d: Document, bold: bool) -> Outcome {
-    let .Some(e) = std.mem.replace(mut d.editor, .None) else { return .None }
-    let was = e.text.clone()
+    let .Some(was) = d.editor else { return .None }
+    let e = was.clone()
     let edits = e.toggle_mark(bold)
-    if edits.is_empty() {
-        d.editor = .Some(move e)
-        return .None
-    }
+    if edits.is_empty() { return .None }
     let sel = (e.start + e.sel.anchor, e.start + e.sel.caret)
-    if e.text != was && e.end <= d.text.len() && d.text[e.start..e.end] == was {
+    if e.text != was.text && e.end <= d.text.len() && d.text[e.start..e.end] == was.text {
+        let patches = [Patch { at: e.start + m.at, old: was.text[m.at..m.at + m.del].clone(), new: m.ins.clone() } for m in edits]
         d.file.dirty = true
-        change(mut d, [Patch { at: e.start + m.at, old: was[m.at..m.at + m.del].clone(), new: m.ins.clone() } for m in edits])
+        change(mut d, move patches)
         settle_editor(mut d, move e)
     } else {
         // The same marks came back, or it is a fresh line, not in the document yet.
