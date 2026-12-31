@@ -237,7 +237,7 @@ priv fn render_piece(piece: shrike.layout.Piece, line_h: f32, style: ui.StyleId,
 
 /// Source laid out in the page's fonts.
 priv fn text_rows(text: str, width: f32, tight: f32, code: bool, look: shrike.state.Look, mut v: ui.View<Msg>) -> Vec<shrike.layout.SourceRow> {
-    shrike.layout.source_rows(text, width, look.scale, tight, code) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+    shrike.layout.source_rows(text, 0, text.len(), 0.0, width, look.scale, tight, code) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
 }
 
 /// Code laid out and in colours, the same for the page and the editor.

@@ -65,7 +65,7 @@ priv fn lay_out_blocks(f: shrike.state.OpenFile, e: shrike.document.Editor, spac
         }
         let (first, last) = f.doc.sharing_line(i)
         let (from, to) = f.doc.part_of_editor(first, last)
-        let part = shrike.layout.rows_of_part(e.text, from, to, y, width, look.scale, tight(look)) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+        let part = shrike.layout.source_rows(e.text, from, to, y, width, look.scale, tight(look), false) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
         let bottom = part[part.len() - 1].y + part[part.len() - 1].h
         // Of blocks that share a line, each reaches to the row the next starts on.
         let (top, j) = (y, 0u64)

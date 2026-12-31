@@ -81,12 +81,12 @@ test "rows laid out block by block are those of the whole text" {
     let text = "\n# Head\ntext right below that wraps over rows\n- a\n- b\n\n  more\n\n\n\n> q\n>\n> r\n\n```\nx\n\ny\n```\n1. one\n\nlast\n\n"
     let d = shrike.document.Document.new(text)
     d.select_all()
-    let whole = shrike.layout.source_rows(text, 100.0, 1.0, 1.0, false) { t, _style, size => t.len().to_f32() * size * 0.5 }
+    let whole = shrike.layout.source_rows(text, 0, text.len(), 0.0, 100.0, 1.0, 1.0, false) { t, _style, size => t.len().to_f32() * size * 0.5 }
     let rows: Vec<shrike.layout.SourceRow> = []
     let y: f32 = 0.0
     for k in 0..d.blocks.len() {
         let (from, to) = d.part_of_editor(k, k)
-        rows.append_move(shrike.layout.rows_of_part(text, from, to, y, 100.0, 1.0, 1.0) { t, _style, size => t.len().to_f32() * size * 0.5 })
+        rows.append_move(shrike.layout.source_rows(text, from, to, y, 100.0, 1.0, 1.0, false) { t, _style, size => t.len().to_f32() * size * 0.5 })
         y = rows[rows.len() - 1].y + rows[rows.len() - 1].h
     }
     assert d.blocks.len() > 6 && told_rows(rows) == told_rows(whole)

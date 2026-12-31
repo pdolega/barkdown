@@ -17,65 +17,35 @@ pub struct SourceRow {
     pub size: f32
 }
 
-/// Lays `text` out into rows. Each line wraps on its own at its own size, so a
-/// trailing newline yields an empty last row. `tight` is for `line_height`, and
-/// `code` lays out plain code lines.
+/// Lays `from..to` of `text`, whole lines, out into rows, the first at `y`. What comes
+/// before is over there, a fence or a list, too. Each line wraps on its own at its own
+/// size, so a trailing newline yields an empty last row. `tight` is for `line_height`,
+/// and `code` lays out plain code lines.
 /// `measure` gives a text's width in a style at a size.
-pub fn source_rows(text: str, max_w: f32, scale: f32, tight: f32, code: bool, measure: (str, shrike.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
-    rows_after(text, true, max_w, scale, tight, code, measure)
-}
-
-/// The rows of `from..to` of `text`, whole lines of Markdown, on their own: laid
-/// out as with all of it, the first at `y`. What comes before is over there, a
-/// fence or a list, too.
-pub fn rows_of_part(text: str, from: u64, to: u64, y: f32, max_w: f32, scale: f32, tight: f32, measure: (str, shrike.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
-    let rows = rows_after(text[from..to], from == 0 || ends_blank(text, from - 1), max_w, scale, tight, false, measure)
-    // What follows the last line feed is the first row of the next part.
-    if to < text.len() { rows.truncate(rows.len() - 1) }
-    for r in mut rows {
-        r.start += from
-        r.end += from
-        r.y += y
-    }
-    rows
-}
-
-/// Whether the line that ends at `end` is blank.
-priv fn ends_blank(text: str, end: u64) -> bool {
-    let in_fence = false
-    let in_item = false
-    source_line_at(text, shrike.source.line_start(text, end), end, false, mut in_fence, mut in_item).is_blank
-}
-
-/// `starts_apart` when the line before `text` is blank, or there is none.
-priv fn rows_after(text: str, starts_apart: bool, max_w: f32, scale: f32, tight: f32, code: bool, measure: (str, shrike.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
+pub fn source_rows(text: str, from: u64, to: u64, y: f32, max_w: f32, scale: f32, tight: f32, code: bool, measure: (str, shrike.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
     let rows: Vec<SourceRow> = []
-    let y: f32 = 0.0
-    let after_blank = starts_apart
+    // How tall those rows are together.
+    let tall: f32 = 0.0
+    let after_blank = from == 0 || ends_blank(text, from - 1)
     let in_fence = false
     let in_item = false
-    let at: u64 = 0
-    while at <= text.len() {
-        let end_at = shrike.source.line_end(text, at)
-        let line = source_line_at(text, at, end_at, code, mut in_fence, mut in_item)
-        at = end_at + 1
+    let at = from
+    // What follows the last line feed is a row of its own only at the end of the text.
+    while at < to || at == to && to == text.len() {
+        let start = at
+        let end = shrike.source.line_end(text, at)
+        let line = source_line_at(text, start, end, code, mut in_fence, mut in_item)
+        at = end + 1
         let size = if code { CODE_PT * scale } else { text_size(line.level, scale) }
         let h = if code { CODE_LINE_H * scale } else { line_height(size, scale, tight) }
-        // Spaced as on the rendered page: items stand apart, and an empty line
-        // is the space between what it separates.
-        if line.is_item && !after_blank { y += ITEM_SPACE * scale }
-        if line.is_blank && line.start > 0 && line.start < text.len() { h = SPACE * scale }
+        // Spaced as on the rendered page, where items stand apart. The space between
+        // other blocks is as tall as the empty line here.
+        if line.is_item && !after_blank { tall += ITEM_SPACE * scale }
         after_blank = line.is_blank
         for p in mut line.pieces { p.w = measure(p.text, p.style, size) }
-        let start = line.start
         let quotes: u64 = 0
         for p in mut line.lead {
-            if p.ink is .Quote {
-                p.w = QUOTE_INDENT
-                quotes += 1
-            } else {
-                p.w = measure(p.text, p.style, size)
-            }
+            if p.ink is .Quote { quotes += 1 } else { p.w = measure(p.text, p.style, size) }
         }
         let indent = width_of(line.lead)
         // However deep it is, some room is left.
@@ -85,19 +55,23 @@ priv fn rows_after(text: str, starts_apart: bool, max_w: f32, scale: f32, tight:
             // The markers are on the first row only; the others start where its
             // text does.
             let x = if line.lead.is_empty() { indent } else { 0.0 }
-            let pieces = if line.lead.is_empty() { move wrapped } else {
-                let head = std.mem.take(mut line.lead)
-                head.append_move(move wrapped)
-                head
-            }
+            let pieces = std.mem.take(mut line.lead)
+            pieces.append_move(move wrapped)
             let end = start
             for p in pieces { end += p.text.len() }
-            rows.push(SourceRow { start, end, x, w: width_of(pieces), pieces: move pieces, y, h, quotes, size })
+            rows.push(SourceRow { start, end, x, w: width_of(pieces), pieces: move pieces, y: y + tall, h, quotes, size })
             start = end
-            y += h
+            tall += h
         }
     }
     rows
+}
+
+/// Whether the line that ends at `end` is blank.
+priv fn ends_blank(text: str, end: u64) -> bool {
+    let in_fence = false
+    let in_item = false
+    source_line_at(text, shrike.source.line_start(text, end), end, false, mut in_fence, mut in_item).is_blank
 }
 
 /// Updates this row's pieces in place so they know they start at `at` in the document.
