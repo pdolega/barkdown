@@ -347,11 +347,7 @@ priv fn Page.fit(mut p: Page, doc: shrike.document.Document, setting: Setting, k
 /// Puts `new` in place of `from..to`.
 priv fn put<T: Copy>(mut v: Vec<T>, from: u64, to: u64, move new: Vec<T>) {
     if to - from == new.len() {
-        let i = from
-        for x in move new {
-            v[i] = x
-            i += 1
-        }
+        let _ = std.slice.copy_from(mut v.slice_mut(from, to), new)
         return
     }
     let out = Vec.with_capacity<T>(v.len() - (to - from) + new.len())
