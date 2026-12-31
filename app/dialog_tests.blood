@@ -168,3 +168,35 @@ test "the commands come back with the caret as it was right before Cmd+O, but no
         }
     }
 }
+test "typing right behind a cancelled Cmd+O enters the reopened commands at the saved caret" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for in_find in [false, true] {
+            for (with, want) in [(LEFT, "abc"), (ALL, "b")] {
+                let h = if in_find { finding("xayc", "xy") } else { held("ant bee") }
+                defer h.r.close()
+                if in_find { key_in(mut h, 63234) } else { click_on(mut h, "bee") }
+                key_in(mut h, 107, WITH_CMD)
+                type_in(mut h, "ac")
+                key_in(mut h, with.0, with.1)
+                let dialogs = ui.desktop.MemoryDesktopCtrl.open_calls().len()
+                let t = shrike.app.Turn {}
+                post(mut h, ui.engine.EV_KEY, 111, 0, WITH_CMD)
+                shrike.app.finish_turn(mut h.r, mut h.app, mut t)
+                assert ui.desktop.MemoryDesktopCtrl.open_calls().len() == dialogs + 1 && h.app.palette is .Some(_)
+                assert h.app.file().scroll.focus_turns > 0
+                // No turns in between: the next key arrives in the very turn the commands are redrawn.
+                put(mut h, ui.engine.EV_BLUR, 0, 0)
+                put(mut h, ui.engine.EV_FOCUS, 0, 0)
+                put(mut h, ui.engine.EV_KEY_UP, 27, 0)
+                put(mut h, ui.engine.EV_TEXT, 0, 98)
+                let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+                assert focused_in(mut h) == shrike.view.palette_field() && h.app.palette is .Some(p) && p.query == want
+                if in_find {
+                    key_in(mut h, 27)
+                    type_in(mut h, "z")
+                    assert h.app.palette is .None && sought(h) == "xzy"
+                }
+            }
+        }
+    }
+}
