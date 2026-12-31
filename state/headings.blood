@@ -163,6 +163,6 @@ priv fn Headings.take(mut h: Headings, f: OpenFile) {
     let hits = h.matching(h.list.query)
     let is_hit = [false for _ in h.all]
     for k in hits { is_hit[k] = true }
-    let goal: Option<u64> = if h.list.hits.is_empty() { .None } else { nearest(old, to, h.list.hits, h.list.at, is_hit) }
+    let goal: Option<u64> = if h.list.at < h.list.hits.len() { nearest(old, to, h.list.hits, h.list.at, is_hit) } else { .None }
     h.list.renew(move hits, goal)
 }
