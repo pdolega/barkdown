@@ -148,19 +148,15 @@ priv fn in_parts(move change: Vec<Patch>) -> Vec<Patch> {
     let out: Vec<Patch> = []
     for p in move change {
         let (old, new) = (0u64, 0u64)
-        // What comes goes with the last part of what goes, where typing carries on.
-        while p.old.len() - old > PART {
-            let to = p.old.floor_char_boundary(old + PART)
-            out.push(Patch { at: p.at + old, old: p.old[old..to].clone(), new: "" })
-            old = to
+        loop {
+            let gone = p.old.floor_char_boundary(old + PART)
+            // What comes goes with the last part of what goes, where typing carries on.
+            let come = if gone < p.old.len() { 0 } else { p.new.floor_char_boundary(new + PART) }
+            out.push(Patch { at: p.at + old, old: p.old[old..gone].clone(), new: p.new[new..come].clone() })
+            if gone == p.old.len() && come == p.new.len() { break }
+            old = gone
+            new = come
         }
-        while p.new.len() - new > PART {
-            let to = p.new.floor_char_boundary(new + PART)
-            out.push(Patch { at: p.at + old, old: p.old[old..].clone(), new: p.new[new..to].clone() })
-            old = p.old.len()
-            new = to
-        }
-        out.push(Patch { at: p.at + old, old: p.old[old..].clone(), new: p.new[new..].clone() })
     }
     out
 }
