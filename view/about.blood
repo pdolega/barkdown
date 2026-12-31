@@ -39,11 +39,10 @@ priv fn draw_about(app: shrike.state.App, page_w: f32, mut v: ui.View<Msg>) {
             }
             v.text("name", "Shrike", v.style(ui.Style { color: .Some(strong(look.light)), font: if app.has_wordmark { ui.Font.sized(name_pt, WORDMARK) } else { mono_font(shrike.blocks.RunStyle { bold: true }, look, name_pt) }, pad: ui.Insets.xy(0.0, 4.0) }))
             let cells = cells_in(width - 32.0, font, mut v)
-            let lines = app.build.lines()
-            for i in 0..lines.len() {
+            for i in 0..app.build.len() {
                 // The value says enough where there is no room for both.
-                let whole = "${lines[i].0}${lines[i].1}"
-                let line = if whole.len() > cells && !lines[i].1.is_empty() { lines[i].1.clone() } else { whole }
+                let whole = "${app.build[i].0}${app.build[i].1}"
+                let line = if whole.len() > cells && !app.build[i].1.is_empty() { app.build[i].1.clone() } else { whole }
                 // Of a commit with changes, that there are some shows in any case.
                 if whole.len() > cells && line.ends_with(" + changes") { line = "${ui.tokens.fit(line.replace(" + changes", ""), std.num.max(cells, 2) - 1, .Right)}+" }
                 v.text("line${i}", ui.tokens.fit(line, cells, .Right), v.style(ui.Style { color: .Some(paper(look.light)), font }))

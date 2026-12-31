@@ -15,7 +15,7 @@ fn about(d: Desk) -> str {
 
 test "a released build tells its version, number and date" {
     let d = open("one")
-    d.app.build = shrike.state.Build.from_text("yes|0.2.0|57|0123456789ab|2026-12-29")
+    d.app.build = shrike.state.build_lines("yes|0.2.0|57|0123456789ab|2026-12-29")
     assert about(d) == "closed"
     choose_about(mut d)
     assert about(d) == "Version 0.2.0 | Build 57 | Date 2026-12-29"
@@ -31,7 +31,7 @@ test "a source build tells its commit and date, and says so when it does not kno
         ("", "Source build | Commit not recorded | Date not recorded")
         ("yes|0.2.0", "Source build | Commit not recorded | Date not recorded")
     ] {
-        d.app.build = shrike.state.Build.from_text(info)
+        d.app.build = shrike.state.build_lines(info)
         redraw(mut d)
         assert about(d) == says
     }
@@ -99,7 +99,7 @@ test "one box at a time: searching, finding, another file and quitting put the p
 test "the panel stays open while the look changes, and inside a narrow page" {
     for w in [300.0f32, 700.0, 1600.0] {
         let d = open_in(showing("one"), w, 600.0)
-        d.app.build = shrike.state.Build.from_text("no|0.2.0|57|0123456789ab + changes|2026-12-29")
+        d.app.build = shrike.state.build_lines("no|0.2.0|57|0123456789ab + changes|2026-12-29")
         shrike.app.on(mut d.app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>())
         settle(mut d)
         hit(mut d, .Char { ch: 'l' }, CMD_SHIFT)
@@ -252,11 +252,11 @@ test "beside a sidebar in a small window the commit and the date still show" {
     let app = showing("one")
     app.config.sidebar = .Some(true)
     let d = open_in(move app, 300.0, 500.0)
-    d.app.build = shrike.state.Build.from_text("no|0.2.0|57|0123456789ab|2026-12-29")
+    d.app.build = shrike.state.build_lines("no|0.2.0|57|0123456789ab|2026-12-29")
     shrike.app.on(mut d.app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>())
     settle(mut d)
     assert about(d) == "Source build | 0123456789ab | 2026-12-29"
-    d.app.build = shrike.state.Build.from_text("no|0.2.0|57|0123456789ab + changes|2026-12-29")
+    d.app.build = shrike.state.build_lines("no|0.2.0|57|0123456789ab + changes|2026-12-29")
     redraw(mut d)
     assert about(d) == "Source build | 0123456789ab+ | 2026-12-29"
     d.app.config.sidebar_width = .Some(150)

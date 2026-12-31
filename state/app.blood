@@ -53,7 +53,7 @@ pub struct App {
     pub back_to_find: Return = .No
     /// The panel that tells which build this is, and what it tells.
     pub about: bool = false
-    pub build: Build = Build {}
+    pub build: Vec<(str, str)> = build_lines("")
     /// The picture in it, an empty one when it cannot be read; `.None` until
     /// the panel first opens.
     pub painting: Option<ui.ImageId> = .None

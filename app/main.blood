@@ -78,7 +78,7 @@ priv fn start() needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.
     Mac.find_assets()
     let app = start_page()
     app.home = home
-    app.build = shrike.state.Build.from_text(text_from(BUILD_INFO) { mut out => Mac.build_info(mut out) })
+    app.build = shrike.state.build_lines(text_from(BUILD_INFO) { mut out => Mac.build_info(mut out) })
     // Without a home folder there is no place for the settings.
     app.configure(shrike.config.load(config), if config.starts_with("/") { config } else { "" })
     if !paths.is_empty() { open_all(mut app, paths) }
