@@ -209,13 +209,14 @@ priv fn alike_at_end(a: str, b: str, most: u64) -> u64 {
 priv const NEAR: u64 = 8
 priv const MOST_LOOKS: u64 = 3_000_000
 
-/// Two texts by lines: where each starts, and the end.
-priv struct Lines { old: str, new: str, a: Vec<u64>, b: Vec<u64>, looks: u64 = 0 }
+/// Two texts by lines: where each starts, and the end, and a number for each line
+/// that is the same for the same line.
+priv struct Lines { old: str, new: str, a: Vec<u64>, b: Vec<u64>, ia: Vec<u64>, ib: Vec<u64>, looks: u64 = 0 }
 
 /// Whether line `i` of the old text is line `k` of the new one.
 priv fn Lines.same(mut l: Lines, i: u64, k: u64) -> bool {
     l.looks += 1
-    i + 1 < l.a.len() && k + 1 < l.b.len() && l.old[l.a[i]..l.a[i + 1]] == l.new[l.b[k]..l.b[k + 1]]
+    i < l.ia.len() && k < l.ib.len() && l.ia[i] == l.ib[k]
 }
 
 /// The same change without the lines that stay. Where the shortest way takes too long it
@@ -223,7 +224,9 @@ priv fn Lines.same(mut l: Lines, i: u64, k: u64) -> bool {
 /// kept that are there once, and without, as one of those may have moved far.
 priv fn by_lines(move whole: Patch, most: u64 = MOST_LINES) -> Vec<Patch> {
     let at = whole.at
-    let l = Lines { a: line_starts(whole.old), b: line_starts(whole.new), old: whole.old, new: whole.new }
+    let ids = Map.new<str, u64>()
+    let (a, b) = (line_starts(whole.old), line_starts(whole.new))
+    let l = Lines { ia: numbered(whole.old, a, mut ids), ib: numbered(whole.new, b, mut ids), a, b, old: whole.old, new: whole.new }
     if l.shortest(most) is .Some(stay) { return l.paired(at, stay) }
     let stay = l.anchors()
     let none = stay.is_empty()
@@ -328,9 +331,7 @@ priv const FEW_LINES: u64 = 300
 /// The lines that stay when as few as can be go and come, each as its place in the
 /// old and the new text. (Myers, "An O(ND) Difference Algorithm")
 priv fn Lines.shortest(l: Lines, most: u64) -> Option<Vec<(u64, u64)>> {
-    let ids = Map.new<str, u64>()
-    let (a, b) = (numbered(l.old, l.a, mut ids), numbered(l.new, l.b, mut ids))
-    let (n, m) = (a.len(), b.len())
+    let (n, m) = (l.ia.len(), l.ib.len())
     // `far[mid + x - y]` is how far down the old text one gets on that diagonal.
     let mid = most + 1
     let far: Vec<u32> = [0u32 for _ in 0..2 * mid + 1]
@@ -342,7 +343,7 @@ priv fn Lines.shortest(l: Lines, most: u64) -> Option<Vec<(u64, u64)>> {
         while g <= mid + round {
             let x = if g == mid - round || g != mid + round && far[g - 1] < far[g + 1] { far[g + 1].to_u64() } else { far[g - 1].to_u64() + 1 }
             let y = x + mid - g
-            while x < n && y < m && a[x] == b[y] {
+            while x < n && y < m && l.ia[x] == l.ib[y] {
                 x += 1
                 y += 1
             }
@@ -427,28 +428,23 @@ priv fn Lines.next_same(mut l: Lines, i: u64, k: u64, stay: (u64, u64)) -> (u64,
     (1, 1)
 }
 
-/// Where a line is, and how often: in the old text and in the new one.
+/// How often a line is in the old text and in the new one, and where in that.
 @derive(Copy)
-priv struct Seen { i: u64 = 0, olds: u64 = 0, k: u64 = 0, news: u64 = 0 }
+priv struct Seen { olds: u64 = 0, news: u64 = 0, k: u64 = 0 }
 
 /// Lines that are once in both texts, in the same order: as many as there can be.
 priv fn Lines.anchors(l: Lines) -> Vec<(u64, u64)> {
-    let seen = Map.new<str, Seen>()
-    for i in 0..l.a.len() - 1 {
-        let line: view str = l.old[l.a[i]..l.a[i + 1]]
-        if seen.lookup(line) is .Some(s) {
-            seen.insert(line.to_owned(), Seen { i, olds: s.olds + 1, ..s })
-        } else {
-            seen.insert(line.to_owned(), Seen { i, olds: 1 })
-        }
-    }
-    for k in 0..l.b.len() - 1 {
-        let line: view str = l.new[l.b[k]..l.b[k + 1]]
-        if seen.lookup(line) is .Some(s) { seen.insert(line.to_owned(), Seen { k, news: s.news + 1, ..s }) }
+    // No line has a number as high as there are lines.
+    let seen: Vec<Seen> = [Seen {} for _ in 0..l.ia.len() + l.ib.len()]
+    for id in l.ia { seen[id].olds += 1 }
+    for k in 0..l.ib.len() {
+        seen[l.ib[k]].news += 1
+        seen[l.ib[k]].k = k
     }
     let pairs: Vec<(u64, u64)> = []
-    for i in 0..l.a.len() - 1 {
-        if seen.lookup(l.old[l.a[i]..l.a[i + 1]]) is .Some(s) && s.olds == 1 && s.news == 1 { pairs.push((i, s.k)) }
+    for i in 0..l.ia.len() {
+        let s = seen[l.ia[i]]
+        if s.olds == 1 && s.news == 1 { pairs.push((i, s.k)) }
     }
     // `ends[n]` is the pair that a row of n + 1 can end with highest up in the new
     // text; `before` is the one that each pair comes after.
