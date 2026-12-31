@@ -57,3 +57,7 @@ test "a table cell keeps its styles and its column" {
     assert aligns == [md.Align.Left, md.Align.Center, md.Align.Right]
     assert rows[1].len() == 3 && rows[1][0].runs.len() == 2 && rows[1][0].runs[0].style.code && rows[1][1].runs.is_empty()
 }
+test "marks that are not where they are looked for take nothing past the end" {
+    // The `>` behind the address is text, and found again only in the last line.
+    assert outline("e@e.m>\n\\\n*>\n- ") == "h2<e@e.m>\n\\\n*>\n- >"
+}

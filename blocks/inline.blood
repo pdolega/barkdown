@@ -64,7 +64,7 @@ fn Follower.read(mut f: Follower, mut inlines: md.Inlines, source: Source) {
                 f.at += ticks
                 f.push(source, body, RunStyle { code: true }, .None, .Exact)
                 let close = std.bytes.find_byte(text, f.at, text.len(), '`')
-                f.at = (if close < text.len() { close } else { f.at }) + ticks
+                f.at = std.num.min((if close < text.len() { close } else { f.at }) + ticks, text.len())
             }
             .Html { text: body } => f.push(source, body, RunStyle { code: true }, .None, .Exact)
             .Autolink { kind, text: body, safe } => {
@@ -100,7 +100,7 @@ fn Follower.read(mut f: Follower, mut inlines: md.Inlines, source: Source) {
             .Break { kind } => {
                 let nl = std.bytes.find_byte(text, f.at, text.len(), '\n')
                 let at = if nl < text.len() { nl } else { f.at }
-                f.at = at + 1
+                f.at = std.num.min(at + 1, text.len())
                 let hard = kind is .Hard
                 f.runs.push(Run { text: if hard { "\n" } else { " " }, src: source.place(at, at + 1), hard })
             }
