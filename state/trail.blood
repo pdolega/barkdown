@@ -183,9 +183,10 @@ pub fn App.follow_edits(mut app: App) {
         let shifts = std.mem.take(mut app.files[i].doc.shifts)
         let text = app.files[i].doc.text_id
         let was = std.mem.replace(mut app.files[i].followed, text)
+        let saved = app.files[i].doc.file.text_id
         let old: Option<u64> = if app.files[i].doc.can_return_to(was) { .Some(was) } else { .None }
         app.trail.each(app.files[i].id) { mut s =>
-            if old is .Some(id) { s.remember(id) }
+            if old is .Some(id) { s.remember(id, saved) }
             if !s.return_to(text) { s.follow(shifts) }
         }
     }
@@ -209,9 +210,13 @@ priv fn Stop.return_to(mut s: Stop, text: u64) -> bool {
     true
 }
 
-priv fn Stop.remember(mut s: Stop, text: u64) {
+priv fn Stop.remember(mut s: Stop, text: u64, saved: u64) {
     if s.known.any({ k => k.text == text }) { return }
-    if s.known.len() >= MOST_TEXTS { s.known.drop_front(1) }
+    // The oldest goes, but not the one that is in the file.
+    if s.known.len() >= MOST_TEXTS {
+        let i = s.known.find_index({ k => k.text != saved }) ?? 0
+        let _ = try { Option.Some(s.known.remove(i)?) } catch { std.NotFound { .. } => .None }
+    }
     s.known.push(Known { text, selection: s.selection, edge: s.edge })
 }
 
@@ -234,7 +239,7 @@ fn Trail.closed(mut t: Trail, gone: OpenFile) {
     if !has_any { return }
     let shifts = gone.doc.shifts_to_file()
     t.each(gone.id) { mut s =>
-        if !shifts.is_empty() && !s.return_to(gone.doc.file.text_id) { s.follow(shifts) }
+        if gone.doc.text_id != gone.doc.file.text_id && !s.return_to(gone.doc.file.text_id) { s.follow(shifts) }
         s.known.clear()
         s.path = gone.doc.file.path.clone()
     }

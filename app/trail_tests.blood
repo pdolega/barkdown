@@ -1178,3 +1178,74 @@ test "selecting up to the start of the text leaves the spaces before it alone" {
     say(mut d, "X")
     assert shown_text(d) == "  Xindented line"
 }
+test "a file that another app hands over waits for the keys that came after Cmd+[" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let name = std.bytes.of_str("shrike-test-${std.perf.now_ns()}")
+        assert shrike.app.Mac.listen(name)
+        for closed in [false, true] {
+            let h = two_places(closed)?
+            defer h.r.close()
+            key_in(mut h, 97, 1)
+            put(mut h, BACK.0, BACK.2, BACK.3, BACK.1)
+            put(mut h, TEXT_X.0, TEXT_X.2, TEXT_X.3)
+            assert shrike.app.Mac.hand_over(name, std.bytes.of_str("/d/b.md\0"))
+            // As the loop of the app goes.
+            let t = shrike.app.Turn {}
+            for _ in 0..20 {
+                turns(mut h, mut t, 1)
+                shrike.app.take_calls(mut h.r, mut h.app, mut t)
+            }
+            assert h.app.file().name() == "b.md" && h.app.file().doc.text == "bravo\n\ndelta"
+            assert [f.doc.text.clone() for f in h.app.files if f.name() == "a.md"] == ["one two\n\nalphax\n\nend"]
+        }
+    }
+}
+test "edits that were not kept leave the places alone, also many and such that change nothing" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for how in ["same", "many"] {
+            write("/d/x.md", chapters(30))?
+            write("/d/y.md", "other")?
+            let d = open("")
+            d.app.config.autosave = false
+            shrike.app.open_all(mut d.app, ["/d/y.md", "/d/x.md"])
+            next(mut d)
+            settle(mut d)
+            put_caret_in(mut d, 53, 2)
+            let was = sight(d)
+            jump_to(mut d, "Chapter 1")
+            hit(mut d, .Char { ch: 'a' }, CMD)
+            hit(mut d, .Backspace, PLAIN)
+            if how == "same" { d.app.files[1].doc.replace([(0, 0)], chapters(30)) } else { for _ in 0..150 { say(mut d, "hi ") } }
+            settle(mut d)
+            assert d.app.file().doc.file.dirty
+            close_shown(mut d)
+            answer(mut d, "drop")
+            go_back(mut d)
+            while d.app.file().doc.selection() != was.selection && trail(d).0 > 0 { go_back(mut d) }
+            assert shown_text(d) == chapters(30) && sees(d, was)
+        }
+    }
+}
+test "the find box counts right after Back to a place that is no match any more, or selected backwards" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open("cat dog cat")
+        click_block(mut d, 0)
+        find_it(mut d, "cat")
+        hit(mut d, .Enter, PLAIN)
+        d.app.files[0].doc.replace([(0, 1)], "")
+        settle(mut d)
+        go_back(mut d)
+        assert count(d) == "1 of 1"
+        let e = with_texts([("a.md", "cat dog cat dog cat"), ("b.md", "other")])?
+        find_it(mut e, "cat")
+        for _ in 0..2 { hit(mut e, .Enter, PLAIN) }
+        assert count(e) == "3 of 3"
+        e.app.files[0].doc.put_back(.Some((3, 0)))
+        settle(mut e)
+        next(mut e)
+        go_back(mut e)
+        assert e.app.file().doc.selection() == .Some((3, 0)) && count(e) == "1 of 3"
+        hit(mut e, .Char { ch: 'g' }, CMD)
+        assert e.app.file().doc.selection() == .Some((8, 11)) && count(e) == "2 of 3"
+    }
+}

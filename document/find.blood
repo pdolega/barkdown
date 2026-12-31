@@ -86,13 +86,15 @@ pub fn Find.label(f: Find) -> str {
 /// Whether the current match is what is selected, for the user to see.
 pub fn Find.is_showing(f: Find, d: Document) -> bool { f.shown is .Some(_) && f.shown == d.selection() }
 
-/// Something else selected another place: when that is a match, it is the one shown.
+/// Something else selected another place: when that is a match, from either end, it is
+/// the one shown.
 pub fn Find.catch_up(mut f: Find, d: Document) {
     f.hits = find_all(d.text, f.query)
-    let .Some((anchor, caret)) = d.selection() else { return }
-    let .Some(at) = f.hits.find_index({ hit => hit.0 == anchor && hit.1 == caret }) else { return }
-    f.at = at
-    f.origin = anchor
+    let (anchor, caret) = d.selection() ?? (f.origin, f.origin)
+    let (from, to) = (std.num.min(anchor, caret), std.num.max(anchor, caret))
+    f.at = f.hits.find_index({ hit => hit.0 >= from }) ?? 0
+    if f.at >= f.hits.len() || f.hits[f.at] != (from, to) { return }
+    f.origin = from
     f.shown = d.selection()
 }
 
