@@ -178,8 +178,8 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
             .None | .Changed => ()
         }
         .Compose { text, caret } => f.doc.compose(text, caret)
-        .Focus { block, at } => {
-            if f.doc.editor is .Some(e) && e.block == block && !e.is_gap() && !f.doc.blocks.is_empty() {
+        .Focus { block, at } | .Open { block, at } => {
+            if is_press && f.doc.editor is .Some(e) && e.block == block && !e.is_gap() && !f.doc.blocks.is_empty() {
                 // A press in the block being edited just moves the caret. After selecting,
                 // the editor may start with the fence of a code block.
                 f.doc.set_caret(std.num.max(at, e.start) - e.start, false)
@@ -191,10 +191,6 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
         .Extend { block, at, x, y } => {
             f.doc.extend_into(block, at)
             f.pressed = .Some((x, y))
-        }
-        .Open { block, at } => {
-            let start = f.doc.source_start(block)
-            let _ = f.doc.enter(block, std.num.max(at, start) - start)
         }
         .Stay => f.scroll.wait_for_focus()
         .ExtendEnd => f.doc.extend_to_end(false)
