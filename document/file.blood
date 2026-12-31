@@ -68,8 +68,7 @@ pub fn Document.load(path: str) -> Document needs { std.sys.Fs } fails { std.sys
 /// Writes the document, unless another program changed the file since. (A
 /// change in the instant between the look and the write cannot be seen.)
 pub fn Document.save(mut d: Document) -> Saved needs { std.sys.Fs } fails { std.sys.IoError } {
-    let .Some(path) = d.file.path else { return .Untitled }
-    let clash = match on_disk(path) {
+    let clash = match on_disk(d) {
         .Missing => false
         .Unreadable => true
         .Text(raw) => !matches_file_text(d, raw) && (d.file.epoch != d.file.disk_epoch || !is_known(d, raw))
@@ -106,9 +105,8 @@ pub fn Document.save_as(mut d: Document, path: str) needs { std.sys.Fs } fails {
 /// Looks whether another program changed the file. Without unsaved edits the
 /// document follows it; with them the user has to choose.
 pub fn Document.check_file(mut d: Document) -> News needs { std.sys.Fs } {
-    let .Some(path) = d.file.path else { return .None }
     let was = d.file.conflict
-    match on_disk(path) {
+    match on_disk(d) {
         .Missing => return .None
         // Not text any more: nothing to follow, but nothing to overwrite.
         .Unreadable => d.file.conflict = was || d.file.dirty
@@ -133,8 +131,7 @@ pub fn Document.check_file(mut d: Document) -> News needs { std.sys.Fs } {
 /// Takes the file's version over this one; undo brings this one back. False
 /// when it cannot be read as text.
 pub fn Document.take_file(mut d: Document) -> bool needs { std.sys.Fs } {
-    let .Some(path) = d.file.path else { return false }
-    let OnDisk.Text(raw) = on_disk(path) else { return false }
+    let OnDisk.Text(raw) = on_disk(d) else { return false }
     follow(mut d, raw)
     true
 }
@@ -142,15 +139,16 @@ pub fn Document.take_file(mut d: Document) -> bool needs { std.sys.Fs } {
 /// What it does to places in the text that the edits which are not saved go.
 pub fn Document.shifts_to_file(d: Document) -> Vec<Shift> needs { std.sys.Fs } {
     if !d.file.dirty || d.file.known is .None { return [] }
-    let .Some(path) = d.file.path else { return [] }
-    let OnDisk.Text(raw) = on_disk(path) else { return [] }
+    let OnDisk.Text(raw) = on_disk(d) else { return [] }
     if !is_known(d, raw) { return [] }
     let patch = difference(d.text, shrike.source.unix_lines_if_all(raw), 0)
     if patch.old == patch.new { return [] }
     shifts_of(by_lines(move patch))
 }
 
-priv fn on_disk(path: str) -> OnDisk needs { std.sys.Fs } {
+/// What the document's file holds now. An untitled one has none.
+priv fn on_disk(d: Document) -> OnDisk needs { std.sys.Fs } {
+    let .Some(path) = d.file.path else { return OnDisk.Missing }
     try { OnDisk.Text(std.sys.Fs.read_text(path)?) } catch {
         std.Malformed { .. } => OnDisk.Unreadable
         std.sys.IoError { .. } => if std.sys.Fs.exists(path) ?? true { OnDisk.Unreadable } else { OnDisk.Missing }
