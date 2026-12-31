@@ -34,7 +34,7 @@ priv fn angled_at(text: str, from: u64, at: u64, to: u64) -> Option<str> {
     while b < to && !is_outside(text.byte(b)) { b += 1 }
     if at >= b || a == from || text.byte(a - 1) != '<' || b >= to || text.byte(b) != '>' { return .None }
     if text[a..b].starts_with("www.") || !is_bare_address(text[a..b]) { return .None }
-    .Some(without_entities(text[a..b].clone()))
+    .Some(meaning("<${text[a..b]}>"))
 }
 
 priv fn is_outside(b: u8) -> bool { is_blank(b) || b == '<' || b == '>' }
