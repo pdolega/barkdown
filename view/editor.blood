@@ -220,19 +220,15 @@ priv fn paint_composition(text: str, style: shrike.blocks.RunStyle, row: shrike.
 priv fn place_bars(rows: [shrike.layout.SourceRow], light: bool, mut v: ui.View<Msg>) {
     v.stack("bars", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let n: u64 = 0
-        let deepest: u64 = 0
-        for r in rows { deepest = std.num.max(deepest, r.quotes) }
-        for depth in 0..deepest {
-            let k: u64 = 0
-            while k < rows.len() {
-                let top = k
-                while k < rows.len() && rows[k].quotes > depth { k += 1 }
-                if k > top {
-                    let h = rows[k - 1].y + rows[k - 1].h - rows[top].y
-                    v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(depth.to_f32() * shrike.layout.QUOTE_INDENT, rows[top].y) }) { mut v => draw_bar(h, light, mut v) }
-                    n += 1
-                }
-                k += 1
+        for top in 0..rows.len() {
+            // The bars beside the row above go on.
+            let above = if top > 0 { rows[top - 1].quotes } else { 0 }
+            for depth in above..rows[top].quotes {
+                let last = top
+                while last + 1 < rows.len() && rows[last + 1].quotes > depth { last += 1 }
+                let h = rows[last].y + rows[last].h - rows[top].y
+                v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(depth.to_f32() * shrike.layout.QUOTE_INDENT, rows[top].y) }) { mut v => draw_bar(h, light, mut v) }
+                n += 1
             }
         }
     }
