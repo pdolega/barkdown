@@ -6,7 +6,7 @@ priv const CODE_PAD_X: f32 = 16.0
 priv const CODE_CORNER: f32 = 6.0
 /// The bar beside a quote.
 priv const QUOTE_BAR: f32 = 3.0
-/// Stands for a bullet among the marks of a list, and gives it its room.
+/// Gives the bullet of a list its room.
 priv const BULLET: str = "•"
 /// How wide a list bullet is.
 priv const DOT: f32 = 5.5
@@ -70,11 +70,7 @@ fn Pen.render(mut p: Pen, move node: shrike.blocks.Node, at: Spot, mut v: ui.Vie
             }
             h
         }
-        .List { ordered, start, items, tight } => {
-            let gap = if tight { shrike.layout.ITEM_SPACE } else { shrike.layout.SPACE }
-            let marks = [if ordered { "${start + i}." } else { BULLET.clone() } for i in 0..items.len()]
-            p.render_list(move items, marks, gap * scale, at, mut v)
-        }
+        .List { ordered, start, items, tight } => p.render_list(move items, ordered, start, tight, at, mut v)
         .Table { rows, aligns } => p.render_table(move rows, aligns, at, mut v)
     }
 }
@@ -114,19 +110,20 @@ priv fn draw_dot(x: f32, y: f32, look: shrike.state.Look, mut v: ui.View<Msg>) {
     let _ = v.paint_rect(ui.PaintRect { at, fill: muted(look.light), radius: side / 2.0 })
 }
 
-/// `marks` are the items' numbers or bullets, `gap` the space between items.
-priv fn Pen.render_list(mut p: Pen, move items: Vec<shrike.blocks.Item>, marks: Vec<str>, gap: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
+/// The items of a list, numbered from `start` when it is `ordered`, and less far apart when `tight`.
+priv fn Pen.render_list(mut p: Pen, move items: Vec<shrike.blocks.Item>, ordered: bool, start: u64, tight: bool, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
     let line_h = shrike.layout.LINE_H * look.scale
+    let gap = (if tight { shrike.layout.ITEM_SPACE } else { shrike.layout.SPACE }) * look.scale
     let font = bar_font(look, shrike.layout.BODY_PT * look.scale)
+    let n = items.len()
     // The widest marker sets the indent, so item texts line up, and a space
     // follows it: just where the text stands in the source.
     let space = v.measure_text(" ", font)
-    let indent = space + v.measure_text(marks[marks.len() - 1], font)
+    let indent = space + v.measure_text(if ordered { "${start + n - 1}." } else { BULLET }, font)
     if items.any({ item => !(item.task is .None) }) { indent = std.num.max(indent, space + TASK_W) }
     let sunk = ui.Insets { top: 2.0 * sink(look, shrike.layout.BODY_PT * look.scale) }
     let y = at.y
-    let n = items.len()
     let i: u64 = 0
     for item in move items {
         let h = line_h
@@ -135,10 +132,10 @@ priv fn Pen.render_list(mut p: Pen, move items: Vec<shrike.blocks.Item>, marks: 
             noting(v.open_row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: .Center, pad: sunk }), mut v) { mut v =>
                 if !(item.task is .None) {
                     p.render_task_box(item.task is .Checked, mut v)
-                } else if marks[i] == BULLET {
-                    draw_dot(v.measure_text(BULLET, font) / 2.0, line_h / 2.0, look, mut v)
+                } else if ordered {
+                    v.text("m", "${start + i}.", v.style(ui.Style { color: .Some(muted(look.light)), font }))
                 } else {
-                    v.text("m", marks[i], v.style(ui.Style { color: .Some(muted(look.light)), font }))
+                    draw_dot(v.measure_text(BULLET, font) / 2.0, line_h / 2.0, look, mut v)
                 }
             }
             noting(v.open_col("c", ui.Box { w: .Fixed(at.width - indent), min_h: line_h }), mut v) { mut v =>
