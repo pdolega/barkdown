@@ -493,16 +493,11 @@ priv fn line_starts(text: str) -> Vec<u64> {
 /// `change` without the text that goes.
 priv fn ahead(change: Vec<Patch>) -> Vec<Ahead> { [Ahead { at: p.at, gone: p.old.len(), new: p.new.clone() } for p in change] }
 
-/// What takes `change` back.
+/// What takes `change` back: each patch the other way round, where those above it
+/// left it.
 priv fn inverse(change: Vec<Patch>) -> Vec<Patch> {
-    let out: Vec<Patch> = []
-    let (gone, come) = (0u64, 0u64)
-    for p in change {
-        out.push(Patch { at: p.at - gone + come, old: p.new.clone(), new: p.old.clone() })
-        gone += p.old.len()
-        come += p.new.len()
-    }
-    out
+    let now = shifts_of(change)
+    [Patch { at: now[i].at, old: change[i].new.clone(), new: change[i].old.clone() } for i in 0..change.len()]
 }
 
 /// Adds `next` to the changes of a step. Typing on makes the last one longer, or
