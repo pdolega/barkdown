@@ -22,10 +22,7 @@ pub fn SettingsFile.keep(mut f: SettingsFile, c: Config, leaving: bool) -> bool 
     let now = values(c)
     if f.path.is_empty() || now == f.saved || now == f.tried && !leaving { return true }
     f.tried = now.clone()
-    try { f.write(now)? } catch {
-        std.sys.IoError { .. } => return false
-        std.Malformed { .. } => return false
-    }
+    f.write(now) ?? return false
     f.saved = move now
     true
 }

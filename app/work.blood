@@ -115,10 +115,7 @@ priv fn open(mut app: shrike.state.App, given: str) -> str needs { std.sys.Fs } 
 }
 
 priv fn already_open(app: shrike.state.App, path: str) -> Option<u64> needs { std.sys.Fs } {
-    for i in 0..app.files.len() {
-        if app.files[i].doc.file.path is .Some(p) && shrike.paths.same_file(p, path) { return .Some(i) }
-    }
-    .None
+    app.files.find_index({ f => f.doc.file.path is .Some(p) && shrike.paths.same_file(p, path) })
 }
 
 /// Looks whether other programs changed the open files. True when there is
@@ -168,11 +165,9 @@ fn ready_settings(mut app: shrike.state.App) -> bool needs { std.sys.Fs } {
         app.status = NO_SETTINGS
         return false
     }
-    try { app.settings_file.create(app.config)? } catch {
-        std.sys.IoError { .. } => {
-            app.status = "Could not create ${app.settings_file.path}"
-            return false
-        }
+    if (try app.settings_file.create(app.config)).is_err() {
+        app.status = "Could not create ${app.settings_file.path}"
+        return false
     }
     // It should say what was just changed in the window. If it cannot, the user
     // has all the more reason to look into it.
@@ -202,11 +197,7 @@ fn reload_settings(mut app: shrike.state.App) needs { std.sys.Fs } {
         }
         .Settings(c) => {
             let wrong = c.problems.len()
-            if lost {
-                let all: Vec<str> = ["Your last change was undone: the config file cannot be written"]
-                for p in c.problems { all.push(p.clone()) }
-                c.problems = move all
-            }
+            if lost { c.problems.insert(0, "Your last change was undone: the config file cannot be written") ?? () }
             app.configure(move c, path)
             app.status = match wrong {
                 0 => "Reloaded"
@@ -248,12 +239,9 @@ priv fn save_as(mut app: shrike.state.App, ix: u64) needs { std.sys.Fs, ui.deskt
         app.status = "Not saved: ${app.files[other].name()} is open here. Close it first, or pick another name"
         return
     }
-    let done = try {
-        // The dialog already asked about an existing file.
-        app.files[ix].doc.save_as(path)?
-        "Saved"
-    } catch { std.sys.IoError { .. } => NOT_SAVED }
-    tell(mut app, ix, done)
+    // The dialog already asked about an existing file.
+    let is_saved = (try app.files[ix].doc.save_as(path)).is_ok()
+    tell(mut app, ix, if is_saved { "Saved" } else { NOT_SAVED })
 }
 
 priv fn ask_open(mut app: shrike.state.App) -> Vec<str> needs { ui.desktop.Host } {

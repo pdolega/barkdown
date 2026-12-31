@@ -30,7 +30,7 @@ struct Turn {
     pub is_held: bool = false
 }
 
-priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+priv fn run(move app: shrike.state.App, name: [u8]) needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let r = ui.app.Runner.open<ui.app.Main, shrike.view.Msg>()
     defer r.close()
     let t = Turn {}
@@ -55,7 +55,6 @@ priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.Window
     }
     if !app.quit { save_on_exit(mut app) }
     let _ = save_settings(mut app, true)
-    0
 }
 
 /// Does what was chosen in the menu bar, and opens what others handed over.

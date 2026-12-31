@@ -57,28 +57,22 @@ extern service Mac {
     fn scrollbar_wish() -> u32 = "shrike_scrollbar_wish"
 }
 
-pub fn main() -> u8 {
-    provide { Mac, std.sys.SystemEnv, std.sys.SystemFs, ui.WindowHost, ui.desktop.DesktopSys } {
-        provide { ui.desktop.Host.Live } { start() }
-    }
+pub fn main() {
+    provide { Mac, std.sys.SystemEnv, std.sys.SystemFs, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } { start() }
 }
 
 /// Hands the files to the Shrike that is running, or becomes that one.
-priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
+priv fn start() needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
     let home = std.sys.Env.var("HOME") ?? ""
     let config = shrike.config.location(home, std.sys.Env.var("XDG_CONFIG_HOME") ?? "")
     // Flags (macOS adds `-psn_...`) are skipped.
     let paths = std.os.args().filter { a => !a.is_empty() && !a.starts_with("-") }.map { p => absolute(p) }
-    let packed = std.bytes.Bytes.new()
-    for p in paths {
-        packed.push_str(p)
-        packed.push_byte(0)
-    }
+    let packed = std.bytes.of_str(std.text.join(["${p}\0" for p in paths], ""))
     // One for each config: another config is another setup, with its own window.
     let name = std.bytes.of_str("local.shrike.${shrike.paths.short_hash(config)}")
-    if Mac.hand_over(name, packed.view_of()) || Mac.detach() { return 0 }
+    if Mac.hand_over(name, packed) || Mac.detach() { return }
     // Two started at once: the other one was faster.
-    if !Mac.listen(name) && Mac.hand_over(name, packed.view_of()) { return 0 }
+    if !Mac.listen(name) && Mac.hand_over(name, packed) { return }
     Mac.find_assets()
     let app = start_page()
     app.home = home
