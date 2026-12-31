@@ -16,7 +16,7 @@ pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys
             app.files[app.active].scroll.wait_for_focus()
             return
         }
-        .Go { back } => return go(mut app, back)
+        .Go { back } => return app.go(back) { mut a, path => open(mut a, path).is_empty() }
         .Close => return leave(mut app, .Some(job.file))
         .Quit => return leave(mut app, .None)
         .SaveFirst => return save_asked(mut app)
@@ -87,15 +87,6 @@ priv fn open_paths(mut app: shrike.state.App, paths: Vec<str>) -> bool needs { s
     first is .Some(_)
 }
 
-/// Goes to where the user jumped from, or forward again, and opens the file there if
-/// that was closed since. One that cannot be opened is left out.
-priv fn go(mut app: shrike.state.App, back: bool) needs { std.sys.Fs } {
-    let here = app.here()
-    while app.go(back, here) is .Some(path) {
-        if open(mut app, path).is_empty() { app.trail.opened(app.file().id, path) } else { let _ = app.trail.next(back) }
-    }
-}
-
 /// Opens `path`, or switches to it when it is open. Answers why it could not.
 priv fn open(mut app: shrike.state.App, given: str) -> str needs { std.sys.Fs } {
     let path = std.path.normalize(given)
@@ -106,7 +97,7 @@ priv fn open(mut app: shrike.state.App, given: str) -> str needs { std.sys.Fs } 
     try {
         app.add(shrike.document.Document.load(path)?)
         // Its places on the trail are in this text again.
-        for p in app.trail.closed_paths() { if shrike.paths.same_file(p, path) { app.trail.opened(app.file().id, p) } }
+        app.trail.opened(app.file().id) { p => shrike.paths.same_file(p, path) }
         ""
     } catch {
         std.sys.IoError { .. } => "Could not open ${path}"
