@@ -147,7 +147,7 @@ priv fn OpenFile.land(mut f: OpenFile, stop: Stop) {
     f.in_find = false
     f.let_go()
     f.goal_x = .None
-    f.doc.compose("", 0)
+    f.doc.compose("")
     f.doc.put_back(stop.selection)
     if std.mem.replace(mut f.find, .None) is .Some(find) {
         find.catch_up(f.doc)

@@ -183,7 +183,7 @@ priv fn OpenFile.set_reading(mut f: OpenFile, reading: bool) {
     f.reading = reading
     f.close_language()
     f.let_go()
-    f.doc.compose("", 0)
+    f.doc.compose("")
     if !reading { f.doc.make_typable() }
     // There is nothing to replace while reading.
     if reading && std.mem.replace(mut f.find, .None) is .Some(find) { f.find = .Some(shrike.document.Find { replacing: false, in_with: false, ..find }) }

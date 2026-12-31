@@ -87,7 +87,7 @@ pub fn App.open_headings(mut app: App) {
     let ix = app.active
     app.box_caret = FieldCaret {}
     app.files[ix].let_go()
-    app.files[ix].doc.compose("", 0)
+    app.files[ix].doc.compose("")
     app.files[ix].scroll.wait_for_focus()
     app.headings = .Some(Headings.of(app.files[ix].doc))
     app.search_headings("")

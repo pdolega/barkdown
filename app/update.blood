@@ -166,7 +166,7 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
     match move msg {
         .Typed { text } => {
             let begins_code = f.doc.type_text(text)
-            f.doc.compose("", 0)
+            f.doc.compose("")
             // Its language comes next. Inside HTML the backticks are only text.
             if begins_code && is_in_code(f.doc) { f.open_language(true) }
         }
@@ -175,7 +175,7 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
             .Copied(text) => work = .Some(.WriteClipboard(move text))
             .None | .Changed => ()
         }
-        .Compose { text, caret } => f.doc.compose(text, caret)
+        .Compose { text } => f.doc.compose(text)
         .Focus { block, at } | .Open { block, at } => {
             if is_press && f.doc.editor is .Some(e) && e.block == block && !e.is_gap() && !f.doc.blocks.is_empty() {
                 // A press in the block being edited just moves the caret. After selecting,
@@ -259,7 +259,7 @@ priv fn on_language(mut f: shrike.state.OpenFile, msg: shrike.view.LanguageMsg, 
             if !f.doc.takes_language(block) { return }
             if f.doc.focus() != .Some(block) || !is_in_code(f.doc) { let _ = f.doc.enter(block, 0) }
             f.dragging = false
-            f.doc.compose("", 0)
+            f.doc.compose("")
             f.open_language(false)
         }
         .Pick { at } => f.pick_language(.Some(at))

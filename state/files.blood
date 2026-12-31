@@ -84,7 +84,7 @@ pub fn App.turn_to(mut app: App, ix: u64) {
     if ix != app.active {
         // What was half done with the pointer or an input method stays behind.
         app.files[app.active].let_go()
-        app.files[app.active].doc.compose("", 0)
+        app.files[app.active].doc.compose("")
         app.files[app.active].close_language()
         app.active = ix
     }

@@ -2,12 +2,6 @@
 /// It knows one stretch of text; the document splices it back after each edit.
 namespace shrike.document
 
-/// IME text being composed at the caret.
-pub struct Preedit {
-    pub text: str
-    pub caret: u64
-}
-
 /// What part of the document an editor holds.
 @derive(Copy, Eq, Show)
 pub enum Area {
@@ -32,7 +26,8 @@ pub struct Editor {
     /// The block it was on before a drag took in more of them. The page knows the
     /// editor by it, so the pointer that drags keeps its hold.
     pub home: u64
-    pub ime: Option<Preedit> = .None
+    /// IME text being composed at the caret.
+    pub ime: Option<str> = .None
 }
 
 /// What a key did; clipboard work is left to the caller.

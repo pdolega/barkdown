@@ -7,7 +7,7 @@ namespace shrike.view
 priv fn typing_reply(kind: ui.InputKind, mods: ui.Mods) -> ui.Reply<Msg> {
     match kind {
         .Text { text } => .Send(Msg.Edit(.Typed { text: text.clone() }))
-        .Composing { text, caret } => .Send(Msg.Edit(.Compose { text: text.clone(), caret }))
+        .Composing { text, .. } => .Send(Msg.Edit(.Compose { text: text.clone() }))
         .Key { key, .. } => key_reply(key, mods)
         _ => .Pass
     }

@@ -126,9 +126,9 @@ pub fn Document.set_caret(mut d: Document, at: u64, extend: bool) {
 }
 
 /// Shows IME text at the caret; an empty one ends the composition.
-pub fn Document.compose(mut d: Document, text: str, caret: u64) {
+pub fn Document.compose(mut d: Document, text: str) {
     with(mut d.editor) { mut e =>
-        e.ime = if text.is_empty() { .None } else { .Some(Preedit { text: text.clone(), caret }) }
+        e.ime = if text.is_empty() { .None } else { .Some(text.clone()) }
     }
 }
 

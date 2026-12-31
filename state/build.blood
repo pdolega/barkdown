@@ -45,7 +45,7 @@ pub fn App.show_shortcuts(mut app: App, on: bool) {
     if on {
         let ix = app.active
         app.files[ix].let_go()
-        app.files[ix].doc.compose("", 0)
+        app.files[ix].doc.compose("")
         app.scrollbar.held = .None
         app.close_boxes()
     }

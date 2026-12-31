@@ -71,7 +71,7 @@ pub enum EditMsg {
     /// Caret move inside the focused editor (already resolved to a byte offset).
     Caret { at: u64, extend: bool }
     /// IME composition in progress.
-    Compose { text: str, caret: u64 }
+    Compose { text: str }
     /// Double-click: select the word at editor offset `at`.
     SelectWord { at: u64 }
     /// Triple-click: select the whole block.

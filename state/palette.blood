@@ -15,7 +15,7 @@ pub fn App.open_palette(mut app: App) {
     app.box_caret = FieldCaret {}
     app.files[ix].close_language()
     app.files[ix].let_go()
-    app.files[ix].doc.compose("", 0)
+    app.files[ix].doc.compose("")
     app.files[ix].scroll.wait_for_focus()
     app.search_palette("")
 }

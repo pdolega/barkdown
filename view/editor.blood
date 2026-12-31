@@ -135,7 +135,7 @@ priv fn paint_editor(e: shrike.document.Editor, layout: EditorLayout, part: (f32
     // As tall as the letters ask for, not the whole airy line.
     let tall = std.num.min(row.h, shrike.layout.letter_height(row.size))
     if field is .None { fill(ui.Rect.new(layout.caret_x, row.y + (row.h - tall) / 2.0, 1.5, tall), strong(look.light), mut v) }
-    if e.ime is .Some(pre) { paint_composition(pre.text, style_at(row, e.sel.caret), row, layout.caret_x, look, mut v) }
+    if e.ime is .Some(text) { paint_composition(text, style_at(row, e.sel.caret), row, layout.caret_x, look, mut v) }
     v.stack("ed", ui.Box { w: .Fill, h: .Fixed(height) }) { mut v =>
         if e.is_code() { draw_strip(language, .Some(e.block), field, look, mut v) }
         // Marks where the caret is, for scrolling to it.
