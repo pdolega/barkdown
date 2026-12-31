@@ -250,13 +250,6 @@ priv fn is_closed_fence(d: Document, ix: u64) -> bool {
     let end = content_end(d, ix)
     while a < end && std.text.is_ascii_space(b[a]) { a += 1 }
     while end > a && std.text.is_ascii_space(b[end - 1]) { end -= 1 }
-    if a >= end { return false }
-    if b[a] >= 128 || b[end - 1] >= 128 {
-        let src = d.text[a..end].trim()
-        if !src.contains("\n") || !src.starts_with("```") && !src.starts_with("~~~") { return false }
-        let mark = src.byte(0)
-        return is_only_marks(src, shrike.source.line_start(src, src.len()), mark) && src.ends_with(src[0..shrike.source.run_len(src, 0, src.len(), mark)])
-    }
     if end - a < 3 { return false }
     let mark = b[a]
     if (mark != '`' && mark != '~') || b[a + 1] != mark || b[a + 2] != mark { return false }
@@ -264,16 +257,10 @@ priv fn is_closed_fence(d: Document, ix: u64) -> bool {
     let open_len = shrike.source.run_len(d.text, a, end, mark)
     let last_line = shrike.source.line_start(d.text, end)
     let close_start = shrike.source.skip_spaces(d.text, last_line, end)
+    // Four spaces or a tab before the closing fence make it code.
     if close_start - last_line >= 4 { return false }
     let close_len = shrike.source.run_len(d.text, close_start, end, mark)
     close_start + close_len == end && close_len >= open_len
-}
-
-/// Whether the last line of `src`, from `at`, is a run of `mark` and nothing else.
-/// Four spaces or a tab before it make it code.
-priv fn is_only_marks(src: str, at: u64, mark: u8) -> bool {
-    let marks = shrike.source.skip_spaces(src, at, src.len())
-    marks - at < 4 && marks + shrike.source.run_len(src, marks, src.len(), mark) == src.len()
 }
 
 /// Blocks whose source must not be merged into.
