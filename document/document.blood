@@ -47,14 +47,10 @@ fn Document.from_owned(move text: str) -> Document {
 pub fn Document.node(d: Document, ix: u64) -> shrike.blocks.Node { d.blocks[ix].node(d.text) }
 
 /// The block being edited.
-pub fn Document.focus(d: Document) -> Option<u64> {
-    match d.editor { .Some(e) => .Some(e.block), .None => .None }
-}
+pub fn Document.focus(d: Document) -> Option<u64> { .Some(d.editor?.block) }
 
 /// The block that the page knows the editor by.
-pub fn Document.home(d: Document) -> Option<u64> {
-    match d.editor { .Some(e) => .Some(e.home), .None => .None }
-}
+pub fn Document.home(d: Document) -> Option<u64> { .Some(d.editor?.home) }
 
 /// How many blocks at the start and at the end are surely as they were at `version`.
 pub fn Document.kept_since(d: Document, version: u64) -> shrike.blocks.Kept {

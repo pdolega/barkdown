@@ -3,10 +3,8 @@ namespace shrike.document
 
 /// The selection as document offsets (anchor, caret).
 pub fn Document.selection(d: Document) -> Option<(u64, u64)> {
-    match d.editor {
-        .Some(e) => .Some((e.start + e.sel.anchor, e.start + e.sel.caret))
-        .None => .None
-    }
+    let e = d.editor?
+    .Some((e.start + e.sel.anchor, e.start + e.sel.caret))
 }
 
 /// Selects from `anchor` to `caret`, in one editor over every block between.
