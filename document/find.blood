@@ -88,9 +88,11 @@ pub fn Find.is_showing(f: Find, d: Document) -> bool { f.shown is .Some(_) && f.
 
 /// Something else selected another place: when that is a match, it is the one shown.
 pub fn Find.catch_up(mut f: Find, d: Document) {
+    f.hits = find_all(d.text, f.query)
     let .Some((anchor, caret)) = d.selection() else { return }
     let .Some(at) = f.hits.find_index({ hit => hit.0 == anchor && hit.1 == caret }) else { return }
     f.at = at
+    f.origin = anchor
     f.shown = d.selection()
 }
 

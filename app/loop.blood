@@ -28,8 +28,6 @@ struct Turn {
     pictured: (u64, u64, str) = NOTHING
     /// Those still to load, the next one last.
     wanted: Vec<str> = []
-    /// Input for the text that Back or Forward goes to, once that file is open.
-    held: Vec<shrike.view.Msg> = []
 }
 
 priv fn run(move app: shrike.state.App, name: [u8]) -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
@@ -125,6 +123,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     step = move quitting
                     continue
                 }
+                if app.waits_to_land() { return false }
                 r.reconcile_wakes()
                 r.begin_post_route()
                 focus_field(mut r, mut app)
@@ -150,31 +149,23 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     note_find_caret(lease.session.scene, mut app)
                 }
                 settle_page(mut app)
-                if is_opening(app) || !t.held.is_empty() { if can_wait(msg) { t.held.push(move msg) } } else { on(mut app, move msg, mut cmds) }
+                on(mut app, move msg, mut cmds)
                 if is_press && t.typing is .Some(typing) && slot is .Some(ix) && move r.take_slot(ix) is .Some(lease) {
                     defer r.restore_slot(ix, move lease)
                     give_back(mut lease.session.scene, mut app, typing)
                 }
                 t.laid_out = false
+                if app.is_going() {
+                    // What comes after it is for the place it leads to, and stays in line
+                    // until that has the keyboard.
+                    r.abort_turn()
+                    return false
+                }
                 step = r.end_on_any(slot, move cmds)
             }
             .ShellChange { .. } => step = .Done
         }
     }
-}
-
-/// Whether the user is on the way to a file that has to be read first.
-priv fn is_opening(app: shrike.state.App) -> bool { app.work.any({ job => job.work is .Go { .. } }) }
-
-/// Whether `msg` means the same on another page. What was clicked there does not.
-priv fn can_wait(msg: shrike.view.Msg) -> bool {
-    msg is .Edit(.Typed { .. } | .Key { .. } | .Compose { .. } | .NextBlock | .PrevBlock) | .Do(_) | .Queue(.Quit) | .SwitchTo { .. } | .CloseFile { .. } | .DragEnd | .StayOpen
-}
-
-/// The file is open: what was typed meanwhile goes into that.
-priv fn take_held(mut app: shrike.state.App, mut t: Turn) {
-    for msg in move std.mem.take(mut t.held) { if is_opening(app) { t.held.push(move msg) } else { on(mut app, move msg, mut ui.Cmds.new<shrike.view.Msg>()) } }
-    app.files[app.active].scroll.wait_for_focus()
 }
 
 /// Everything that follows from the turn's messages.
@@ -212,10 +203,14 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
     if look && write_count(mut app, t.locale, true) { changed = true }
     for job in move std.mem.take(mut app.work) {
         changed = true
+        // Whether the last jump went anywhere shows once it is drawn.
+        if job.work is .Go { .. } && app.is_leaving() {
+            app.work.push(move job)
+            continue
+        }
         use_clipboard(r.window_handle(ui.app.MAIN), mut app, job)
         perform(mut app, job)
     }
-    if !t.held.is_empty() { take_held(mut app, mut t) }
     if load_painting(mut r, mut app) { changed = true }
     if load_pictures(mut r, mut app, mut t, look) || changed {
         t.laid_out = false

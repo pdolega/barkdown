@@ -66,15 +66,16 @@ priv fn note_place(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, size
     app.files[app.active].note_whereabouts(visible(w, app, size), over, by_app)
     // Right after a switch the other page is still the one laid out.
     if w.rect_of(shrike.view.page_mark(app.file())) is .None { return }
-    app.files[app.active].whereabouts.sees_caret = sees_caret(w, app)
+    app.files[app.active].whereabouts.sees_caret = sees_caret(w, app, 0.0)
+    app.files[app.active].whereabouts.is_caret_covered = app.file().whereabouts.sees_caret && !sees_caret(w, app, over)
 }
 
-/// Whether the caret's line is on the visible part of the page, be it under the find
-/// box. That may have been scrolled since it was laid out.
-priv fn sees_caret(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool {
+/// Whether the caret's line is on the visible part of the page, below the first `over`
+/// of it. That may have been scrolled since it was laid out.
+priv fn sees_caret(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App, over: f32) -> bool {
     let .Some(page) = w.rect_of(shrike.view.scroll_id()) else { return false }
     let .Some(column) = w.rect_of(shrike.view.column_id()) else { return false }
-    is_caret_in(w, app, ui.Rect.new(page.x, column.y + w.scroll_of(shrike.view.scroll_id()), page.w, page.h))
+    is_caret_in(w, app, ui.Rect.new(page.x, column.y + w.scroll_of(shrike.view.scroll_id()) + over, page.w, page.h - over))
 }
 
 /// How much of the page the find box lies over, from its upper edge.

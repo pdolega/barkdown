@@ -12,6 +12,8 @@ pub struct Trail {
     /// The find box is being typed into, and that was a jump. The next letter only
     /// makes it a better one.
     pub searching: bool = false
+    /// How many turns the next input waits at most for the place to be shown.
+    landing: u64 = 0
 }
 
 /// A place in a file, as it was on screen.
@@ -27,8 +29,9 @@ pub struct Stop {
     edge: Option<Edge>
     /// The user was at the caret, not where they had scrolled to.
     at_caret: bool
-    /// The caret was in sight.
+    /// The caret was in sight, maybe under the find box.
     sees_caret: bool
+    is_covered: bool
     /// Where the place was in other texts that undo may bring back.
     known: Vec<Known> = []
 }
@@ -37,12 +40,15 @@ priv struct Known { text: u64, selection: Option<(u64, u64)>, edge: Option<Edge>
 
 /// More places than this in one direction are forgotten, the oldest first.
 pub const MOST_STOPS: u64 = 100
+/// More than it takes to draw a page, scroll to the caret and hand over the keyboard.
+priv const LANDING_TURNS: u64 = 12
 /// As many as there are steps to undo.
 priv const MOST_TEXTS: u64 = 200
 
 /// Where the user is now.
 pub fn App.here(mut app: App) -> Stop {
     app.follow_edits()
+    app.trail.searching = false
     // The next jump comes before the last one was drawn.
     if std.mem.replace(mut app.trail.leaving, .None) is .Some(stop) { app.leave(move stop) }
     app.place()
@@ -50,7 +56,7 @@ pub fn App.here(mut app: App) -> Stop {
 
 priv fn App.place(app: App) -> Stop {
     let f = app.file()
-    Stop { file: f.id, selection: f.doc.selection(), edge: f.edge(), at_caret: f.is_at_caret(), sees_caret: f.whereabouts.sees_caret }
+    Stop { file: f.id, selection: f.doc.selection(), edge: f.edge(), at_caret: f.is_at_caret(), sees_caret: f.whereabouts.sees_caret, is_covered: f.whereabouts.is_caret_covered }
 }
 
 /// The user was at `here`, and what they did since may have been a jump. If they
@@ -59,8 +65,23 @@ priv fn App.place(app: App) -> Stop {
 /// heading on top, or when the caret was out of sight.
 pub fn App.departed(mut app: App, move here: Stop) -> bool {
     let f = app.file()
-    if f.id != here.file || !is_same_span(f.doc.selection(), here.selection) { app.leave(move here) } else if f.scroll.to_caret && (f.scroll.to_top || !here.sees_caret) { app.trail.leaving = .Some(move here) } else { return false }
+    if f.id != here.file || !is_same_span(f.doc.selection(), here.selection) { app.leave(move here) } else if f.scroll.to_caret && (f.scroll.to_top || !here.sees_caret || here.is_covered) { app.trail.leaving = .Some(move here) } else { return false }
     true
+}
+
+/// Whether the last jump has yet to show that it goes anywhere.
+pub fn App.is_leaving(app: App) -> bool { app.trail.leaving is .Some(_) && app.file().scroll.to_caret }
+
+/// Whether Back or Forward was asked for.
+pub fn App.is_going(app: App) -> bool { app.work.any({ job => job.work is .Go { .. } }) }
+
+/// Whether the place that Back or Forward leads to has yet to be shown and to get the
+/// keyboard. Not forever: that may never come.
+pub fn App.waits_to_land(mut app: App) -> bool {
+    if app.is_going() { return true }
+    if app.trail.landing == 0 { return false }
+    app.trail.landing = if app.file().page.to_edge is .Some(_) || app.is_scroll_pending() { app.trail.landing - 1 } else { 0 }
+    app.trail.landing > 0
 }
 
 /// The page is where the last jump put it.
@@ -96,6 +117,7 @@ pub fn App.go(mut app: App, back: bool, here: Stop) -> Option<str> {
             app.switch_to(ix)
             app.keep_stop(here.clone(), !back)
             app.files[ix].land(stop)
+            app.trail.landing = LANDING_TURNS
             return .None
         }
         if stop.path is .Some(p) {
@@ -164,10 +186,7 @@ pub fn App.follow_edits(mut app: App) {
         let old: Option<u64> = if app.files[i].doc.can_return_to(was) { .Some(was) } else { .None }
         app.trail.each(app.files[i].id) { mut s =>
             if old is .Some(id) { s.remember(id) }
-            if s.known.find({ k => k.text == text }) is .Some(k) {
-                s.selection = k.selection
-                s.edge = k.edge
-            } else { s.follow(shifts) }
+            if !s.return_to(text) { s.follow(shifts) }
         }
     }
 }
@@ -180,6 +199,14 @@ priv fn Trail.each(mut t: Trail, id: u64, change: |mut Stop| -> ()) {
         if s.file == id { change(mut s) }
         t.leaving = .Some(move s)
     }
+}
+
+/// Puts the place where it was in `text`. False when that is not known.
+priv fn Stop.return_to(mut s: Stop, text: u64) -> bool {
+    let .Some(k) = s.known.find({ k => k.text == text }) else { return false }
+    s.selection = k.selection
+    s.edge = k.edge
+    true
 }
 
 priv fn Stop.remember(mut s: Stop, text: u64) {
@@ -207,7 +234,7 @@ fn Trail.closed(mut t: Trail, gone: OpenFile) {
     if !has_any { return }
     let shifts = gone.doc.shifts_to_file()
     t.each(gone.id) { mut s =>
-        s.follow(shifts)
+        if !shifts.is_empty() && !s.return_to(gone.doc.file.text_id) { s.follow(shifts) }
         s.known.clear()
         s.path = gone.doc.file.path.clone()
     }

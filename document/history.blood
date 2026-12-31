@@ -60,8 +60,8 @@ priv fn mark(d: Document) -> Mark {
     Mark { caret: (d.selection() ?? (0, 0)).1, crlf: d.file.crlf, epoch: d.file.epoch, text: d.text_id }
 }
 
-/// Whether undo or redo can bring back the text with this number.
-pub fn Document.can_return_to(d: Document, text: u64) -> bool { d.history.undo.any({ s => s.mark.text == text }) || d.history.redo.any({ s => s.mark.text == text }) }
+/// Whether the text with this number can come back: by undo or redo, or from the file.
+pub fn Document.can_return_to(d: Document, text: u64) -> bool { d.file.text_id == text || d.history.undo.any({ s => s.mark.text == text }) || d.history.redo.any({ s => s.mark.text == text }) }
 
 /// Runs `edit`, all changes of which are one undo step. One that carries on a
 /// `streak` joins the step before it.

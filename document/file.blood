@@ -15,6 +15,8 @@ pub struct File {
     /// there came from another program. Stored without duplicating the text when
     /// it still matches `Document.text`, else as a dual-seed wyhash digest and length.
     known: Known = .None
+    /// Which text of the document that is, see `Document.text_id`.
+    pub text_id: u64 = 1
     /// Which version of the file the text, and the file itself, descend from.
     /// They differ after undoing a reload.
     epoch: u64 = 0
@@ -205,6 +207,7 @@ priv fn follow(mut d: Document, raw: str) {
 /// The document and its file hold the same.
 priv fn settle(mut d: Document, raw: str) {
     d.file.known = if d.file.crlf { digest_of(raw) } else { .SameAsText }
+    d.file.text_id = d.text_id
     d.file.disk_epoch = d.file.epoch
     d.file.dirty = false
     d.file.conflict = false
@@ -212,6 +215,7 @@ priv fn settle(mut d: Document, raw: str) {
 
 priv fn settle_as_text(mut d: Document) {
     d.file.known = .SameAsText
+    d.file.text_id = d.text_id
     d.file.disk_epoch = d.file.epoch
     d.file.dirty = false
     d.file.conflict = false
