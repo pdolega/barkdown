@@ -1,26 +1,40 @@
-/// Markdown source to blocks, through one `md` parser pass.
+/// Markdown source to blocks, with the `md` parser.
 namespace shrike.blocks
 
 /// Parses `src` (GFM) into top-level blocks in source order. Front matter and
 /// source that renders to nothing (link definitions) come out as raw blocks,
 /// so every bit of the file can be seen and edited.
-pub fn parse_blocks(src: str) -> Vec<Block> { parse_from(src, front_matter_end(src), "") }
+pub fn parse_blocks(src: str) -> Vec<Block> {
+    let parser = md.EventStream.new(.Gfm)
+    blocks_in(mut parser, src, md.Span { start: 0, end: src.len() })
+}
 
-/// Parses `src`, the first `head` bytes of which are front matter. The parser
-/// reads `lead` before the rest, for the link definitions in it. That ends with a
-/// blank line, and its blocks are left out.
-priv fn parse_from(src: str, head: u64, lead: str) -> Vec<Block> {
-    let b = Builder { skip: lead.len(), from: head, at: head, mark: src.find_from("[", head) ?? src.len() }
+/// Has `parser` take note of the links that `text` defines, for all that it reads from here
+/// on. Of two with one name the first counts.
+fn learn(mut parser: md.EventStream, text: str) {
+    start_anew(mut parser)
+    let _ = parser.begin_index()
+    parser.feed(text) { _, mut _ => () }
+}
+
+/// Ends the text that `parser` is in. What links that defines stays known.
+priv fn start_anew(mut parser: md.EventStream) {
+    let other = md.EventStream.new(.Gfm)
+    parser.rewind(other.begin_index())
+}
+
+/// The blocks of the part of `src` in `at`.
+fn blocks_in(mut parser: md.EventStream, src: str, at: md.Span) -> Vec<Block> {
+    let from = if at.start == 0 { front_matter_end(src) } else { at.start }
+    let b = Builder { from, at: from }
     // The parser never sees front matter, so nothing in it defines a link.
-    if head > 0 { b.push_raw(0, head, false) }
-    if lead.is_empty() {
-        b.read(src, src[head..])
-    } else {
-        // The parser drops this mark by itself only where its text begins.
-        if src[head..].starts_with(BYTE_ORDER_MARK) { b.from += BYTE_ORDER_MARK.len() }
-        b.read(src, "${lead}${src[b.from..]}")
-    }
-    b.push_hidden(src, src.len())
+    if from > at.start { b.push_raw(0, from, false) }
+    // What a link leads to may come below it.
+    if src[from..at.end].contains("]:") { learn(mut parser, src[from..at.end]) }
+    start_anew(mut parser)
+    parser.feed(src[from..at.end]) { batch, mut inlines => b.read(src, batch, mut inlines) }
+    parser.finish() { batch, mut inlines => b.read(src, batch, mut inlines) }
+    b.push_hidden(src, at.end)
     without_room(move b.out)
 }
 
@@ -33,8 +47,6 @@ priv fn without_room(move blocks: Vec<Block>) -> Vec<Block> {
     for b in move blocks { out.push(move b) }
     out
 }
-
-const BYTE_ORDER_MARK: str = "\u{feff}"
 
 /// End of a YAML front matter block at the top of `src`, 0 without one. The
 /// first line inside must be a `key:`, so two plain rules stay rules.
@@ -91,33 +103,25 @@ priv struct Builder {
     packer: Packer = Packer {}
     follower: Follower = Follower {}
     lines: Vec<u64> = []
-    /// What the parser reads is the source from `from` on, after `skip` other bytes.
-    skip: u64
+    /// The parser reads the source from here on.
     from: u64
     /// Where hidden blocks were checked up to in the source.
     at: u64
-    /// Next `[` in the source from the current block on.
-    mark: u64
     /// How many quotes, lists and items are open, and where the outermost starts.
     open: u64 = 0
     start: u64 = 0
 }
 
-/// Adds the blocks of `text`, for which see `skip` and `from`.
-priv fn Builder.read(mut b: Builder, src: str, text: str) {
-    md.parse_events(text, .Gfm, |batch, mut inlines| {
-        for i in 0..batch.events.len() {
-            if b.open == 0 { b.start = batch.sources[i].start }
-            b.packer.start = b.place(b.start)
-            b.packer.end = b.place(batch.sources[i].end)
-            b.pack(src, batch, mut inlines, batch.events[i])
-            if b.open == 0 { b.emit(src) }
-        }
-    })
+/// Adds the blocks that `batch` tells of.
+priv fn Builder.read(mut b: Builder, src: str, batch: md.Batch, mut inlines: md.Inlines) {
+    for i in 0..batch.events.len() {
+        if b.open == 0 { b.start = batch.sources[i].start }
+        b.packer.start = b.from + b.start
+        b.packer.end = b.from + batch.sources[i].end
+        b.pack(src, batch, mut inlines, batch.events[i])
+        if b.open == 0 { b.emit(src) }
+    }
 }
-
-/// Where in the source the parser is with `at`.
-priv fn Builder.place(b: Builder, at: u64) -> u64 { std.num.max(b.from + at, b.skip) - b.skip }
 
 /// Packs what `event` tells, just as it comes.
 priv fn Builder.pack(mut b: Builder, src: str, batch: md.Batch, mut inlines: md.Inlines, event: md.Block) {
@@ -198,9 +202,7 @@ priv fn Builder.pack_lines(mut b: Builder, src: str, batch: md.Batch, span: md.S
 /// Adds the finished block, with hidden source before it.
 priv fn Builder.emit(mut b: Builder, src: str) {
     let block = b.packer.finish()
-    if b.start < b.skip { return }
-    if b.mark < block.start { b.mark = src.find_from("[", block.start) ?? src.len() }
-    if b.mark < block.end {
+    if src[block.start..block.end].contains("[") {
         let holds = block.kind is .Quote | .List
         block.refers = holds || block.kind is .Heading { .. } | .Para | .Table
         block.defines = holds && src[block.start..block.end].contains("]:")

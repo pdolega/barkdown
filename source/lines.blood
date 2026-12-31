@@ -9,6 +9,17 @@ pub fn line_start(text: [u8], at: u64) -> u64 {
 /// End of the line containing `at`, before its `\n`.
 pub fn line_end(text: [u8], at: u64) -> u64 { std.bytes.find_byte(text, std.num.min(at, text.len()), text.len(), '\n') }
 
+/// How many bytes `a` and `b` end alike with, `most` or less.
+pub fn alike_at_end(a: str, b: str, most: u64) -> u64 {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let limit = std.num.min(most, bb.len())
+    let n: u64 = 0
+    while n < limit && ab[ab.len() - 1 - n] == bb[bb.len() - 1 - n] { n += 1 }
+    while !a.is_char_boundary(ab.len() - n) { n -= 1 }
+    n
+}
+
 /// `text` with Windows (and old Mac) line ends turned into plain newlines.
 pub fn unix_lines(text: str) -> str {
     if !text.contains("\r") { return text.clone() }

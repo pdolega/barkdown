@@ -182,22 +182,11 @@ priv const SHORT: u64 = 100
 /// with. Of equal letters the one at `caret` came or went, so that the next edit
 /// there goes on from this one.
 priv fn difference(old: str, new: str, at: u64, caret: u64 = 0) -> Patch {
-    let tail = alike_at_end(old, new, std.num.min(old.len(), new.len() - caret))
+    let tail = shrike.source.alike_at_end(old, new, std.num.min(old.len(), new.len() - caret))
     let head = old.floor_char_boundary(std.bytes.common_prefix_len(old[..old.len() - tail], new[..new.len() - tail]))
     // What changed may be above the caret.
-    tail = alike_at_end(old, new, std.num.min(old.len(), new.len()) - head)
+    tail = shrike.source.alike_at_end(old, new, std.num.min(old.len(), new.len()) - head)
     Patch { at: at + head, old: old[head..old.len() - tail].clone(), new: new[head..new.len() - tail].clone() }
-}
-
-/// How many bytes `a` and `b` end alike with, `most` or less.
-priv fn alike_at_end(a: str, b: str, most: u64) -> u64 {
-    let ab: [u8] = a
-    let bb: [u8] = b
-    let limit = std.num.min(most, bb.len())
-    let n: u64 = 0
-    while n < limit && ab[ab.len() - 1 - n] == bb[bb.len() - 1 - n] { n += 1 }
-    while !a.is_char_boundary(ab.len() - n) { n -= 1 }
-    n
 }
 
 /// How many lines on to look for one that is as it was on both sides at once, and
@@ -301,7 +290,7 @@ priv fn Lines.alike(mut l: Lines, i: u64, k: u64) -> bool {
 priv fn half_alike(a: str, b: str) -> u64 {
     let n = a.floor_char_boundary(std.bytes.common_prefix_len(a, b))
     let most = std.num.min((a.len() + b.len()) / 4 + 4, std.num.min(a.len(), b.len()))
-    n + alike_at_end(a, b, most - std.num.min(n, most))
+    n + shrike.source.alike_at_end(a, b, most - std.num.min(n, most))
 }
 
 /// What makes the old lines `from.0..to.0` the new ones `from.1..to.1`.
