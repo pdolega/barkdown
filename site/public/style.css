@@ -35,7 +35,7 @@ a:hover { text-decoration-thickness: 2px; }
 /* As long as the page, with room on its left for the text. Its left edge, where the scan ends, fades. */
 .sheet { position: relative; }
 .sheet > .art .brush { position: absolute; top: 0; right: calc(max(-330px, min((100vw - 1440px) * .72, (100vw - 1440px) / 2)) - 40px); height: 100%; mask-image: url(/ink.webp), linear-gradient(to right, transparent, rgb(0 0 0 / .12) 7%, rgb(0 0 0 / .55) 17%, #000 30%); mask-composite: intersect; }
-.hero > .art, .credit { display: none; }
+.hero > .art, .credit > .art { display: none; }
 
 .page { position: relative; width: calc(100% - 2 * var(--margin)); max-width: 1176px; margin: 0 auto; }
 .symbols { position: absolute; }
@@ -107,8 +107,11 @@ h2 { font-size: 28px; font-weight: 400; line-height: 34px; letter-spacing: -.7px
 .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; padding-top: 72px; }
 .notes h2 { margin: 12px 0 10px; }
 
-/* Room for the reeds. The painting is as long as the page, so with less of it they rise into the highlights. */
-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 220px; padding: 741px 0 36px; font: 16px/24px var(--mono); }
+/* Room for the reeds. The painting is as long as the page, so with less of it they rise into the highlights.
+   A smallest text size makes those longer; `lh` grows with it, `em` does not. */
+.credit { height: calc(202px + 5lh); font: 16px/1.25 var(--mono); }
+
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 220px; padding: 439px 0 36px; font: 16px/24px var(--mono); }
 footer > a, footer nav a { text-decoration: none; }
 footer > a { display: none; }
 /* Clear of the darkest reed, as is the wide gap above: with larger text the links go to a row of their own. */
@@ -119,7 +122,7 @@ footer > a { display: none; }
 /* The painting no longer fits beside the text: the bird stays at the top, the reeds at the end. */
 @media (max-width: 1120px) {
   .sheet > .art { display: none; }
-  .hero > .art, .credit { display: block; }
+  .hero > .art, .credit > .art { display: block; }
   .hero .brush, .credit .brush { position: absolute; }
   .hero { --wide: max(440px, 72vw); position: relative; margin-right: calc(-1 * var(--margin)); padding: 40px var(--margin) 44px 0; }
   .hero .brush { top: calc(-.225 * var(--wide)); right: calc(-.493 * var(--wide)); width: var(--wide); mask-image: url(/ink.webp), linear-gradient(#000 56%, transparent 66%); mask-composite: intersect; }
