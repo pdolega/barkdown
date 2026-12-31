@@ -38,7 +38,7 @@ priv fn offset_beside(doc: shrike.document.Document, down: bool, x: f32, look: s
     if end - start > NEAR {
         if down { end = doc.text.floor_char_boundary(start + NEAR) } else { start = doc.text.floor_char_boundary(end - NEAR) }
     }
-    let rows = text_rows(doc.text[start..end], width, tight(look), false, look, mut v)
+    let rows = text_rows(doc.text[start..end], width, false, look, mut v)
     .Some(start + shrike.layout.offset_on_row(rows, if down { 0 } else { rows.len() - 1 }, x, look.serif))
 }
 
@@ -83,7 +83,7 @@ priv fn lay_out(e: shrike.document.Editor, language: str, look: shrike.state.Loo
     // Code sits inset in the same box the rendered block draws, so entering
     // and leaving it does not move its text.
     let inset = if e.is_code() { ui.Size { w: CODE_PAD_X, h: shrike.layout.STRIP_H * look.scale + shrike.layout.CODE_PAD_Y } } else { ui.Size { w: 0.0, h: 0.0 } }
-    let rows = if e.is_code() { code_rows(e.text, language, width - 2.0 * inset.w, look, mut v) } else { text_rows(e.text, width, tight(look), plain, look, mut v) }
+    let rows = if e.is_code() { code_rows(e.text, language, width - 2.0 * inset.w, look, mut v) } else { text_rows(e.text, width, plain, look, mut v) }
     if e.is_gap() {
         // The file may hold many blank lines here; one is drawn.
         rows = [rows[shrike.layout.row_of(rows, e.sel.caret)].clone()]

@@ -106,8 +106,7 @@ priv fn Copying.new_line(mut c: Copying, apart: str) {
 }
 
 priv fn Copying.take(mut c: Copying, text: str) {
-    let apart = std.mem.take(mut c.apart)
-    c.out.push(apart)
+    c.out.push(std.mem.take(mut c.apart))
     c.out.push(text)
     c.any = true
 }

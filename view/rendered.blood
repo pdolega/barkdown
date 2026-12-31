@@ -233,13 +233,13 @@ priv fn render_piece(piece: shrike.layout.Piece, line_h: f32, style: ui.StyleId,
 }
 
 /// Source laid out in the page's fonts.
-priv fn text_rows(text: str, width: f32, tight: f32, code: bool, look: shrike.state.Look, mut v: ui.View<Msg>) -> Vec<shrike.layout.SourceRow> {
-    shrike.layout.source_rows(text, 0, text.len(), 0.0, width, look.scale, tight, code) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+priv fn text_rows(text: str, width: f32, code: bool, look: shrike.state.Look, mut v: ui.View<Msg>) -> Vec<shrike.layout.SourceRow> {
+    shrike.layout.source_rows(text, 0, text.len(), 0.0, width, look.scale, tight(look), code) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
 }
 
 /// Code laid out and in colours, the same for the page and the editor.
 priv fn code_rows(code: str, language: str, width: f32, look: shrike.state.Look, mut v: ui.View<Msg>) -> Vec<shrike.layout.SourceRow> {
-    let rows = text_rows(code, width, tight(look), true, look, mut v)
+    let rows = text_rows(code, width, true, look, mut v)
     shrike.layout.tint(mut rows, code, language) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
     rows
 }
@@ -275,7 +275,7 @@ fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, language: str, note: 
 /// and out of the way.
 priv fn Pen.render_raw(mut p: Pen, text: str, lines: Vec<u64>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
-    let rows = text_rows(text.trim_end_view(), at.width, shrike.layout.TIGHT, true, look, mut v)
+    let rows = text_rows(text.trim_end_view(), at.width, true, look, mut v)
     let h: f32 = 0.0
     noting(v.open_col("raw", ui.Box { w: .Fixed(at.width) }), mut v) { mut v => h = p.render_rows(rows, lines, muted(look.light), at, mut v) }
     h
@@ -331,9 +331,7 @@ priv fn render_tones(pieces: Vec<shrike.layout.Piece>, size: f32, look: shrike.s
         let tone = pieces[from].tone
         let to = from + 1
         while to < pieces.len() && (pieces[to].is_space || pieces[to].tone == tone) { to += 1 }
-        let text = ""
-        for k in from..to { text.push(pieces[k].text) }
-        v.text("t${from}", text, tone_style(tone, size, look, mut v))
+        v.text("t${from}", shrike.layout.text_of(pieces[from..to]), tone_style(tone, size, look, mut v))
         from = to
     }
 }

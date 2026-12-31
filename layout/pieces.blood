@@ -148,7 +148,7 @@ pub fn split_wide(move pieces: Vec<Piece>, max_w: f32, measure: (str, shrike.blo
 pub fn width_of(pieces: Vec<Piece>) -> f32 { pieces.fold(0.0f32) { w, p => w + p.w } }
 
 /// Their text put back together.
-pub fn text_of(pieces: Vec<Piece>) -> str {
+pub fn text_of(pieces: [Piece]) -> str {
     let out = ""
     for p in pieces { out.push(p.text) }
     out
