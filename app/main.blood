@@ -34,6 +34,8 @@ extern service Mac {
     /// Settings…, 4 for Reload Configuration, 8 for Jump to Heading…, 16 for Keyboard
     /// Shortcuts; 32 when another launch, or Finder, has called.
     fn asked() -> u32 = "shrike_asked"
+    /// Whether that has anything, which stays there.
+    fn is_asked() -> bool = "shrike_is_asked"
     /// How many bytes of paths they gave.
     fn handed_len() -> u64 = "shrike_handed_len"
     fn take_handed(mut out: [u8]) -> u64 = "shrike_take_handed"

@@ -69,6 +69,7 @@ priv const MOST_OPENING: u32 = 30
 priv fn App.expect_early(mut app: App) {
     app.ai_early = true
     app.ai_mark += 1
+    app.ai_early_mark = app.ai_mark
     app.take_press_back()
 }
 
@@ -79,12 +80,12 @@ pub fn App.take_press_back(mut app: App) {
 }
 
 /// Whether the loop has to put the mark behind the input that waits.
-pub fn App.awaits_mark(app: App) -> bool { app.ai_early || app.ai_press || app.ai_waits || app.has_moved() }
+pub fn App.awaits_mark(app: App) -> bool { app.ai_early || app.ai_press || app.ai_wait_mark > app.ai_caught || app.has_moved() }
 
 /// The mark to come before the request goes on: what the user did until now may end it.
 pub fn App.wait_for_input(mut app: App) -> u32 {
-    app.ai_waits = true
     app.ai_mark += 1
+    app.ai_wait_mark = app.ai_mark
     app.ai_mark
 }
 
@@ -107,11 +108,11 @@ pub fn App.caught_up(mut app: App, mark: u32, is_composing: bool) {
     let from: u64 = 0
     while from + 1 < app.ai_shown.len() && app.ai_shown[from + 1].mark <= mark { from += 1 }
     if from > 0 { app.ai_shown = app.ai_shown[from..].to_vec() }
-    if mark != app.ai_mark { return }
-    app.ai_early = false
-    app.ai_waits = false
-    if app.ai_edit is .None { app.ai_shown.clear() }
-    if app.ai_press && !is_composing { app.send_ai_edit() }
+    if mark >= app.ai_early_mark { app.ai_early = false }
+    if app.ai_edit is .None && !app.ai_early { app.ai_shown.clear() }
+    if is_composing { app.take_press_back() }
+    if !app.ai_press || mark < app.ai_press_mark { return }
+    app.send_ai_edit()
     app.take_press_back()
 }
 
@@ -127,6 +128,7 @@ pub fn App.press_ai_arrow(mut app: App) {
     if !std.mem.replace(mut app.ai_hold, false) { return }
     app.ai_press = true
     app.ai_mark += 1
+    app.ai_press_mark = app.ai_mark
 }
 
 /// Whether the keys behind the one that opened the prompt have to wait: they are for its

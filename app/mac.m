@@ -407,6 +407,8 @@ void shrike_set_menu_keys(uint32_t tag, const uint8_t *keys, size_t len) {
     @autoreleasepool { if (item) set_keys(item, ns_str(keys, len)); }
 }
 
+bool shrike_is_asked(void) { return asked != 0; }
+
 uint32_t shrike_asked(void) {
     uint32_t now = asked;
     asked = 0;

@@ -1838,19 +1838,131 @@ test "a cancellation that waits comes before the text is sent, and before an ans
         } } }
     }
 }
-test "a request goes on while the wheel turns without a stop" {
+test "a cancellation that came while the window stood still is heeded, however long after the mark" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let t = shrike.app.Turn {}
-        let h = held_prompt("whole", mut t)?
-        defer h.r.close()
-        put(mut h, ui.engine.EV_MOVE, 300 * 16, 150 * 16)
-        for k in 0..2000 {
-            if h.app.file().doc.text.contains("TWO") { break }
-            put(mut h, ui.engine.EV_SCROLL, 0, if k % 20 < 10 { -60 * 16 } else { 60 * 16 }, ui.engine.WHEEL_PRECISE)
+        // Before what, and how many turns after all runs of that step were over.
+        let seen: u64 = 0
+        for is_sent in [false, true] { for after in [1u64, 2, 3] { for before in [0u64, 72, 140] {
+            let what = "${is_sent} ${after} ${before}"
+            let t = shrike.app.Turn {}
+            let h = held_prompt("whole", mut t)?
+            defer h.r.close()
+            if is_sent { wait_for_sending(mut h, mut t) }
+            let steps = t.ai.next
+            wait_for_end()
+            // That has the page laid out anew just then.
+            put_key(mut h, 49, 1)
+            put(mut h, ui.engine.EV_KEY_UP, 49, 0, 1)
+            for _ in 0..after { if h.app.ai_edit is .Some(p) && p.asked is .Some(_) && t.ai.next == steps { turns(mut h, mut t, 1) } }
+            if h.app.file().doc.text != THREE || t.ai.next != steps { continue }
+            seen += 1
+            for _ in 0..before { put(mut h, ui.engine.EV_SCROLL, 0, -16, ui.engine.WHEEL_PRECISE) }
+            put_key(mut h, 27)
+            let _ = AiTool.nap(200)
+            turns(mut h, mut t, 20)
+            std.test.assert_eq(what, h.app.file().doc.text, THREE)
+            std.test.assert_eq(what, t.ai.next, steps)
+            std.test.assert_eq(what, h.app.file().reading, false)
+            shrike.app.Mac.run_end_all()
+        } } }
+        std.test.assert_eq("${seen}", seen >= 12, true)
+    }
+}
+test "a mark from before the window stood still is not enough to go on" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_sent in [false, true] { for more in [64u64, 90, 130] {
+            let what = "${is_sent} ${more}"
+            let t = shrike.app.Turn {}
+            let h = held_prompt("whole", mut t)?
+            defer h.r.close()
+            if is_sent { wait_for_sending(mut h, mut t) }
+            let steps = t.ai.next
+            wait_for_end()
+            for _ in 0..20 { if t.ai.after is .None { turns(mut h, mut t, 1) } }
+            assert t.ai.after is .Some(_)
+            // The mark gets behind more than what comes in one turn.
+            for _ in 0..70 { put(mut h, ui.engine.EV_SCROLL, 0, -16, ui.engine.WHEEL_PRECISE) }
             turns(mut h, mut t, 1)
-            let _ = AiTool.nap(5)
+            assert h.app.ai_caught < h.app.ai_wait_mark && t.put_mark == h.app.ai_wait_mark
+            for _ in 0..more { put(mut h, ui.engine.EV_SCROLL, 0, -16, ui.engine.WHEEL_PRECISE) }
+            put_key(mut h, 27)
+            let _ = AiTool.nap(200)
+            turns(mut h, mut t, 20)
+            std.test.assert_eq(what, h.app.file().doc.text, THREE)
+            std.test.assert_eq(what, t.ai.next, steps)
+            std.test.assert_eq(what, h.app.file().reading, false)
+            shrike.app.Mac.run_end_all()
+        } }
+    }
+}
+/// A request for a line of a long text, with what the page does meanwhile.
+fn asked_in_long_text(mut t: shrike.app.Turn, draft: str, sidebar: bool) -> Held needs { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let text = lines(200)
+    let at = text.find("line 90") ?? 0
+    let h = held_text(text, at, at + 7)
+    h.app.config.sidebar = .Some(sidebar)
+    turns(mut h, mut t, 12)
+    open_with(mut h, mut t, draft)
+    put(mut h, ui.engine.EV_MOVE, 300 * 16, 150 * 16)
+    put(mut h, ui.engine.EV_SCROLL, 0, -180 * 16, ui.engine.WHEEL_PRECISE)
+    turns(mut h, mut t, 12)
+    put_key(mut h, 13)
+    turns(mut h, mut t, 1)
+    h
+}
+test "a request goes on while the page moves without a stop" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["wheel", "thumb", "sidebar"] {
+            let t = shrike.app.Turn {}
+            let h = asked_in_long_text(mut t, "wait", way == "sidebar")
+            defer h.r.close()
+            let most: u64 = 0
+            let times: u64 = 0
+            let (x, y) = if way == "sidebar" { (202i32, 300i32) } else { (813i32, 270i32) }
+            if way != "wheel" { put(mut h, ui.engine.EV_DOWN, x * 16, y * 16) }
+            for k in 0..1500i32 {
+                if !(h.app.ai_edit is .Some(p) && p.asked is .Some(_)) { break }
+                let by = if k % 20 < 10 { k % 10 } else { 10 - k % 10 }
+                match way {
+                    "wheel" => put(mut h, ui.engine.EV_SCROLL, 0, if k % 20 < 10 { -5 * 16 } else { 5 * 16 }, ui.engine.WHEEL_PRECISE)
+                    "thumb" => put(mut h, ui.engine.EV_MOVE, x * 16, (y + by) * 16)
+                    _ => put(mut h, ui.engine.EV_MOVE, (x + 3 * by) * 16, y * 16)
+                }
+                turns(mut h, mut t, 1)
+                most = std.num.max(most, h.app.ai_shown.len())
+                times += 1
+                let _ = AiTool.nap(4)
+            }
+            let problem = if h.app.ai_edit is .Some(p) { p.problem.clone() } else { "" }
+            std.test.assert_eq("${way} ${problem} ${times}", h.app.file().doc.text.contains("TWO") || h.app.ai_edit is .None, true)
+            // Places that the user saw long ago are not kept.
+            std.test.assert_eq("${way} ${most} ${times} ${h.app.config.sidebar_width ?? 0}", most > 1 && most < 8, true)
+            shrike.app.Mac.run_end_all()
         }
-        assert h.app.file().doc.text.contains("TWO")
+    }
+}
+test "a click on the page cancels while it is scrolled, also where the prompt was long ago" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for steps in [30u64, 60, 100] {
+            let t = shrike.app.Turn {}
+            let h = in_long_text(mut t, "slow")
+            defer h.r.close()
+            put(mut h, ui.engine.EV_SCROLL, 0, -180 * 16, ui.engine.WHEEL_PRECISE)
+            turns(mut h, mut t, 12)
+            let text = h.app.file().doc.text.clone()
+            let was = seen_at(mut h, shrike.view.prompt_box()).0
+            put_key(mut h, 13)
+            for _ in 0..steps {
+                put(mut h, ui.engine.EV_MOVE, 300 * 16, 150 * 16)
+                put(mut h, ui.engine.EV_SCROLL, 0, -3 * 16, ui.engine.WHEEL_PRECISE)
+                turns(mut h, mut t, 1)
+            }
+            click_point(mut h, 300.0, was.y + was.h / 2.0)
+            turns(mut h, mut t, 6)
+            std.test.assert_eq("${steps}", h.app.ai_edit is .None, true)
+            assert h.app.file().doc.text == text
+            shrike.app.Mac.run_end_all()
+        }
     }
 }
 /// The prompt with `draft` beside a line in the middle of a long text.

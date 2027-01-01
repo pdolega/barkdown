@@ -264,11 +264,13 @@ priv fn Turn.waits_for_move(t: Turn) -> bool { t.moves > 0 && t.moves < QUEUE_TU
 /// as a queue that is full may have dropped it; then straight into the window's own queue.
 priv fn put_mark(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App, mut t: Turn) needs { Mac, ui.WindowHost } {
     t.since_mark += 1
-    let is_again = t.put_mark == app.ai_mark
-    if !app.awaits_mark() || t.shown_mark != app.ai_mark || is_again && t.since_mark < QUEUE_TURNS { return }
-    t.put_mark = app.ai_mark
+    // The page may be going on meanwhile, which needs another one: this one is for what is
+    // on screen.
+    let is_again = t.put_mark == t.shown_mark
+    if !app.awaits_mark() || t.shown_mark <= app.ai_caught || is_again && t.since_mark < QUEUE_TURNS { return }
+    t.put_mark = t.shown_mark
     t.since_mark = 0
-    Mac.mark_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, app.ai_mark, is_again)
+    Mac.mark_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, t.shown_mark, is_again)
 }
 
 /// Whether input has to wait for the prompt that was just opened. Gives its field the
@@ -376,7 +378,7 @@ fn format_count(n: u64, locale: str) -> str needs { Mac } {
 
 /// Goes on with the request to rewrite text, if there is one.
 fn finish_ai(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn, now: u64) needs { Mac, std.sys.Fs } {
-    let is_news = tend_ai(mut app, mut t.ai, t.is_held)
+    let is_news = tend_ai(mut app, mut t.ai, t.is_held && Mac.is_asked())
     if !drop_ai_note(mut app, mut t, now) && !is_news { return }
     t.laid_out = false
     redraw(mut r)

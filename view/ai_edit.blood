@@ -94,7 +94,7 @@ priv fn draw_prompt_guard(app: shrike.state.App, mut v: ui.View<Msg>) {
             v.col("place", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: std.num.max(was.x, 0.0), top: std.num.max(was.y, 0.0) } }) { mut v =>
                 v.spacer("panel", .Fixed(was.w), .Fixed(was.h))
                 v.on_input(|move ev| match ev.kind {
-                    .Down { .. } => .Send(if is_open { Msg.Ai(.Arrow { on: false }) } else { Msg.StayInField })
+                    .Down { .. } => .Send(if is_open { Msg.Ai(.Beside { x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }) } else { Msg.StayInField })
                     .Wheel { dy, .. } => .Send(Msg.Ai(.Roll { dy }))
                     .Key { .. } => .Pass
                     _ => .Take

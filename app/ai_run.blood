@@ -12,6 +12,9 @@ struct AiRun {
     runs: Vec<Started> = []
     /// All of them are over, and what follows from that waits for this mark, see `put_mark`.
     after: Option<u32> = .None
+    /// Since when it does, and how many it has waited for.
+    asked_at: u64 = 0
+    tries: u32 = 0
     /// Never used again, so that what an old one leaves is not taken for a new one's.
     next: u64 = 1
 }
@@ -32,6 +35,11 @@ priv const UNTRUSTED: u32 = 2
 priv const TIMED_OUT: u32 = 3
 priv const TOO_MUCH: u32 = 4
 priv const CHANGED: u32 = 7
+
+/// For how long it is taken for sure that the user has done nothing since. A page that takes
+/// longer to draw should not keep the request forever.
+priv const FRESH_NS: u64 = 150_000_000
+priv const MOST_TRIES: u32 = 6
 
 /// How much a program may write, in bytes: an answer, or the models that it knows.
 priv const MOST_OUTPUT: u64 = 1024 * 1024
@@ -80,7 +88,8 @@ priv fn look_again(mut app: shrike.state.App) needs { std.sys.Fs } {
 fn is_file_gone(app: shrike.state.App) -> bool needs { std.sys.Fs } { app.file().doc.file.path is .Some(_) && !app.file().doc.is_on_disk() }
 
 /// Brings what runs in line with what the app waits for, and gives it what came out.
-/// True when there is something new to show. Nothing goes on while input `is_held`.
+/// True when there is something new to show. Nothing goes on while what was chosen in the
+/// menu bar `is_held` back.
 fn tend_ai(mut app: shrike.state.App, mut run: AiRun, is_held: bool) -> bool needs { Mac, std.sys.Fs } {
     // Whatever touched the text or the settings since, a request for what was there is over.
     let was_open = app.ai_edit is .Some(_)
@@ -90,7 +99,7 @@ fn tend_ai(mut app: shrike.state.App, mut run: AiRun, is_held: bool) -> bool nee
     if asked != run.id {
         run.end()
         run.id = asked
-        app.ai_waits = false
+        app.ai_wait_mark = 0
         if asked is .None { return is_closed }
         look_again(mut app)
         let .Some(p) = app.ai_edit else { return true }
@@ -107,18 +116,25 @@ fn tend_ai(mut app: shrike.state.App, mut run: AiRun, is_held: bool) -> bool nee
     let .Some(id) = run.id else { return is_closed }
     if !run.are_done() { return false }
     let .Some(program) = run.program else { return false }
+    let now = Mac.run_now()
     if run.after is .None {
         // Another program may have ended it, too.
         look_again(mut app)
         if app.ai_edit is .None { return true }
-        // And so may the user: that waits in the window's queue.
-        run.after = .Some(app.wait_for_input())
+        run.tries = 0
     }
-    if run.after is .Some(mark) && (is_held || app.ai_caught < mark) {
-        if Mac.run_now() < run.until { return false }
+    // An answer was in time, however late it is seen. The text is not sent any more.
+    if now >= run.until && run.are_checks() {
         app.fail_ai_edit(shrike.ai.Problem.TimedOut.text(program.provider, app.config.ai.timeout))
         return true
     }
+    // And so may the user: that waits in the window's queue. After a while more may be there.
+    if run.after is .None || app.ai_caught >= app.ai_wait_mark && now - run.asked_at > FRESH_NS && run.tries < MOST_TRIES {
+        run.after = .Some(app.wait_for_input())
+        run.asked_at = now
+        run.tries += 1
+    }
+    if is_held || run.after is .Some(mark) && app.ai_caught < mark { return false }
     run.after = .None
     let runs = std.mem.take(mut run.runs)
     if take_step(mut app, mut run, program.clone(), id, runs) is .Some(why) { app.fail_ai_edit(why.text(program.provider, app.config.ai.timeout)) }
@@ -202,6 +218,12 @@ priv fn AiRun.are_done(mut run: AiRun) -> bool needs { Mac } {
         r.done = .Some(Finished { end, who, output: shrike.ai.Output { code, out: raw_out.to_str() ?? "", err: raw_err.to_str() ?? "" } })
     }
     !run.runs.is_empty()
+}
+
+/// Whether the text has not been sent yet.
+priv fn AiRun.are_checks(run: AiRun) -> bool {
+    for r in run.runs { if r.step == .Ask { return false } }
+    true
 }
 
 /// Ends all of it. What it would have said is of no interest.
