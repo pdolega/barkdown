@@ -365,7 +365,9 @@ test "a closed file is forgotten once no place is in it" {
             work(mut d)
             assert d.app.trail.closed.len() == left
         }
+        // Those with no place left go once there are many.
         d.app.trail.back.clear()
+        for id in 1000..1000 + 4 * shrike.state.MOST_STOPS { d.app.trail.closed.insert(id, "/d/gone.md") }
         d.app.work.push(shrike.state.Job { file: d.app.file().id, work: .Close })
         work(mut d)
         assert d.app.trail.closed.is_empty()

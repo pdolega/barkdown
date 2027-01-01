@@ -228,9 +228,9 @@ fn Trail.close(mut t: Trail, gone: OpenFile, shifts: Vec<shrike.document.Shift>)
         if gone.doc.text_id != gone.doc.file.text_id && !s.return_to(gone.doc.file.text_id) { s.follow(shifts) }
         s.known.clear()
     }
-    if gone.doc.file.path is .Some(p) { t.closed.insert(gone.id, p.clone()) }
-    // Those without a place here are forgotten.
-    t.opened(gone.id) { _ => false }
+    if t.has(gone.id) && gone.doc.file.path is .Some(p) { t.closed.insert(gone.id, p.clone()) }
+    // Those without a place here by now are forgotten, many at once.
+    if t.closed.len() > 4 * MOST_STOPS { t.opened(gone.id) { _ => false } }
 }
 
 /// The closed file whose path `is_it` knows is open again, as `id`.
