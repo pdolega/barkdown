@@ -375,3 +375,43 @@ test "a word of code far down in a quote is where a click finds it" {
     let word = "word${on[5]}"
     assert click_word(mut d, word).starts_with(word)
 }
+test "what comes after something far down a block keeps its place, whatever that is" {
+    let parts = [
+        std.text.join(["> word${i}  " for i in 0..900], "\n"),
+        "> ```rust\n${std.text.join(["> word${i}" for i in 0..900], "\n")}\n> ```",
+        std.text.join(["> - word${i}" for i in 0..900], "\n"),
+        std.text.join(["> - word${i}\n>\n>   more" for i in 0..450], "\n>\n"),
+        "> | a | b |\n> |---|---|\n${std.text.join(["> | word${i} | **b** |" for i in 0..900], "\n")}",
+        "> <div>\n${std.text.join(["> word${i}" for i in 0..900], "\n")}\n> </div>",
+    ]
+    for part in parts {
+        let app = in_folder("${"> ![pic](p.png)\n>\n".repeat(600)}${part}\n>\n> ${"after  \n> another  \n> ".repeat(8)}end")
+        app.files[0].pictures.push(picture(14000))
+        app.config.zoom = 120
+        let d = open_in(move app, 800.0, 1000.0)
+        let end = d.app.file().page.gap(0, 1)
+        for up in [3000.0f32, 1400.0, 900.0] {
+            wheel(mut d, end - up - scrolled(d))
+            assert (rect(d, shrike.view.block_id(0)).h - end).abs() < 4.0
+        }
+        assert click_word(mut d, "after").starts_with("after")
+    }
+}
+test "a document saved elsewhere, where a picture is shorter, has text in the first frame" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = in_folder("![pic](p.png)  \n${"word  \n".repeat(220)}last")
+        app.files[0].pictures.push(picture(3000))
+        app.files[0].pictures.push(shrike.pictures.Picture { path: "/e/p.png", ..picture(100) })
+        let h = running(move app)
+        defer h.r.close()
+        act(mut h, ui.engine.EV_RESIZE, 800 * 16, 1100 * 16)
+        post(mut h, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+        act(mut h, ui.engine.EV_SCROLL, 0, -8100 * 16)
+        h.app.files[0].doc.file.path = .Some("/e/a.md")
+        h.r.invalidate(ui.app.MAIN)
+        pump(mut h)
+        let hole = 1000.0f32
+        with_session(mut h) { s => hole = widest_hole(s.scene, 0) }
+        assert hole < 70.0 && seen_at(mut h, shrike.view.block_id(0)).0.h < 9000.0
+    }
+}

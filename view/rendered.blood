@@ -137,6 +137,10 @@ fn Pen.has_to_draw(mut p: Pen, step: Step, y: f32, h: f32, mut left: Option<f32>
     }
 }
 
+/// How far something `h` tall reaches from `y` on. Places far down a block are not told
+/// apart that finely, and what is drawn has to add up to them.
+fn step(y: f32, h: f32) -> f32 { (y + h) - y }
+
 fn Pen.finish(mut p: Pen) { p.is_noted = false }
 
 /// Leaves room down to `y` when nothing was drawn from `left` on.
@@ -235,9 +239,9 @@ priv fn Pen.render_one(mut p: Pen, i: u64, node: shrike.blocks.Node, after: f32,
     // Its own group: two paragraphs side by side must not share ids.
     noting_in(is_dry, mut v, { mut v => v.open_col_ix(i, ui.Box { w: .Fill }) }) { mut v =>
         h = p.render(node, at, mut v)
-        if after > 0.0 && !is_dry { v.spacer("after", .Fill, .Fixed(after)) }
+        if after > 0.0 && !is_dry { v.spacer("after", .Fill, .Fixed(step(at.y, after))) }
     }
-    h + after
+    h + step(at.y, after)
 }
 
 priv fn draw_bar(h: f32, light: bool, mut v: ui.View<Msg>) {
@@ -294,11 +298,12 @@ priv fn Pen.render_list(mut p: Pen, items: Vec<shrike.blocks.Item>, ordered: boo
 /// Item `i` of a list, with the space `after` it.
 priv fn Pen.render_item(mut p: Pen, i: u64, item: shrike.blocks.Item, marks: Marks, after: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
-    let line_h = shrike.layout.LINE_H * look.scale
+    let line_h = step(at.y, shrike.layout.LINE_H * look.scale)
     let sunk = ui.Insets { top: 2.0 * sink(look, shrike.layout.BODY_PT * look.scale) }
     let h = line_h
+    let space = step(at.y, after)
     let is_dry = p.is_dry
-    noting_in(is_dry, mut v, { mut v => v.open_row_ix(i, ui.Box { w: .Fixed(at.width), align: .Start, pad: ui.Insets { bottom: after } }) }) { mut v =>
+    noting_in(is_dry, mut v, { mut v => v.open_row_ix(i, ui.Box { w: .Fixed(at.width), align: .Start, pad: ui.Insets { bottom: space } }) }) { mut v =>
         noting_in(is_dry, mut v, { mut v => v.open_row("k", ui.Box { w: .Fixed(marks.indent), h: .Fixed(line_h), align: .Center, pad: sunk }) }) { mut v =>
             if !(item.task is .None) {
                 p.render_task_box(item.task is .Checked, mut v)
@@ -314,7 +319,7 @@ priv fn Pen.render_item(mut p: Pen, i: u64, item: shrike.blocks.Item, marks: Mar
             h = std.num.max(h, p.render_all(item.children, .Some(marks.gap), Spot { x: at.x + marks.indent, width: at.width - marks.indent, ..at }, mut v))
         }
     }
-    h + after
+    h + space
 }
 
 priv fn Pen.render_task_box(mut p: Pen, checked: bool, mut v: ui.View<Msg>) {
@@ -352,7 +357,7 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<shrike.blocks.Run>, bold: bool, size: f
         let spare = std.num.max(at.width - shrike.layout.width_of(line), 0.0)
         let inset: f32 = match at.align { .Right => spare, .Center => spare / 2.0, _ => 0.0 }
         // A line with a picture is as tall as the picture.
-        let h = line.fold(text_h) { h, piece => std.num.max(h, piece.h) }
+        let h = step(y, line.fold(text_h) { h, piece => std.num.max(h, piece.h) })
         if p.is_dry || !p.is_near(y, h) {
             left = .Some(left ?? y)
         } else {
@@ -475,6 +480,7 @@ priv fn place_rows(mut rows: Vec<shrike.layout.SourceRow>, y: f32) {
     let next = y
     for r in mut rows {
         r.y = next
+        r.h = step(next, r.h)
         next += r.h
     }
 }

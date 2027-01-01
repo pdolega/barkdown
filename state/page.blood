@@ -149,8 +149,10 @@ pub struct Page {
     pub parts: Vec<(u64, f32, f32)> = []
     /// How tall the space after a block was last that an editor is in.
     pub gap_height: f32 = 0.0
-    /// The pictures there were when the blocks with any were measured.
+    /// The pictures there were when the blocks with any were measured, and where the
+    /// document was, which tells what a short path means.
     pictures: Vec<(u32, u32, u32)> = []
+    pictures_of: Option<str> = .None
     /// Recently laid-out Mermaid scenes, reused while text, mode and width match.
     diagrams: Vec<CachedDiagram> = []
 }
@@ -225,8 +227,9 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
 /// A picture that came, went or changed makes its block as tall as nobody knows yet.
 priv fn OpenFile.note_pictures(mut f: OpenFile) {
     let now = [(p.id.raw, p.w, p.h) for p in f.pictures]
-    if now == f.page.pictures { return }
+    if now == f.page.pictures && f.doc.file.path == f.page.pictures_of { return }
     f.page.pictures = move now
+    f.page.pictures_of = f.doc.file.path.clone()
     for i in 0..f.doc.blocks.len() {
         if !f.doc.blocks[i].pictures { continue }
         f.page.measured[i] = false
