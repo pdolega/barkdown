@@ -472,7 +472,7 @@ priv fn note_composing(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, 
 
 /// Whether the field of the prompt is there, which gets the keyboard then.
 fn open_field(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
-    // Without a program it is only still there from the last draw.
+    // Without a program it is only still there from an earlier prompt.
     if !(app.ai_edit is .Some(p) && p.found is .Some(_)) || w.control(shrike.view.prompt_field()) is .None { return false }
     hand_focus(mut w, mut app)
     w.focused() == shrike.view.prompt_field()

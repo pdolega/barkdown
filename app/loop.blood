@@ -5,6 +5,9 @@ namespace shrike.app
 /// touches the window.
 priv const LOOK_EVERY_NS: u64 = 1_000_000_000
 
+/// More messages than anybody can cause within one turn.
+priv const MANY: u64 = 16
+
 /// What the loop remembers between turns.
 struct Turn {
     /// The page has been laid out since the last message.
@@ -27,6 +30,8 @@ struct Turn {
     ai: AiRun = AiRun {}
     /// Since when the footer tells how the last one went.
     ai_note: Option<AiNote> = .None
+    /// How many messages this turn had.
+    handled: u64 = 0
     /// Input waits for the place that Back or Forward leads to.
     pub is_held: bool = false
 }
@@ -64,6 +69,8 @@ fn end_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.
     take_calls(mut r, mut app, mut t)
     // Last, so that whatever else happened comes before an answer.
     finish_ai(mut r, mut app, mut t, ui.WindowHost.now_ns())
+    // Else it would sleep until the next key, which is not an early one.
+    if app.ai_early > 0 { r.wake_now() }
 }
 
 /// Does what was chosen in the menu bar, and opens what others handed over.
@@ -130,6 +137,7 @@ fn load_fonts(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrik
 
 /// Draws and routes everything pending. True when the app was asked to quit.
 fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) -> bool needs { Mac, ui.WindowHost } {
+    t.handled = 0
     let step = r.begin_pre_shell()
     loop {
         match move step {
@@ -151,6 +159,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if app.file().scroll.focus_turns > 0 && (shrike.view.list_field(app) is .Some(_) || app.shortcuts || app.after_open || app.ai_edit is .Some(_) || app.has_ai_note()) {
                     with_scene(mut r) { mut w => focus_box(mut w, mut app) }
                 }
+                // A press may take the keyboard from the field before anybody hears of that.
+                with_scene(mut r) { mut w => note_composing(w, mut app, false) }
                 step = r.poll_and_begin_route()
             }
             .Draw { .. } => {
@@ -158,6 +168,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     // A probe is thrown away: the change would never be shown.
                     if !w.draft.is_probe { let _ = write_count(mut app, t.locale, false) }
                     if w.draft.is_probe && w.focused() != shrike.view.scrollbar_id() { t.typing = typing_in(w, app) }
+                    note_composing(w, mut app, false)
                     give_find_back(mut w, mut app)
                     draw_page(mut w, mut app)
                 }
@@ -166,6 +177,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
             }
             .On { slot, msg } => {
                 let cmds = r.begin_on_any(slot)
+                t.handled += 1
                 // The next key may be there already.
                 let moves = msg is .Do(.AiEdit) | .Ai(.Arrow { .. })
                 let is_press = msg is .Scrollbar(.Press { .. } | .Other)
@@ -212,7 +224,8 @@ priv fn waits_for_prompt(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut
 
 /// Everything that follows from the turn's messages.
 fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
-    app.ai_early = false
+    // The window hands over 64 events at once at most: many messages mean that more may wait.
+    if app.ai_early > 0 && !t.is_held && t.handled < MANY { app.ai_early -= 1 }
     // A resize lays out against the previous viewport for one frame; draw
     // again once the size settles, so the column centers.
     let window = r.window(ui.app.MAIN) ?? ui.WindowInfo {}

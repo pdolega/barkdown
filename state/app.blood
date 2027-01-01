@@ -68,9 +68,10 @@ pub struct App {
     pub ai_notes: u64 = 0
     /// For how many more turns what is typed waits for the prompt, which was just opened.
     pub ai_opening: u32 = 0
-    /// What comes in this turn was typed before anybody could see the prompt, or that it was
-    /// refused: it sends nothing, and without a prompt it goes nowhere.
-    pub ai_early: bool = false
+    /// What comes now may have been typed before anybody could see the prompt, or that it was
+    /// refused or closed: it sends nothing, and without a prompt it goes nowhere. For so
+    /// many more turns.
+    pub ai_early: u32 = 0
     /// How tall the prompt was when it was last drawn.
     pub ai_tall: f32 = 0.0
     /// When the user last asked for a rewrite, by the clock of `child.m`.

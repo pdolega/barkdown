@@ -19,6 +19,8 @@ case "$1" in
             *'"instruction":"babble"'*) claude "Here you are: two" ;;
             # Only for exactly this, and only this once.
             *'"instruction":"whole"'*) if [ "$input" = '{"instruction":"whole","selection":"two","document":"one\n\ntwo\n\nthree"}' ]; then claude '{\"replacement\":\"TWO\"}'; fi ;;
+            # The same with an answer that nothing else gets.
+            *'"instruction":"exact"'*) if [ "$input" = '{"instruction":"exact","selection":"two","document":"one\n\ntwo\n\nthree"}' ]; then claude '{\"replacement\":\"EXACT\"}'; fi ;;
             # With blanks at both ends of all of it.
             *'"instruction":"edges"'*) if [ "$input" = '{"instruction":"edges","selection":"żó  ","document":"  one\n\nżó  \ntwo\n"}' ]; then claude '{\"replacement\":\"ŻÓ  \"}'; fi ;;
             *'"instruction":"wait"'*) sleep 0.6; claude '{\"replacement\":\"TWO\"}' ;;

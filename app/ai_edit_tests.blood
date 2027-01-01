@@ -400,7 +400,8 @@ extern service AiTool {
     /// How many runs are not over yet, also of those that nobody waits for any more.
     fn working() -> u32 = "shrike_try_working"
     /// Has the thread of each run hang this long: 1 before the program is started, 2 right
-    /// after, 4 once it waited in vain, 8 when only that thread knows what it started. Or at
+    /// after, 4 once it waited in vain, 8 when only that thread knows what it started, or 16 the program
+    /// itself before it begins. Or at
     /// several of them, added up.
     fn lag(ms: u32, at: u32) = "shrike_try_lag"
     /// How many of the programs still do something.
@@ -409,6 +410,8 @@ extern service AiTool {
     fn started() -> u32 = "shrike_try_started"
     /// How many processes that this one started still do something, as macOS has it.
     fn children() -> u32 = "shrike_try_children"
+    /// The program that ran when input was let through the last time.
+    fn fed(mut out: [u8]) -> u64 = "shrike_try_fed"
 }
 /// Runs it with `arguments` and answers how it ended, its code, and what it wrote.
 fn run_tool(number: u64, arguments: [str], input: str = "", most: u64 = 100_000, ms: u64 = 20_000, extra: str = "", path: str = TOOL) -> (u32, i32, str, str) needs { shrike.app.Mac, AiTool } {
@@ -916,7 +919,7 @@ fn held_draft(draft: str, mut t: shrike.app.Turn) -> Held needs { shrike.app.Mac
 }
 test "a press on the arrow sends nothing that an input method is not done with" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for at_once in [false, true] {
+        for (at_once, wait) in [(false, 2u64), (true, 2), (false, 0), (true, 0)] {
             let t = shrike.app.Turn {}
             // Typed through the window, which makes the arrow one that can be pressed.
             let h = held_before(true)?
@@ -925,10 +928,10 @@ test "a press on the arrow sends nothing that an input method is not done with" 
             turns(mut h, mut t, 12)
             put_text(mut h, "base")
             turns(mut h, mut t)
-            compose(mut h, "あ")
-            turns(mut h, mut t, 2)
-            assert h.app.is_composing
             let (x, y) = middle_of(mut h, shrike.view.prompt_arrow())
+            compose(mut h, "あ")
+            turns(mut h, mut t, wait)
+            assert h.app.is_composing == (wait > 0)
             put(mut h, ui.engine.EV_DOWN, x, y)
             if !at_once { turns(mut h, mut t) }
             put(mut h, ui.engine.EV_UP, x, y)
@@ -1066,11 +1069,11 @@ test "keys behind Cmd+J edit the instruction as they would later, and that is wh
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let (left, all, undo): (Stroke, Stroke, Stroke) = (.Hit(63234, 0), .Hit(97, 1), .Hit(122, 1))
         let ways: Vec<(str, Vec<Stroke>)> = [
-            ("all", [.Say("old"), all.clone(), .Say("whole")])
-            ("undo", [.Say("old"), undo.clone(), .Say("whole")])
-            ("left", [.Say("hole"), left.clone(), left.clone(), left.clone(), left.clone(), .Say("w")])
-            ("select", [.Say("whale"), left.clone(), left.clone(), .Hit(63234, 2), .Say("o")])
-            ("letter", [.Say("wholee\u{301}"), .Hit(127, 0)])
+            ("all", [.Say("old"), all.clone(), .Say("exact")])
+            ("undo", [.Say("old"), undo.clone(), .Say("exact")])
+            ("left", [.Say("xact"), left.clone(), left.clone(), left.clone(), left.clone(), .Say("e")])
+            ("select", [.Say("exoct"), left.clone(), left.clone(), .Hit(63234, 2), .Say("a")])
+            ("letter", [.Say("exacte\u{301}"), .Hit(127, 0)])
         ]
         for (name, strokes) in ways {
             // All at once, with the prompt on its way, and once it is there.
@@ -1084,13 +1087,58 @@ test "keys behind Cmd+J edit the instruction as they would later, and that is wh
                 turns(mut h, mut t, late)
                 if late > 0 { type_all(mut h, strokes[1..]) }
                 turns(mut h, mut t, 12)
-                std.test.assert_eq("${name} ${wait} ${late}", if h.app.ai_edit is .Some(p) { "${p.draft} ${p.asked is .Some(_)}" } else { "" }, "whole false")
+                std.test.assert_eq("${name} ${wait} ${late}", if h.app.ai_edit is .Some(p) { "${p.draft} ${p.asked is .Some(_)}" } else { "" }, "exact false")
                 if wait + late > 1 { continue }
                 // The program answers only if it gets exactly this.
                 put_key(mut h, 13)
                 turns(mut h, mut t, 1)
                 wait_for_ai(mut h, mut t)
-                std.test.assert_eq("${name} ${wait} ${late}", h.app.file().doc.text, "one\n\nTWO\n\nthree")
+                std.test.assert_eq("${name} ${wait} ${late}", h.app.file().doc.text, "one\n\nEXACT\n\nthree")
+            }
+        }
+    }
+}
+test "keys that come in pieces, or too many for one turn, are early as well" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for why in ["fine", "off", "none", "gone", "other", "hidden"] {
+            // The pause lies between what is typed first and the rest; `many` come at once.
+            for many in [0u64, 62, 63, 64, 65, 200] {
+                let what = "${why} ${many}"
+                let h = held_before(why != "none", "/z.md")?
+                defer h.r.close()
+                if why == "off" { h.app.config.ai = shrike.config.AiSettings { provider: .Off } }
+                let t = shrike.app.Turn {}
+                turns(mut h, mut t)
+                if why == "gone" { std.sys.Fs.remove("/z.md")? }
+                if why == "other" { std.sys.write_text("/z.md", "other")? }
+                let before = AiTool.started()
+                put_key(mut h, 106, 1)
+                put_text(mut h, if many == 0 { "d" } else { "a".repeat(many) })
+                if many == 0 {
+                    // Nobody has looked for the program yet.
+                    shrike.app.show_window(mut h.r, h.app)
+                    let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+                    if why == "hidden" { h.app.work = [] }
+                    if why != "hidden" { put_text(mut h, "ef") }
+                }
+                put_key(mut h, 13)
+                shrike.app.end_turn(mut h.r, mut h.app, mut t)
+                if why == "hidden" {
+                    turns(mut h, mut t, 14)
+                    put_text(mut h, "ef")
+                    turns(mut h, mut t, 30)
+                }
+                turns(mut h, mut t, 12)
+                h.app.save_left()
+                turns(mut h, mut t)
+                std.test.assert_eq(what, AiTool.started(), before)
+                // The other text is there as soon as somebody looked again.
+                std.test.assert_eq(what, h.app.file().doc.text, if why == "other" && h.app.file().doc.text == "other" { "other" } else { THREE })
+                std.test.assert_eq(what, std.sys.Fs.read_text("/z.md") ?? "gone", if why == "gone" { "gone" } else if why == "other" { "other" } else { THREE })
+                if why == "other" { continue }
+                std.test.assert_eq(what, h.app.ai_edit is .Some(_), why == "fine" || why == "hidden" && many > 0)
+                if why != "fine" || many > 0 { continue }
+                assert h.app.ai_edit is .Some(p) && p.draft == "def"
             }
         }
     }
@@ -1140,6 +1188,60 @@ test "a prompt that cannot be shown closes, and takes what was typed for it alon
         put_text(mut h, "x")
         turns(mut h, mut t)
         assert h.app.file().doc.text == "one\n\nx\n\nthree"
+    }
+}
+test "what was done in the field is still there with other settings, and can be taken back" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for wait in [0u64, 1, 12] {
+            let t = shrike.app.Turn {}
+            let h = held_before(true)?
+            defer h.r.close()
+            put_key(mut h, 106, 1)
+            turns(mut h, mut t, 12)
+            put_text(mut h, "old")
+            turns(mut h, mut t)
+            let was = h.app.config.ai.clone()
+            h.app.config.ai.timeout = 42
+            assert h.app.recheck_ai_edit(was) == ""
+            shrike.app.redraw(mut h.r)
+            turns(mut h, mut t, wait)
+            put_key(mut h, 122, 1)
+            put_text(mut h, "exact")
+            turns(mut h, mut t, 12)
+            put_key(mut h, 13)
+            turns(mut h, mut t, 1)
+            wait_for_ai(mut h, mut t)
+            std.test.assert_eq("${wait}", h.app.file().doc.text, "one\n\nEXACT\n\nthree")
+        }
+    }
+}
+test "when other settings close the prompt the keys for it do not go into the text" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_wrong in [false, true] {
+            let t = shrike.app.Turn {}
+            let h = held_before(true, "/z.md")?
+            defer h.r.close()
+            put_key(mut h, 106, 1)
+            turns(mut h, mut t, 12)
+            put_text(mut h, "ac")
+            turns(mut h, mut t)
+            let was = h.app.config.ai.clone()
+            h.app.config.ai = if is_wrong { shrike.config.AiSettings { is_wrong: true } } else { shrike.config.AiSettings { provider: .Off } }
+            // As when they are read again.
+            let why = h.app.recheck_ai_edit(was)
+            assert !why.is_empty() && h.app.ai_edit is .None
+            h.app.say_ai(why)
+            shrike.app.redraw(mut h.r)
+            put_text(mut h, "b")
+            put_key(mut h, 127)
+            turns(mut h, mut t, 12)
+            h.app.save_left()
+            turns(mut h, mut t)
+            assert h.app.file().doc.text == THREE && std.sys.Fs.read_text("/z.md")? == THREE
+            put_text(mut h, "x")
+            turns(mut h, mut t)
+            assert h.app.file().doc.text == "one\n\nx\n\nthree"
+        }
     }
 }
 test "keys behind other settings go into the prompt once that says who gets the text" {
@@ -1418,6 +1520,40 @@ test "at the end a program that only its thread knows of does not run, however l
         assert AiTool.children() == 0 && AiTool.working() == 1 && !std.sys.Fs.exists(mark)?
         wait_for_end()
         assert AiTool.working() == 0 && AiTool.alive() == 0 && !std.sys.Fs.exists(mark)?
+    }
+}
+test "the wait at the end is one, whatever ends meanwhile" {
+    provide { shrike.app.Mac, AiTool } {
+        AiTool.lenient(3)
+        defer AiTool.lag(0, 0)
+        let before = AiTool.started()
+        for (number, ms) in [(130u64, 1700u32), (131, 4200)] {
+            AiTool.lag(ms, 8)
+            start_tool(number, ["sleep"])
+            for _ in 0..400 { if AiTool.started() - before < (number - 129).to_u32() { let _ = AiTool.nap(5) } }
+            let _ = AiTool.nap(50)
+        }
+        let now = AiTool.nap(0)
+        shrike.app.Mac.run_end_all()
+        // The first is over while this waits for the second.
+        let took = AiTool.nap(0) - now
+        assert took >= 1900 && took < 2900 && AiTool.working() == 1
+        wait_for_end()
+    }
+}
+test "a program gets its input only once it runs itself" {
+    provide { shrike.app.Mac, AiTool } {
+        AiTool.lenient(1)
+        defer AiTool.lag(0, 0)
+        for at in [0u32, 16] {
+            AiTool.lag(300, at)
+            let (end, code, out, _) = run_tool(140 + at.to_u64(), [], "hello", 1000, 20_000, "", "/bin/cat")
+            let raw = std.bytes.Bytes.zeroed(1024)
+            let room: [u8] = raw.slice_mut(0, 1024)
+            let n = AiTool.fed(mut room)
+            std.test.assert_eq("${at}", raw.view_of()[0..n].to_str() ?? "", "/bin/cat")
+            assert end == 0 && code == 0 && out == "hello"
+        }
     }
 }
 test "it counts when a program ended, not when that was seen" {

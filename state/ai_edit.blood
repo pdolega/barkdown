@@ -11,6 +11,8 @@ pub struct AiEdit {
     pub selection: (u64, u64)
     /// The program that does it, and where it is; `.None` until that was looked up.
     pub found: Option<AiProgram> = .None
+    /// The settings were read again since: it is looked up anew, and may become another one.
+    pub is_stale: bool = false
     /// What the user wrote so far.
     pub draft: str = ""
     /// The number of the request that is under way. The loop starts it, and ends it as soon
@@ -55,18 +57,22 @@ priv const BESIDE_ROWS: f32 = 7.0
 priv const FROM_SIDE: f32 = 12.0
 priv const FROM_EDGE: f32 = 6.0
 
+/// For how many turns input is early: one brings what an earlier turn left, the next one what
+/// waited in the window. The others are for what did not fit in there.
+priv const EARLY: u32 = 4
+
 /// For how many turns what is typed waits for the prompt at most.
 priv const MOST_OPENING: u32 = 30
 
 /// Whether the keys behind the one that opened the prompt have to wait: they are for its
-/// field, which `is_ready` once it has the keyboard. Not forever, as that may never come. In
-/// the turn that lets them go they are early, see `ai_early`.
+/// field, which `is_ready` once it has the keyboard. Not forever, as that may never come.
+/// Then they are early, see `ai_early`.
 pub fn App.waits_for_prompt(mut app: App, is_ready: bool) -> bool {
     if app.ai_opening == 0 { return false }
     app.ai_opening -= 1
     if app.ai_edit is .Some(_) && !is_ready && app.ai_opening > 0 { return true }
     app.ai_opening = 0
-    app.ai_early = true
+    app.ai_early = EARLY
     if !is_ready { app.close_ai_edit(CANNOT_OPEN) }
     false
 }
@@ -86,7 +92,7 @@ pub fn App.open_ai_edit(mut app: App) {
     app.files[ix].scroll.wait_for_focus()
     let why = app.no_ai_edit()
     if !why.is_empty() {
-        app.ai_early = true
+        app.ai_early = EARLY
         return app.say_ai(why)
     }
     let f = app.file()
@@ -101,7 +107,7 @@ pub fn App.open_ai_edit(mut app: App) {
     app.ai_tall = 0.0
     app.is_composing = false
     app.is_pressing = false
-    app.ai_early = false
+    app.ai_early = 0
     app.ai_opening = MOST_OPENING
     app.ai_edit = .Some(move prompt)
     app.say_ai("")
@@ -133,6 +139,8 @@ priv fn App.no_ai_edit(app: App) -> str {
 pub fn App.close_ai_edit(mut app: App, why: str = "") {
     let Option.Some(p) = std.mem.replace(mut app.ai_edit, .None) else { return }
     app.say_ai(why)
+    // The user does not know yet, unless they did it: then `ai_early` is taken back.
+    app.ai_early = EARLY
     if app.find_file(p.file) is .Some(ix) { app.files[ix].scroll.wait_for_focus() }
 }
 
@@ -171,13 +179,13 @@ pub fn App.set_ai_arrow(mut app: App, on: bool) {
 pub fn App.leave_ai_arrow(mut app: App) { on_prompt(mut app) { mut p => p.on_arrow = false } }
 
 /// Whether there is something to send, and somebody to send it to.
-pub fn AiEdit.can_send(p: AiEdit) -> bool { p.asked is .None && p.found is .Some(_) && !shrike.ai.is_blank(p.draft) }
+pub fn AiEdit.can_send(p: AiEdit) -> bool { p.asked is .None && p.found is .Some(_) && !p.is_stale && !shrike.ai.is_blank(p.draft) }
 
 /// Asks for the new text; the loop takes it from there.
 pub fn App.send_ai_edit(mut app: App) {
     let .Some(p) = app.ai_edit else { return }
     // Nobody has seen yet who gets the text.
-    if !p.can_send() || app.ai_early { return }
+    if !p.can_send() || app.ai_early > 0 { return }
     if app.is_composing {
         // A press on the arrow took the keyboard from the field, which is not done.
         app.files[app.active].scroll.wait_for_focus()
@@ -211,7 +219,7 @@ pub fn App.cancel_ai_edit(mut app: App) {
     let .Some(p) = app.ai_edit else { return }
     app.close_ai_edit(if p.asked is .Some(_) { CANCELED } else { "" })
     // What is typed next is for the text.
-    app.ai_early = false
+    app.ai_early = 0
     app.files[app.active].scroll.reveal_caret()
 }
 
@@ -230,8 +238,8 @@ pub fn App.recheck_ai_edit(mut app: App, was: shrike.config.AiSettings) -> str {
     }
     // What was in the way before is about the other program.
     app.fail_ai_edit(if p.asked is .Some(_) { "The AI settings changed. Press Enter to retry." } else { "" })
-    on_prompt(mut app) { mut p => p.found = .None }
-    app.ai_opening = MOST_OPENING
+    // The field stays, with what was done in it.
+    on_prompt(mut app) { mut p => p.is_stale = true }
     app.queue(.FindAi)
     ""
 }
@@ -240,7 +248,12 @@ pub fn App.recheck_ai_edit(mut app: App, was: shrike.config.AiSettings) -> str {
 pub fn App.found_ai(mut app: App, found: Option<AiProgram>) {
     if app.ai_edit is .None { return }
     if found is .None { return app.close_ai_edit("Install Claude Code or Codex CLI, then retry") }
-    on_prompt(mut app) { mut p => p.found = found.clone() }
+    // Nobody has seen yet that it may be another one.
+    if app.ai_edit is .Some(p) && p.is_stale { app.ai_early = EARLY }
+    on_prompt(mut app) { mut p => {
+        p.found = found.clone()
+        p.is_stale = false
+    } }
 }
 
 /// Puts the new text for request `id` in place of the selection, as one step to undo.
@@ -253,6 +266,7 @@ pub fn App.finish_ai_edit(mut app: App, id: u64, text: str) {
     let .Some((from, to)) = app.files[ix].doc.selected_part() else { return }
     let is_same = shrike.source.unix_lines(app.files[ix].doc.text[from..to].clone()) == text
     app.close_ai_edit(if is_same { NO_CHANGES } else { APPLIED })
+    app.ai_early = 0
     if !is_same { app.files[ix].doc.replace([(from, to)], text) }
     app.files[ix].scroll.reveal_caret()
 }
@@ -261,7 +275,7 @@ pub fn App.finish_ai_edit(mut app: App, id: u64, text: str) {
 pub fn App.has_ai_note(app: App) -> bool { app.ai_edit is .None && !app.ai_note.is_empty() && app.status == app.ai_note }
 
 /// What the footer says while the prompt is open: where the text goes.
-pub fn AiEdit.discloses(p: AiEdit) -> str { if p.found is .Some(f) { "${f.provider.name()} · selection + document" } else { "" } }
+pub fn AiEdit.discloses(p: AiEdit) -> str { if p.found is .Some(f) && !p.is_stale { "${f.provider.name()} · selection + document" } else { "" } }
 
 /// To be said aloud when it changes, as the keyboard stays where it is.
 pub fn App.ai_told(app: App) -> str {

@@ -29,6 +29,8 @@ enum { EXITED = 0, MISSING = 1, UNTRUSTED = 2, TIMED_OUT = 3, TOO_MUCH = 4, BROK
 
 // Between asking a program to end and making it.
 static const uint64_t GRACE_NS = 300 * NSEC_PER_MSEC;
+// How long not to look whether the program has begun.
+static const uint64_t MOST_BLIND = 20 * NSEC_PER_MSEC;
 static const size_t MOST_ERR = 32 * 1024;
 
 // Who made the program, and the one place that it keeps its sign-in at, below the home
@@ -78,7 +80,7 @@ uint64_t shrike_try_nap(uint32_t ms) {
 }
 
 // Has the thread of each run hang for this long, as if it did not get to run, at these places.
-enum { STARTING = 1, STARTED = 2, WAITED = 4, UNKNOWN = 8 };
+enum { STARTING = 1, STARTED = 2, WAITED = 4, UNKNOWN = 8, OPENED = 16 };
 static uint32_t lag, lag_at;
 void shrike_try_lag(uint32_t ms, uint32_t at) { lag = ms; lag_at = at; }
 // How many processes were started so far.
@@ -95,6 +97,9 @@ uint32_t shrike_try_children(void) {
     }
     return alive;
 }
+// What ran when input was let through the last time.
+static char fed[PROC_PIDPATHINFO_MAXSIZE];
+size_t shrike_try_fed(uint8_t *out, size_t len) { return strlcpy((char *)out, fed, len); }
 static void hang(uint32_t at) { if (lag_at & at) usleep(lag * 1000); }
 
 // How many runs are not over yet, whoever still waits for them.
@@ -310,7 +315,10 @@ static uint32_t standing(ShrikeRun *run) { return run->canceled ? CANCELED : now
 // reads a line from the gate. Until then nobody else may know its number, and the run may be
 // over or the app gone. Then the gate closes, and it ends without starting anything.
 enum { GATE = 3 };
-static NSArray<NSString *> *const BEHIND_GATE = @[@"/bin/sh", @"-c", @"read -r _ <&3 && exec \"$@\" 3<&-", @"sh"];
+static NSArray<NSString *> *behind_gate(void) {
+    NSString *late = lag_at & OPENED ? [NSString stringWithFormat:@"/bin/sleep %f && ", lag / 1000.0] : @"";
+    return @[@"/bin/sh", @"-c", [NSString stringWithFormat:@"read -r _ <&3 && %@exec \"$@\" 3<&-", late], @"sh"];
+}
 
 // In a session of its own, so that all it starts can be ended with it, and without a
 // terminal or any file of ours. Gives how `run` stands when that is in the way.
@@ -335,7 +343,7 @@ static uint32_t start(ShrikeRun *run, pid_t *pid, NSArray<NSString *> *line, NSA
     bad |= posix_spawnattr_setsigmask(&attr, &none);
     bad |= posix_spawnattr_setsigdefault(&attr, &all);
     bad |= posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-    char **arguments = c_strings([BEHIND_GATE arrayByAddingObjectsFromArray:line]), **variables = c_strings(env);
+    char **arguments = c_strings([behind_gate() arrayByAddingObjectsFromArray:line]), **variables = c_strings(env);
     hang(STARTING);
     // Not held while it starts: that may take a while, and the window would wait, too.
     pthread_mutex_lock(&lock);
@@ -408,18 +416,35 @@ static bool is_canceled(ShrikeRun *run) {
     return is;
 }
 
-// Has the queue of `run` tell when its program ends. False when that is over already.
+// Whether the shell at the gate, and what sets up the sandbox, have become the program at
+// `path`. A script is run by another program, but only the tests have one.
+static bool has_become(ShrikeRun *run, const char *path) {
+    char now[PROC_PIDPATHINFO_MAXSIZE] = "";
+    pthread_mutex_lock(&lock);
+    bool is = run->pid > 0 && proc_pidpath(run->pid, now, sizeof now) > 0 && (lenient & UNBOUND || strcmp(now, path) == 0);
+    pthread_mutex_unlock(&lock);
+    return is;
+}
+
+static void note_fed(ShrikeRun *run) {
+    pthread_mutex_lock(&lock);
+    if (run->pid <= 0 || proc_pidpath(run->pid, fed, sizeof fed) <= 0) fed[0] = 0;
+    pthread_mutex_unlock(&lock);
+}
+
+// Has the queue of `run` tell when its program ends, or becomes another one. False when that is over already.
 static bool watch_end(ShrikeRun *run) {
     struct kevent e;
     pthread_mutex_lock(&lock);
-    EV_SET(&e, run->pid, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, NULL);
+    EV_SET(&e, run->pid, EVFILT_PROC, EV_ADD, NOTE_EXIT | NOTE_EXEC, 0, NULL);
     bool is_set = run->pid > 0 && kevent(run->queue, &e, 1, NULL, 0, NULL) == 0;
     pthread_mutex_unlock(&lock);
     return is_set;
 }
 
-// Feeds the program and reads from it until it has ended, or its time is over.
-static uint32_t follow(ShrikeRun *run, Pipe in, Pipe out, Pipe err) {
+// Feeds the program, which is `maker`'s at `path`, and reads from it until it has ended, or
+// its time is over.
+static uint32_t follow(ShrikeRun *run, const char *path, Maker maker, Pipe in, Pipe out, Pipe err) {
     int queue = run->queue;
     watch(queue, (uintptr_t)in.mine, EVFILT_WRITE, EV_ADD | EV_CLEAR, 0);
     watch(queue, (uintptr_t)out.mine, EVFILT_READ, EV_ADD | EV_CLEAR, 0);
@@ -428,18 +453,27 @@ static uint32_t follow(ShrikeRun *run, Pipe in, Pipe out, Pipe err) {
     bool has_ended = !watch_end(run);
     uint32_t end = EXITED;
     uint64_t until = run->deadline;
-    bool is_told = false;
+    // It gets nothing before it runs, and is sure to be the one that was looked at.
+    bool is_told = false, is_there = false, is_other = false, is_fed = false;
     size_t sent = 0;
     while (!has_ended) {
         // It may be done, and that was not seen yet.
         if (now_ns() >= until && !is_running(run)) break;
+        if (!is_there && has_become(run, path)) {
+            is_there = true;
+            is_other = identity_of(path, maker) != run->who;
+        }
         // Nothing more goes to it once it is to end, and what it still says is of no use.
-        bool is_over = is_told || now_ns() >= until || is_canceled(run);
-        if (!is_over) write_more(&in.mine, run->input, &sent);
+        bool is_over = is_told || is_other || now_ns() >= until || is_canceled(run);
+        if (!is_over && is_there) {
+            if (!is_fed) note_fed(run);
+            is_fed = true;
+            write_more(&in.mine, run->input, &sent);
+        }
         bool fits = read_all(&out.mine, is_over ? nil : run->out, run->most) && read_all(&err.mine, is_over ? nil : run->err, MOST_ERR);
         uint64_t now = now_ns();
         if (!is_told && (is_over || !fits)) {
-            end = !fits ? TOO_MUCH : is_canceled(run) ? CANCELED : TIMED_OUT;
+            end = is_other ? CHANGED : !fits ? TOO_MUCH : is_canceled(run) ? CANCELED : TIMED_OUT;
             is_told = true;
             shut(&in.mine);
             until = now + GRACE_NS;
@@ -449,11 +483,15 @@ static uint32_t follow(ShrikeRun *run, Pipe in, Pipe out, Pipe err) {
             until = UINT64_MAX;
         }
         uint64_t left = until == UINT64_MAX ? NSEC_PER_SEC : until > now ? until - now : 0;
+        // Nobody else tells as surely that it has begun.
+        if (!is_there && left > MOST_BLIND) left = MOST_BLIND;
         struct timespec wait = { (time_t)(left / NSEC_PER_SEC), (long)(left % NSEC_PER_SEC) };
         int n = kevent(queue, NULL, 0, &e, 1, &wait);
         if (n == 0) hang(WAITED);
-        if (n == 1 && e.filter == EVFILT_PROC) has_ended = true;
+        if (n == 1 && e.filter == EVFILT_PROC && e.fflags & NOTE_EXIT) has_ended = true;
     }
+    // It may be over before it was seen.
+    if (end == EXITED && identity_of(path, maker) != run->who) end = CHANGED;
     if (end == EXITED && !was_in_time(run)) end = TIMED_OUT;
     // Of what it started nothing may stay, or write any more.
     signal_all(run, SIGKILL);
@@ -508,10 +546,8 @@ static uint32_t carry_out(ShrikeRun *run) {
         shut(&out.its);
         shut(&err.its);
         if (pid > 0) hang(STARTED);
-        // It gets nothing before it is sure that this is what was started.
-        if (end == EXITED && identity_of(real, maker) != who) end = CHANGED;
         if (end == EXITED) { // `follow` closes the others.
-            end = follow(run, in, out, err);
+            end = follow(run, real, maker, in, out, err);
             in.mine = out.mine = err.mine = -1;
         } else bury(run);
     }

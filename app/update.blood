@@ -47,7 +47,7 @@ priv fn is_jump_command(command: shrike.config.Command) -> bool {
 }
 
 priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
-    if app.ai_early && app.ai_edit is .None && msg is .Edit(.Typed { .. } | .Key { .. } | .Compose { .. }) { return }
+    if app.ai_early > 0 && app.ai_edit is .None && msg is .Edit(.Typed { .. } | .Key { .. } | .Compose { .. }) { return }
     if app.ai_edit is .Some(_) && !stays_by_prompt(msg) {
         match msg {
             // The field has the keyboard, see `waits_for_prompt`: nothing goes into the text
