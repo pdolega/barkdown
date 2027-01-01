@@ -20,8 +20,8 @@ pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys
         (.Go { back }, _) => return app.go(back) { mut a, path => open(mut a, path).is_empty() }
         (.Close, _) => return leave(mut app, .Some(job.file))
         (.Quit, _) => return leave(mut app, .None)
-        (.SaveFirst, _) => return save_asked(mut app)
-        (.DropText, _) => return drop_asked(mut app)
+        (.SaveFirst, _) => return save_asked(mut app, job.file)
+        (.DropText, _) => return drop_asked(mut app, job.file, job.version)
         // The file has been closed since.
         (_, .None) => return
         (.Save, .Some(ix)) => save(mut app, ix)

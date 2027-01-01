@@ -5,6 +5,9 @@ namespace shrike.app
 /// touches the window.
 priv const LOOK_EVERY_NS: u64 = 1_000_000_000
 
+/// How long the loop sleeps at most while an update is unpacked.
+priv const VEIL_WAIT_MS: u64 = 50
+
 /// What the loop remembers between turns.
 struct Turn {
     /// The page has been laid out since the last message.
@@ -27,7 +30,7 @@ struct Turn {
     pub is_held: bool = false
 }
 
-priv fn run(move app: shrike.state.App, name: [u8]) needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+priv fn run(move app: shrike.state.App, name: [u8]) needs { Mac, Courier, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let r = ui.app.Runner.open<ui.app.Main, shrike.view.Msg>()
     defer r.close()
     let t = Turn {}
@@ -38,7 +41,7 @@ priv fn run(move app: shrike.state.App, name: [u8]) needs { Mac, ui.WindowHost, 
             redraw(mut r)
         }
         // Wake up in time to hide the scrollbar.
-        r.set_idle_wait_ms(sleep_ms(app.scrollbar.rest(ui.WindowHost.now_ns())))
+        r.set_idle_wait_ms(if app.updates.is_installing() { VEIL_WAIT_MS } else { sleep_ms(app.scrollbar.rest(ui.WindowHost.now_ns())) })
         show_window(mut r, app)
         if !t.has_window && load_fonts(mut r, mut app) {
             t.has_window = true
@@ -47,17 +50,24 @@ priv fn run(move app: shrike.state.App, name: [u8]) needs { Mac, ui.WindowHost, 
         }
         if pump(mut r, mut app, mut t) { break }
         finish_turn(mut r, mut app, mut t)
+        if t.has_window && step_updates(mut app, ui.WindowHost.now_ns()) {
+            t.laid_out = false
+            redraw(mut r)
+        }
         // Before the next key: it should find the settings reloaded.
         take_calls(mut r, mut app, mut t)
     }
+    Courier.cancel()
+    if app.quit && app.updates.is_installing() { send_along(app, handed_paths()) }
     if !app.quit { save_on_exit(mut app) }
     let _ = save_settings(mut app, true)
 }
 
 /// Does what was chosen in the menu bar, and opens what others handed over.
 fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, std.sys.Fs } {
-    // The input that waits came first, and is not for the file that this may show.
-    if t.is_held { return }
+    // The input that waits came first, and is not for the file that this may show. Under
+    // the veil all of it waits: for the page, or for the new version.
+    if t.is_held || app.updates.is_installing() { return }
     let asked = Mac.asked()
     if asked & 2 != 0 && ready_settings(mut app) {
         app.status = if Mac.edit_text(std.bytes.of_str(app.settings_file.path)) { "Settings opened in a text editor" } else { "Could not open ${app.settings_file.path}" }
@@ -71,6 +81,7 @@ fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrik
     if asked & 1 != 0 { open_about(mut app) }
     // The menu takes the shortcut before the window sees that: opens the box or closes it.
     if asked & 8 != 0 { on(mut app, .Do(.JumpToHeading), mut ui.Cmds.new<shrike.view.Msg>()) }
+    if asked & 64 != 0 { on(mut app, .Do(.CheckForUpdates), mut ui.Cmds.new<shrike.view.Msg>()) }
     if asked & 16 != 0 {
         on(mut app, .Do(.KeyboardShortcuts), mut ui.Cmds.new<shrike.view.Msg>())
         with_scene(mut r) { mut w => go_on_typing(mut w, mut app) }
@@ -306,9 +317,9 @@ fn open_about(mut app: shrike.state.App) {
 }
 
 /// Has a screen reader say what is chosen in a list, when that is another one: it
-/// only follows the keyboard, which stays in the field.
+/// only follows the keyboard, which stays in the field. The same for an update.
 priv fn tell_choice(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App, mut t: Turn) needs { ui.WindowHost } {
-    let says = if app.palette is .Some(_) { app.palette_told() } else { app.headings_told() }
+    let says = if app.updates.is_installing() { "Updating Shrike to ${app.updates.memory.version}" } else if app.palette is .Some(_) { app.palette_told() } else { app.headings_told() }
     if says == t.told { return }
     if !says.is_empty() { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.a11y_announce(says, false) } } }
     t.told = move says

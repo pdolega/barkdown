@@ -131,7 +131,7 @@ priv fn draw_leaving(app: shrike.state.App, leaving: shrike.state.Leaving, mut v
     let .Some(ix) = app.find_file(leaving.asking) else { return }
     let f = app.files[ix].doc.file
     let what = if f.path is .None { "is not saved" } else if f.conflict { "changed on disk, your edits are not saved" } else { "has unsaved changes" }
-    let text = "${app.files[ix].name()} ${what}. Save before ${if leaving.only is .Some(_) { "closing" } else { "quitting" }}?"
+    let text = "${app.files[ix].name()} ${what}. Save before ${if leaving.only is .Some(_) { "closing" } else if leaving.for_update { "updating" } else { "quitting" }}?"
     v.row("leaving", bar_box(look, mut v)) { mut v =>
         let action = action_style(look, mut v)
         let font = bar_font(look, STATUS_PT)

@@ -417,11 +417,11 @@ extern service AppMenu {
 }
 test "the application menu has our items in their places, and tells which was chosen" {
     provide { shrike.app.Mac, AppMenu } {
-        for (at, bit) in [(0u64, 1u32), (2, 2), (3, 4), (4, 16), (1, 0)] {
+        for (at, bit) in [(0u64, 1u32), (1, 64), (3, 2), (4, 4), (5, 16), (2, 0)] {
             let raw = std.bytes.Bytes.zeroed(500)
             let out: [u8] = raw.slice_mut(0, 500)
             let len = AppMenu.choose(at, std.bytes.of_str("cmd+/"), mut out)
-            assert (std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "") == "About Shrike choose: cmd+\n-\nSettings… choose: cmd+,\nReload Configuration choose: cmd+\nKeyboard Shortcuts choose: cmd+/\n-\nHide Shrike hide: cmd+h\nHide Others hideOtherApplications: cmd+opt+h\nShow All unhideAllApplications: cmd+\n-\nQuit Shrike terminate: cmd+q"
+            assert (std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "") == "About Shrike choose: cmd+\nCheck for Updates… choose: cmd+\n-\nSettings… choose: cmd+,\nReload Configuration choose: cmd+\nKeyboard Shortcuts choose: cmd+/\n-\nHide Shrike hide: cmd+h\nHide Others hideOtherApplications: cmd+opt+h\nShow All unhideAllApplications: cmd+\n-\nQuit Shrike terminate: cmd+q"
             assert shrike.app.Mac.asked() == bit && shrike.app.Mac.asked() == 0
         }
     }
@@ -445,7 +445,7 @@ test "the two items for the settings do what they say" {
         write_config("theme = light\n")?
         // Where its folder should be is a file, so none opens in a text editor.
         std.sys.write_text("/blocked", "x")?
-        for (item, path, said) in [(2u64, "/blocked/config", "Could not create"), (3, CONFIG, "Reloaded")] {
+        for (item, path, said) in [(3u64, "/blocked/config", "Could not create"), (4, CONFIG, "Reloaded")] {
             let app = showing("one")
             app.configure(shrike.config.load(path), path)
             let h = windowed(move app)

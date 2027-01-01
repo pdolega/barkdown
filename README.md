@@ -42,13 +42,26 @@ Shrike is not registered with Apple, which costs a yearly fee. So macOS says tha
 3. Next to the line about Shrike click **Open Anyway**. It is there for about an hour after you tried to open the app; if it is missing, open Shrike once more.
 4. Confirm with **Open Anyway** and your password or Touch ID.
 
-You do this once for each version you download. Or do the same in the terminal, which takes away the mark that macOS puts on downloads:
+You do this once for each version you download yourself, not for [updates](#updates). Or do the same in the terminal, which takes away the mark that macOS puts on downloads:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Shrike.app
 ```
 
 Only do this for an app you trust. If you would rather not, [build it yourself](CONTRIBUTING.md#build-and-test): what you build is not blocked.
+
+### Updates
+
+A Shrike that you downloaded keeps itself up to date. It asks GitHub for a newer version shortly after it starts and then every three hours, fetches that in the background and checks that it is complete and signed with Shrike's own key. Then the button **Update** appears at the bottom of the window. Nothing is installed until you click it: Shrike asks about unsaved text, puts the new version in place of the old one and opens your files again where you were. If the new version does not open its window, the old one comes back.
+
+- Shrike has to be where it can replace itself, so move it to Applications first. If it cannot, it tells you what to do.
+- **Check for Updates…** in the Shrike menu looks right away. So does the command palette.
+- `auto_update = notify` in the [settings](#settings) only shows the button and downloads after your click. `off` asks GitHub for nothing until you choose Check for Updates. `update_interval_hours` sets how often it looks.
+- GitHub gets what any request tells it, like your IP address, and the version of Shrike. Nothing else is sent.
+- On a network in Low Data Mode the download waits for your click.
+- A Shrike that you built yourself does not look for updates.
+
+Versions up to 0.4.0 do not have this: download the next one yourself once.
 
 ### Open Markdown files with it
 
@@ -129,6 +142,8 @@ zoom_reset = none          # no shortcut
 | `zoom` | `100` | 70 to 200 percent |
 | `mode` | `read` | how a file you open starts: `read` or `edit`. A blank page always starts in edit. Switching an opened file, with Cmd+E or otherwise, is remembered |
 | `autosave` | `on` | `off` saves only with Cmd+S |
+| `auto_update` | `on` | [updates](#updates) come by themselves and wait for your click; `notify` only tells that there is one, `off` does not look for any |
+| `update_interval_hours` | `3` | hours between two looks for an update, 1 to 168 |
 | `next_file`, `previous_file` | `ctrl+tab`, `ctrl+shift+tab` | |
 | `go_back`, `go_forward` | `cmd+[`, `cmd+]` | |
 | `new_file`, `open_file`, `close_file` | `cmd+n`, `cmd+o`, `cmd+w` | |
@@ -163,4 +178,4 @@ It is written in [Blood](https://blood-lang.org), whose packages draw the window
 
 ## Licence
 
-[MIT](LICENSE). The bundled fonts, [IBM Plex Mono](assets/fonts/OFL.txt) and [Literata](assets/fonts/OFL-Literata.txt), have the SIL Open Font License. The app contains parts of Blood, which is [MIT](assets/licenses/Blood.txt) as well.
+[MIT](LICENSE). The bundled fonts, [IBM Plex Mono](assets/fonts/OFL.txt) and [Literata](assets/fonts/OFL-Literata.txt), have the SIL Open Font License. The app contains parts of Blood, which is [MIT](assets/licenses/Blood.txt) as well, and [Monocypher](assets/licenses/Monocypher.txt), which checks the signature of updates.

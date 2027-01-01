@@ -73,9 +73,11 @@ pub fn App.switch_to(mut app: App, ix: u64) {
 
 /// Auto-save: has the edits of the file being shown written, now that the user
 /// leaves it. An untitled one has nowhere to go, and while a question about
-/// unsaved text is up, that decides.
+/// unsaved text is up, that decides. What the user gave up for an update is not saved either, also when that
+/// has failed, until it is edited again.
 pub fn App.save_left(mut app: App) {
-    if app.config.autosave && app.leaving is .None && app.file().doc.file.dirty && app.file().doc.file.path is .Some(_) { app.queue(.Save) }
+    if app.updates.dropped.contains((app.file().id, app.file().doc.version)) { return }
+    if app.config.autosave && app.leaving is .None && !app.updates.is_installing() && app.file().doc.file.dirty && app.file().doc.file.path is .Some(_) { app.queue(.Save) }
 }
 
 /// Shows the file at `ix` without that.

@@ -94,7 +94,7 @@ test "a config written for an older version still means the same" {
 test "every command has a name of its own" {
     let all = shrike.config.Config {}.commands()
     for i in 0..all.len() { for k in 0..i { assert all[i] != all[k] && all[i].title() != all[k].title() } }
-    assert all.len() == 24 && all.contains(.CycleWidth) && all.contains(.About)
+    assert all.len() == 25 && all.contains(.CycleWidth) && all.contains(.CheckForUpdates) && all.contains(.About)
 }
 test "a config that is not text is reported and changes nothing" {
     provide { std.sys.MemFs } {

@@ -67,6 +67,8 @@ pub struct App {
     pub free_pictures: Vec<ui.ImageId> = []
     /// Closing or quitting, held up by text that is not saved.
     pub leaving: Option<Leaving> = .None
+    /// A newer version, and how far that is.
+    pub updates: Updates = Updates {}
     /// Everything is safe: the window may go.
     pub quit: bool = false
     /// The id the next file gets.
@@ -75,7 +77,12 @@ pub struct App {
 
 /// Work for one file: it may no longer be the one shown when its turn comes.
 @derive(Eq, Show)
-pub struct Job { pub file: u64, pub work: Work }
+pub struct Job {
+    pub file: u64
+    pub work: Work
+    /// For an answer to the question about unsaved text: which text that was about.
+    pub version: u64 = 0
+}
 
 @derive(Eq, Show)
 pub enum Work {
@@ -106,6 +113,11 @@ pub struct Leaving {
     /// Files the user gave up, with the version of the text that was given up:
     /// what is typed later is not. The text goes only once the window does.
     pub dropped: Vec<(u64, u64)> = []
+    /// Quitting for an update, which starts the app again.
+    pub for_update: bool = false
+    /// Asks about files that are gone from the disk, too: for an update, and for a close or
+    /// quit that came while an update was asking.
+    pub asks_for_gone: bool = false
 }
 
 /// Closes whatever lies over the page; only one box does at a time.
@@ -194,6 +206,14 @@ priv fn OpenFile.set_reading(mut f: OpenFile, reading: bool) {
 pub fn App.queue(mut app: App, move work: Work) {
     let file = app.files[app.active].id
     app.work.push(Job { file, work })
+}
+
+/// Queues an answer to the question about unsaved text. It is for what the question was
+/// about then, and not for another file or for what is typed by the time it is done.
+pub fn App.queue_answer(mut app: App, move work: Work) {
+    let .Some(leaving) = app.leaving else { return }
+    let .Some(ix) = app.find_file(leaving.asking) else { return }
+    app.work.push(Job { file: leaving.asking, work, version: app.files[ix].doc.version })
 }
 
 /// How the page looks, from the settings and the fonts there are.

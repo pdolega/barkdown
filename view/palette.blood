@@ -33,7 +33,7 @@ priv fn draw_choice(app: shrike.state.App, p: shrike.state.List<shrike.state.Tar
     let font = bar_font(look, LIST_PT)
     let bold = mono_font(shrike.blocks.RunStyle { bold: true }, look, LIST_PT)
     let cells = cells_in(width - 2.0 * BOX_PAD - 20.0, font, mut v)
-    let keys = if p.hits[i] is .Run(command) { app.config.keys_text(command) } else { "" }
+    let keys = if p.hits[i] is .Run(command) { app.keys_or_hint(command) } else { "" }
     // A name gives way to the shortcut: without that it would look like it had none.
     let small = bar_font(look, HINT_PT)
     let beside = cells_in(width - 2.0 * BOX_PAD - 20.0 - KEYS_GAP - v.measure_text(keys, small), font, mut v)

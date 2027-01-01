@@ -9,6 +9,8 @@ priv const TITLE_SIDE: f32 = 84.0
 /// Footer width taken by the room around what its controls say, by the keyboard at its
 /// end and by the gaps.
 priv const FOOTER_FIXED: f32 = 214.0
+/// The controls that make room for an update, in this order.
+priv const GIVE_WAY: [str; 5] = ["font", "measure", "zoom_out zoom zoom_in", "theme", "mode"]
 /// A shortened text says nothing below this many characters.
 priv const MIN_CELLS: u64 = 6
 
@@ -58,16 +60,34 @@ priv fn draw_footer(app: shrike.state.App, mut v: ui.View<Msg>) {
             ("zoom_in", "+", .ZoomIn, sign)
         ]
         let labels = ""
-        for (key, label, command, style) in controls {
-            button(key, label, Msg.Do(command), style, mut v)
-            labels.push(label)
+        for (_, label, _, _) in controls { labels.push(label) }
+        // What is left beside them: first for an update, then for the word count and the
+        // message.
+        let free = v.vp().w - FOOTER_FIXED - v.measure_text(labels, font)
+        let update = app.updates.label()
+        let label = ""
+        let update_w: f32 = 0.0
+        let gone: Vec<str> = []
+        if update is .Some((whole, short, _)) {
+            label = if update_width(whole, app.look(), mut v) + 2.0 <= free { whole.clone() } else { short.clone() }
+            update_w = update_width(label, app.look(), mut v)
+            free -= update_w + 2.0
+            // In a narrow window the button is worth more than what the palette has, too.
+            for group in GIVE_WAY {
+                if free >= 0.0 { break }
+                for (key, text, _, style) in controls {
+                    if !group.split(" ").contains(key) { continue }
+                    free += v.measure_text(text, font) + 2.0 + (if style == sign { 20.0 } else { 14.0 })
+                    gone.push(key.clone())
+                }
+            }
         }
+        for (key, text, command, style) in controls { if !gone.contains(key) { button(key, text, Msg.Do(command), style, mut v) } }
         v.space()
         let words = "${app.words()} words"
         let message = if app.hover.is_empty() { app.status.clone() } else if app.is_reading() { app.hover.clone() } else { "Cmd+click: ${app.hover}" }
         let meta = v.style(ui.Style { color: .Some(muted(light)), font, pad: ui.Insets.xy(10.0, 0.0) })
         // The message gets what the controls and the word count leave.
-        let free = v.vp().w - FOOTER_FIXED - v.measure_text(labels, font)
         let cells = cells_in(free - 22.0, font, mut v)
         let left = cells - std.num.min(cells, words.str_width())
         if !message.is_empty() && left >= MIN_CELLS { v.text("status", ui.tokens.fit(message, left, .Middle), meta) }
@@ -75,6 +95,7 @@ priv fn draw_footer(app: shrike.state.App, mut v: ui.View<Msg>) {
         if v.measure_text(words, font) <= free {
             v.text("words", words, v.style(ui.Style { color: .Some(muted(light)), font, pad: ui.Insets { left: 10.0, right: 4.0 } }))
         }
+        if update is .Some((_, _, is_button)) { draw_update(app, label, is_button, update_w, mut v) }
         // Lit while the page that it opens is there.
         let ink = if app.shortcuts { paper(light) } else { muted(light) }
         v.row("shortcuts", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 6.0, bg: if app.shortcuts { .Some(code_bg(light)) } else { .None }, hover_bg: .Some(code_bg(light)) }) }) { mut v =>

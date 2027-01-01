@@ -142,7 +142,7 @@ priv fn Stop.is_same(a: Stop, b: Stop) -> bool {
 priv fn is_same_span(a: Option<(u64, u64)>, b: Option<(u64, u64)>) -> bool { a == b || a is .Some((from, to)) && b == .Some((to, from)) }
 
 /// Shows the file as it was at `stop`. It is read or edited as before.
-priv fn OpenFile.land(mut f: OpenFile, stop: Stop) {
+fn OpenFile.land(mut f: OpenFile, stop: Stop) {
     f.close_language()
     f.in_find = false
     f.let_go()

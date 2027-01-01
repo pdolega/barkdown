@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "mac.h"
 
 // `build.sh` writes this for as long as it builds. Without it nothing is known.
 #if __has_include("build_info.h")
@@ -19,12 +20,11 @@
 #define SHRIKE_BUILD ""
 #endif
 
-static NSString *ns_str(const uint8_t *text, size_t len) {
+NSString *shrike_str(const uint8_t *text, size_t len) {
     return [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding];
 }
 
-// Writes as much of `text` as there is room for. Gives how long that is.
-static size_t give(NSString *text, uint8_t *out, size_t cap) {
+size_t shrike_give(NSString *text, uint8_t *out, size_t cap) {
     NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
     size_t n = MIN(data.length, cap);
     [data getBytes:out length:n];
@@ -32,7 +32,7 @@ static size_t give(NSString *text, uint8_t *out, size_t cap) {
 }
 
 size_t shrike_build_info(uint8_t *out, size_t len) {
-    @autoreleasepool { return give(@SHRIKE_BUILD, out, len); }
+    @autoreleasepool { return shrike_give(@SHRIKE_BUILD, out, len); }
 }
 
 // Started from a terminal, the app goes on in a process of its own, so the
@@ -88,15 +88,14 @@ void shrike_find_assets(void) {
 
 // What the loop is asked for until it looks: the items of ours in the menu bar, by
 // their `tag`, and that someone has called. `Mac.asked` has the same numbers.
-enum { ABOUT = 1, SETTINGS = 2, RELOAD = 4, HEADINGS = 8, SHORTCUTS = 16, CALLED = 32 };
+enum { ABOUT = 1, SETTINGS = 2, RELOAD = 4, HEADINGS = 8, SHORTCUTS = 16, CALLED = 32, UPDATES = 64 };
 static uint32_t asked;
 
 // Paths given to later launches or by Finder, NUL after each, until the loop
 // takes them. There is something, though maybe nothing in it, once one has called.
 static NSMutableData *handed;
 
-// The loop sleeps until something happens in the window.
-static void wake_loop(void) {
+void shrike_wake_loop(void) {
     [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
         timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
 }
@@ -105,7 +104,7 @@ static void take_in(NSData *paths) {
     if (!handed) handed = [NSMutableData data];
     if (paths) [handed appendData:paths];
     asked |= CALLED;
-    wake_loop();
+    shrike_wake_loop();
 }
 
 static NSData *packed(NSArray<NSURL *> *files) {
@@ -152,7 +151,7 @@ static void listen_to_finder(void) {
 // there is none, or it does not answer.
 bool shrike_hand_over(const uint8_t *name, size_t name_len, const uint8_t *paths, size_t len) {
     @autoreleasepool {
-        CFMessagePortRef port = CFMessagePortCreateRemote(NULL, (__bridge CFStringRef)ns_str(name, name_len));
+        CFMessagePortRef port = CFMessagePortCreateRemote(NULL, (__bridge CFStringRef)shrike_str(name, name_len));
         if (!port) return false;
         NSData *data = [NSData dataWithBytes:paths length:len];
         if (len == 0 && NSBundle.mainBundle.bundleIdentifier) {
@@ -178,7 +177,7 @@ bool shrike_hand_over(const uint8_t *name, size_t name_len, const uint8_t *paths
 // already does under this name.
 bool shrike_listen(const uint8_t *name, size_t name_len) {
     @autoreleasepool {
-        CFMessagePortRef port = CFMessagePortCreateLocal(NULL, (__bridge CFStringRef)ns_str(name, name_len), on_handed, NULL, NULL);
+        CFMessagePortRef port = CFMessagePortCreateLocal(NULL, (__bridge CFStringRef)shrike_str(name, name_len), on_handed, NULL, NULL);
         if (!port) return false;
         CFRunLoopSourceRef source = CFMessagePortCreateRunLoopSource(NULL, port, 0);
         CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
@@ -266,7 +265,7 @@ bool shrike_try_keyboard(void) {
 // extension to choose one by. False when it could not be started.
 bool shrike_edit_text(const uint8_t *path, size_t len) {
     @autoreleasepool {
-        NSString *name = ns_str(path, len);
+        NSString *name = shrike_str(path, len);
         if (!name) return false;
         NSWorkspace *apps = NSWorkspace.sharedWorkspace;
         NSURL *editor = [apps URLForApplicationToOpenContentType:UTTypePlainText];
@@ -327,8 +326,8 @@ static bool pass_on_keys(NSMenuItem *item) {
     if (item.tag == SHORTCUTS && pass_on_keys(item)) return;
     asked |= (uint32_t)item.tag;
     // What these open is in the window, which may be in the Dock.
-    if (item.tag & (ABOUT | HEADINGS | SHORTCUTS)) show_window();
-    wake_loop();
+    if (item.tag & (ABOUT | HEADINGS | SHORTCUTS | UPDATES)) show_window();
+    shrike_wake_loop();
 }
 // While a file dialog is open the loop waits for that.
 + (BOOL)validateMenuItem:(NSMenuItem *)item { return item.tag == ABOUT || !NSApp.modalWindow; }
@@ -358,7 +357,8 @@ static void setup_menu(NSMenu *menu) {
     shortcuts_item = add_item(menu, hide + 2, @"Keyboard Shortcuts", @"", SHORTCUTS);
     [menu insertItem:NSMenuItem.separatorItem atIndex:hide + 3];
     add_item(menu, 0, @"About Shrike", @"", ABOUT);
-    [menu insertItem:NSMenuItem.separatorItem atIndex:1];
+    add_item(menu, 1, @"Check for Updates…", @"", UPDATES);
+    [menu insertItem:NSMenuItem.separatorItem atIndex:2];
 }
 
 // First in the View menu, above what `ui` and macOS put there.
@@ -387,7 +387,7 @@ static void set_keys(NSMenuItem *item, NSString *keys) {
 // `tag` says which item, as above.
 void shrike_set_menu_keys(uint32_t tag, const uint8_t *keys, size_t len) {
     NSMenuItem *item = tag == SHORTCUTS ? shortcuts_item : tag == HEADINGS ? headings_item : nil;
-    @autoreleasepool { if (item) set_keys(item, ns_str(keys, len)); }
+    @autoreleasepool { if (item) set_keys(item, shrike_str(keys, len)); }
 }
 
 uint32_t shrike_asked(void) {
@@ -405,7 +405,7 @@ static NSString *keys_of(NSMenuItem *item) {
 
 // For the tests: the keys that both items from the config show now.
 size_t shrike_try_menu_keys(uint8_t *out, size_t cap) {
-    @autoreleasepool { return give([NSString stringWithFormat:@"%@ | %@", keys_of(headings_item), keys_of(shortcuts_item)], out, cap); }
+    @autoreleasepool { return shrike_give([NSString stringWithFormat:@"%@ | %@", keys_of(headings_item), keys_of(shortcuts_item)], out, cap); }
 }
 
 // Chooses item `at` of `menu` and writes down its items, one a line: title, action, key.
@@ -416,7 +416,7 @@ static size_t try_menu(NSMenu *menu, uint64_t at, uint8_t *out, size_t cap) {
     }
     NSMenuItem *chosen = menu.itemArray[at];
     [NSApp sendAction:chosen.action to:chosen.target from:chosen];
-    return give([titles componentsJoinedByString:@"\n"], out, cap);
+    return shrike_give([titles componentsJoinedByString:@"\n"], out, cap);
 }
 
 // For the tests: menus like those that `ui` makes, with our items. The one that has a
@@ -517,7 +517,7 @@ void shrike_setup_window(uint64_t window, const uint8_t *name, size_t len) {
         for (NSWindow *w in NSApp.windows) if (!win && w.titlebarAppearsTransparent) win = w;
         if (!win) return;
         app_window = win;
-        place_window(win, ns_str(name, len));
+        place_window(win, shrike_str(name, len));
         // AppKit ignores double clicks on a transparent title bar unless told
         // otherwise. With this they do what the user has chosen in System Settings,
         // as on any other window. The property is not in the public headers, so it
@@ -540,9 +540,9 @@ uint64_t shrike_format_count(uint64_t n, const uint8_t *locale, size_t locale_le
     @autoreleasepool {
         NSNumberFormatter *format = [NSNumberFormatter new];
         format.numberStyle = NSNumberFormatterDecimalStyle;
-        if (locale_len) format.locale = [NSLocale localeWithLocaleIdentifier:ns_str(locale, locale_len)];
+        if (locale_len) format.locale = [NSLocale localeWithLocaleIdentifier:shrike_str(locale, locale_len)];
         NSString *text = [format stringFromNumber:@(n)];
-        return [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > cap ? 0 : give(text, out, cap);
+        return [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > cap ? 0 : shrike_give(text, out, cap);
     }
 }
 

@@ -1,0 +1,424 @@
+/// Updates: what is known of the newest release, when to ask for it again, and how far
+/// it has come. What is done about that is in `app/updates.blood`.
+namespace shrike.state
+
+// --- Versions -----------------------------------------------------------------
+
+@derive(Copy, Eq, Show)
+pub struct Version { pub major: u64, pub minor: u64, pub patch: u64 }
+
+/// Reads "1.2.3" or "v1.2.3". Anything else is no release of Shrike, like a
+/// prerelease "1.2.3-rc.1".
+pub fn Version.parse(text: str) -> Option<Version> {
+    let parts = (std.text.strip_prefix(text, "v") ?? text.clone()).split(".")
+    if parts.len() != 3 { return .None }
+    let n: Vec<u64> = []
+    for part in parts {
+        if part.is_empty() || part.len() > 9 { return .None }
+        for i in 0..part.len() { if !std.text.is_ascii_digit(part.byte(i)) { return .None } }
+        n.push(std.num.parse_u64(part) ?? return .None)
+    }
+    .Some(Version { major: n[0], minor: n[1], patch: n[2] })
+}
+
+pub fn Version.text(v: Version) -> str { "${v.major}.${v.minor}.${v.patch}" }
+
+pub fn Version.is_after(v: Version, other: Version) -> bool {
+    if v.major != other.major { v.major > other.major } else if v.minor != other.minor { v.minor > other.minor } else { v.patch > other.patch }
+}
+
+/// Which version runs, from what `build.sh` put into the program; none in a source
+/// build, which is not updated.
+pub fn released_version(build: str) -> Option<Version> {
+    let parts = build.trim().split("|")
+    if parts.len() == 5 && parts[0] == "yes" { Version.parse(parts[1]) } else { .None }
+}
+
+// --- What GitHub answers ------------------------------------------------------
+
+pub struct Release {
+    pub version: Version
+    /// What is new, in a few words each.
+    pub notes: Vec<str>
+    /// The app, its checksum and its signature are all there.
+    pub is_whole: bool
+}
+
+/// The name of a release's zip; beside it are the same with these endings.
+pub fn zip_name(version: str) -> str { "Shrike-${version}.zip" }
+/// In the order they are fetched: the large one only when the others are there.
+pub const PARTS: [str; 3] = [".sha256", ".sig", ""]
+
+/// Reads what GitHub says about the newest release; none when that is not one.
+pub fn Release.parse(json: str) -> Option<Release> {
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(json))
+        let .Some(version) = Version.parse(c.field("tag_name")?.as_str()?) else { return .None }
+        if c.bool_or("draft", false)? || c.bool_or("prerelease", false)? { return .None }
+        let names: Vec<str> = []
+        let assets = c.field("assets")?
+        while assets.next_elem()? is .Some(asset) { names.push(asset.field("name")?.as_str()?) }
+        let zip = zip_name(version.text())
+        let is_whole = true
+        for end in PARTS { if !names.contains("${zip}${end}") { is_whole = false } }
+        .Some(Release { version, notes: notes_of(c.str_or("body", "") ?? ""), is_whole })
+    } catch { std.json.Bad { .. } => .None }
+}
+
+priv const MOST_NOTES: u64 = 3
+
+/// The first points of a release's Markdown as plain text, without the links to pull
+/// requests and commits at their ends.
+pub fn notes_of(body: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in body.lines() {
+        let .Ok(point) = try std.text.strip_prefix(line, if line.starts_with("* ") { "* " } else { "- " }) else { continue }
+        let text = plain(point[0..point.find(" ([") ?? point.len()].clone())
+        if !text.is_empty() && out.len() < MOST_NOTES { out.push(move text) }
+    }
+    out
+}
+
+/// `text` without marks for bold and code, and of links only their words.
+priv fn plain(text: str) -> str {
+    let out = ""
+    let rest = text.replace("**", "").replace("`", "")
+    loop {
+        let from = rest.find("[") ?? break
+        let mid = rest[from..].find("](") ?? break
+        let end = rest[from + mid..].find(")") ?? break
+        out.push(rest[0..from])
+        out.push(rest[from + 1..from + mid])
+        rest = rest[from + mid + end + 1..].clone()
+    }
+    out.push(rest)
+    out.trim().clone()
+}
+
+// --- When to ask again --------------------------------------------------------
+
+/// What is kept between starts.
+@derive(std.Json)
+pub struct UpdateMemory {
+    /// GitHub's name for its last answer: asked with it, it only says whether that has changed.
+    pub etag: str = ""
+    /// When it answered last, in seconds since 1970, as all times here.
+    pub checked: u64 = 0
+    /// After trouble: not to ask before, and how often that came in a row.
+    pub wait_until: u64 = 0
+    pub failures: u64 = 0
+    /// The newest release, as far as it can be installed.
+    pub version: str = ""
+    pub notes: Vec<str> = []
+    /// Versions that did not pass the check or did not start. Only the user gets them
+    /// another try.
+    pub refused: Vec<str> = []
+}
+
+pub const MINUTE: u64 = 60
+pub const HOUR: u64 = 60 * MINUTE
+priv const PAUSES: [u64; 4] = [30 * MINUTE, HOUR, 3 * HOUR, 6 * HOUR]
+/// However long GitHub asks for, or a wrong clock makes it.
+priv const LONGEST_PAUSE: u64 = 24 * HOUR
+
+/// Whether it is time to ask for a newer version, which is every so many `hours`.
+pub fn UpdateMemory.is_due(m: UpdateMemory, now: u64, hours: u64) -> bool {
+    if m.wait_until > 0 { return now >= m.wait_until || m.wait_until - now > LONGEST_PAUSE }
+    // A clock that went back must not keep it waiting for years.
+    now < m.checked || now - m.checked >= hours * HOUR
+}
+
+/// GitHub has answered. Whether the files can be had as well shows later, so the trouble
+/// so far still counts, and a pause that is not over goes on.
+pub fn UpdateMemory.answered(mut m: UpdateMemory, now: u64) {
+    m.checked = now
+    if m.wait_until <= now || m.wait_until - now > LONGEST_PAUSE { m.wait_until = 0 }
+}
+
+/// Something went wrong: waits longer each time, and as long as GitHub wants, also when the
+/// user asks in between.
+pub fn UpdateMemory.stumbled(mut m: UpdateMemory, now: u64, wanted: u64 = 0) {
+    let pause = PAUSES[std.num.min(m.failures, PAUSES.len() - 1)]
+    m.failures += 1
+    let until = now + std.num.min(std.num.max(pause, wanted), LONGEST_PAUSE)
+    if m.wait_until < until || m.wait_until - now > LONGEST_PAUSE { m.wait_until = until }
+}
+
+pub fn UpdateMemory.refuse(mut m: UpdateMemory, version: str) { if !m.refused.contains(version) { m.refused.push(version.clone()) } }
+
+// --- How far it is ------------------------------------------------------------
+
+/// What goes on behind the window.
+@derive(Copy, Eq, Show)
+pub enum Errand {
+    None
+    /// Asking GitHub.
+    Check
+    /// Fetching number `part` of `PARTS`.
+    Fetch { part: u64 }
+    /// Is what came what was signed?
+    Verify
+    /// The user wants it now and nothing is unsaved any more. The veil is down.
+    Unpack
+}
+
+/// What the footer has for the user.
+@derive(Copy, Eq, Show)
+pub enum Offer {
+    None
+    /// It is out there, and comes when the user clicks.
+    Found
+    /// It is here.
+    Ready
+    /// What the user asked for went wrong.
+    Failed
+}
+
+@derive(Copy, Eq, Show)
+pub enum UpdateMsg {
+    /// The button in the footer.
+    Go
+    /// Those of the bar that tells why this copy cannot be replaced.
+    ShowApp
+    ShowRelease
+    CloseAdvice
+}
+
+/// What the user has asked for, until the loop sees to it.
+@derive(Copy, Eq, Show)
+pub enum UpdateWish { Check, Go, ShowApp, ShowRelease }
+
+pub struct Updates {
+    /// The version that runs, none when that is a source build.
+    pub running: Option<Version> = .None
+    pub memory: UpdateMemory = UpdateMemory {}
+    /// Where that is kept, and below which folder the downloads are. "" for nowhere.
+    pub memory_path: str = ""
+    pub cache: str = ""
+    pub session_path: str = ""
+    pub errand: Errand = .None
+    pub percent: u64 = 0
+    pub offer: Offer = .None
+    pub wish: Option<UpdateWish> = .None
+    /// The user asked, so the footer tells how it goes. Else all of it is silent.
+    pub is_asked: bool = false
+    /// The version that they want installed as soon as it is here: only the one they saw.
+    pub wanted: str = ""
+    /// What went wrong, for `.Failed`, and with which version when they wanted that.
+    pub trouble: str = ""
+    pub failed: str = ""
+    /// Why this copy cannot be replaced and what to do about that, in a bar; and the same
+    /// for a narrow window.
+    pub advice: str = ""
+    pub short_advice: str = ""
+    /// What the user has given up for the last update, see `Leaving.dropped`.
+    pub dropped: Vec<(u64, u64)> = []
+    /// When the veil came down, by the clock of the window.
+    pub since: u64 = 0
+    /// The unpacked new app, ready to take this one's place.
+    pub staged: str = ""
+    /// The user quit under the veil: the new app that was unpacked by then, "" before that,
+    /// has to go.
+    pub abandoned: Option<str> = .None
+    /// Started by an update: what the installer waits to hear back.
+    pub token: str = ""
+    /// When the first look was due, and the last one at the time of day.
+    pub opened: Option<u64> = .None
+    pub looked: bool = false
+    /// Since when the footer says that the update has worked.
+    pub told: Option<u64> = .None
+}
+
+/// Whether the veil is down. Nothing in the window does anything then.
+pub fn Updates.is_installing(u: Updates) -> bool { u.errand is .Unpack }
+
+/// The newest version, when that is newer than this one and may be had.
+pub fn Updates.newer(u: Updates) -> Option<str> {
+    let running = u.running?
+    let newest = Version.parse(u.memory.version)?
+    if newest.is_after(running) && !u.memory.refused.contains(u.memory.version) { .Some(newest.text()) } else { .None }
+}
+
+/// Whether the newest version is the one that the user wants.
+pub fn Updates.is_wanted(u: Updates) -> bool { !u.wanted.is_empty() && u.wanted == u.memory.version }
+
+/// Tells why this copy cannot be replaced; `place` is what `Courier.place` answers.
+pub fn Updates.advise(mut u: Updates, place: u32) {
+    let (long, short) = advice_for(place)
+    u.advice = long
+    u.short_advice = short
+}
+
+/// All the saving is done, or `dropped`: the update goes ahead.
+pub fn Updates.lower_veil(mut u: Updates, dropped: Vec<(u64, u64)>) {
+    u.dropped = [d for d in dropped]
+    u.errand = .Unpack
+    u.percent = 0
+    u.since = 0
+    u.staged = ""
+}
+
+/// Back to the page, with the update still to be had.
+pub fn Updates.lift_veil(mut u: Updates) {
+    u.errand = .None
+    u.staged = ""
+    u.is_asked = false
+    u.wanted = ""
+}
+
+/// The same before it was done.
+pub fn Updates.abandon(mut u: Updates) {
+    u.abandoned = .Some(u.staged.clone())
+    u.lift_veil()
+}
+
+/// What the palette says behind Check for Updates.
+pub fn Updates.hint(u: Updates) -> str {
+    if u.running is .None { return "" }
+    match (u.errand, u.offer) {
+        (.Check, _) => "checking…"
+        (.Fetch { .. } | .Verify, _) => "downloading…"
+        (_, .Ready) => "${u.memory.version} ready"
+        (_, .Found) => "${u.memory.version} available"
+        _ => if u.memory.checked > 0 && u.newer() is .None { "up to date" } else { "" }
+    }
+}
+
+/// What the footer shows: the whole label, a short one, and whether that is a button or
+/// only tells how it goes. None when there is nothing.
+pub fn Updates.label(u: Updates) -> Option<(str, str, bool)> {
+    match (u.errand, u.offer) {
+        (.Fetch { .. }, _) => .Some(("Downloading ${u.percent}%", "${u.percent}%", false))
+        (.Verify, .Found) => .Some(("Downloading 100%", "100%", false))
+        (_, .Found | .Ready) => .Some(("Update ${u.memory.version}", "Update", true))
+        (_, .Failed) => .Some(("Retry update", "Retry", true))
+        _ => .None
+    }
+}
+
+/// The steps as the veil names them.
+pub fn Updates.step_name(u: Updates) -> str {
+    if !u.staged.is_empty() { "Restarting into ${u.memory.version}…" } else if u.percent < 35 { "Verifying Ed25519 signature…" } else { "Staging Shrike ${u.memory.version}…" }
+}
+
+/// macOS did not let it, which only shows when it is tried.
+pub const FORBIDDEN: u32 = 7
+
+/// What to tell a user whose copy cannot be replaced, by what `Courier.place` answers, and
+/// the same in a few words. "" when it can.
+pub fn advice_for(place: u32) -> (str, str) {
+    match place {
+        0 => ("", "")
+        1 => ("Only Shrike.app can update itself. Get the new version from the release page.", "Get it from the release page")
+        2 | 3 => ("To update, quit Shrike and move it to the Applications folder.", "Move Shrike to Applications")
+        4 => ("Shrike cannot be replaced on this disk. Quit it and move it to Applications.", "Move Shrike to Applications")
+        5 => ("Shrike needs permission to replace this copy.", "No permission to replace it")
+        7 => ("macOS did not let Shrike replace itself: see Privacy & Security > App Management.", "See App Management settings")
+        _ => ("This copy was moved or replaced. Quit Shrike and open it again to update.", "Quit Shrike and open it again")
+    }
+}
+
+/// What to tell when something went wrong, by the word for it in `app/updates.m`.
+pub fn trouble_for(word: str) -> str {
+    match word {
+        "signature" | "unsigned" => "Signature check failed"
+        "sum" | "missing" => "The download was damaged"
+        "large" => "The download is too large"
+        "disk" => "The update could not be written to the disk"
+        "system" => "This version needs a newer macOS"
+        "broken" | "version" => "The update is damaged"
+        _ => "Could not reach GitHub"
+    }
+}
+
+// --- The open files across the restart ----------------------------------------
+
+/// What was open, for the new version to go on with. It is used once.
+@derive(std.Json)
+pub struct Session {
+    pub token: str
+    pub from: str
+    pub to: str
+    pub created: u64
+    /// Which of `files` is shown.
+    pub active: u64
+    pub files: Vec<SessionFile>
+}
+
+@derive(std.Json)
+pub struct SessionFile {
+    pub path: str
+    pub reading: bool
+    /// Where the selection begins and the caret, when there is one.
+    pub anchor: Option<u64>
+    pub caret: Option<u64>
+    /// What is at the upper edge of the page, and how far above that it begins.
+    pub at: u64
+    pub above: f64
+}
+
+/// A restart takes seconds, or longer when the Mac sleeps meanwhile. The token tells for
+/// which start it is; this is only for one that was left behind.
+pub const SESSION_AGE: u64 = 7 * 24 * HOUR
+
+pub fn App.session(app: App, token: str, now: u64) -> Session {
+    let files: Vec<SessionFile> = []
+    let active: u64 = 0
+    for i in 0..app.files.len() {
+        let .Some(path) = app.files[i].doc.file.path else { continue }
+        if i == app.active { active = files.len() }
+        let edge = app.files[i].edge()
+        files.push(SessionFile {
+            path: path.clone()
+            reading: app.files[i].reading
+            anchor: if app.files[i].doc.selection() is .Some((anchor, _)) { .Some(anchor) } else { .None }
+            caret: if app.files[i].doc.selection() is .Some((_, caret)) { .Some(caret) } else { .None }
+            at: if edge is .Some(e) { e.at } else { 0 }
+            above: if edge is .Some(e) { e.above } else { -UPMOST }
+        })
+    }
+    Session { token: token.clone(), from: if app.updates.running is .Some(v) { v.text() } else { "" }, to: app.updates.memory.version.clone(), created: now, active, files }
+}
+
+/// Reads one that was made for this start; none when it is another's or too old.
+pub fn Session.parse(text: str, token: str, now: u64) -> Option<Session> {
+    let s = std.json.decode<Session>(text) ?? return .None
+    if token.is_empty() || s.token != token || s.created > now + SESSION_AGE || now > s.created + SESSION_AGE { .None } else { .Some(move s) }
+}
+
+/// Adds the file at `path`, which was opened on the way out, and has it shown.
+pub fn Session.add(mut s: Session, path: str, reading: bool) {
+    if s.files.find_index({ f => f.path == path }) is .Some(ix) {
+        s.active = ix
+        return
+    }
+    s.active = s.files.len()
+    s.files.push(SessionFile { path: path.clone(), reading, anchor: .None, caret: .None, at: 0, above: -UPMOST })
+}
+
+/// Puts the files that could be opened again to where they were.
+pub fn App.resume(mut app: App, s: Session) {
+    for file in s.files {
+        let .Some(ix) = app.files.find_index({ f => f.doc.file.path is .Some(p) && p == file.path }) else { continue }
+        // What was not saved on purpose is not in there, so the text may be a shorter one.
+        let text = app.files[ix].doc.text.clone()
+        app.files[ix].reading = file.reading
+        let selection: Option<(u64, u64)> = if file.anchor is .Some(anchor) && file.caret is .Some(caret) { .Some((within(text, anchor), within(text, caret))) } else { .None }
+        app.files[ix].land(Stop {
+            file: app.files[ix].id
+            selection
+            edge: .Some(Edge { at: within(text, file.at), above: file.above, share: .None, setting: .None, within: false })
+            at_caret: false
+            sees_caret: false
+            is_covered: false
+        })
+    }
+    if s.active < s.files.len() && app.files.find_index({ f => f.doc.file.path is .Some(p) && p == s.files[s.active].path }) is .Some(ix) { app.switch_to(ix) }
+}
+
+/// The place in `text` nearest to `at` that is not inside a character.
+priv fn within(text: str, at: u64) -> u64 {
+    let to = std.num.min(at, text.len())
+    while !text.is_char_boundary(to) { to -= 1 }
+    to
+}

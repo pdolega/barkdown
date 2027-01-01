@@ -58,6 +58,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # What is signed below is installed by every copy, so it has to come from main.
+      - name: Check that the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::The tag is on a commit that is not on main."
+            exit 1
+          fi
+
       - uses: ./.github/actions/verify
 
       - name: Build and pack
@@ -85,6 +93,14 @@ jobs:
           shasum -a 256 "${zips[0]}" > "${zips[0]}.sha256"
           echo "zip=${zips[0]}" >> "$GITHUB_OUTPUT"
 
+      # Installed copies take no update without this. It fails, and nothing is published,
+      # when the key is not the one that the app knows.
+      - name: Sign for updates
+        env:
+          SHRIKE_UPDATE_SIGNING_KEY: ${{ secrets.SHRIKE_UPDATE_SIGNING_KEY }}
+          ZIP: ${{ steps.pack.outputs.zip }}
+        run: ./sign-update.sh "$ZIP"
+
       - name: Attach and publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -99,7 +115,7 @@ jobs:
             exit 1
           fi
           # `--clobber` for a second try, after one that stopped half way.
-          gh release upload "$TAG" "$ZIP" "$ZIP.sha256" --clobber
+          gh release upload "$TAG" "$ZIP" "$ZIP.sha256" "$ZIP.sig" --clobber
           # "legacy" makes it the latest release only when no higher version is out.
           url=$(gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f make_latest=legacy --jq .html_url)
           {

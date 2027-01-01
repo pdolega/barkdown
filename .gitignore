@@ -10,4 +10,5 @@
 /app/build_info.h
 Shrike.app/
 /Shrike-*.zip
+/Shrike-*.zip.*
 .wrangler/

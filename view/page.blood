@@ -101,6 +101,9 @@ pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.Ca
     let width = column_width(look, page_w)
     let drawn: Vec<shrike.state.Drawn> = []
     v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(bg(look.light)) }) }) { mut v =>
+        // What lies over everything below, and moves none of that. It is always here: what
+        // comes together with its parent does not fade in.
+        v.stack("over", ui.Box { w: .Fill, h: .Fixed(0.0) }) { mut v => if app.updates.is_installing() { draw_veil(app, mut v) } }
         draw_title(app, mut v)
         // Tabs that name just the one file would repeat the title.
         if app.config.tabs && app.files.len() > 1 { draw_tabs(app, mut v) }
@@ -144,6 +147,7 @@ pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.Ca
         if !app.config.problems.is_empty() { draw_problem(app, mut v) }
         if app.file().doc.file.conflict { draw_conflict(look, mut v) }
         if app.leaving is .Some(leaving) { draw_leaving(app, leaving, mut v) }
+        if !app.updates.advice.is_empty() { draw_advice(app, mut v) }
         draw_footer(app, mut v)
     }
     drawn

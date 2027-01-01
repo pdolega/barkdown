@@ -105,10 +105,13 @@ pub fn App.name_of(app: App, what: Target) -> str {
     }
 }
 
+/// What the list has behind a command: its keys, or how it stands.
+pub fn App.keys_or_hint(app: App, command: shrike.config.Command) -> str { if command is .CheckForUpdates { app.updates.hint() } else { app.config.keys_text(command) } }
+
 /// What a screen reader says about number `i` of the list.
 pub fn App.palette_spoken(app: App, p: List<Target>, i: u64) -> str {
     let more = match p.hits[i] {
-        .Run(command) => app.config.keys_text(command)
+        .Run(command) => app.keys_or_hint(command)
         .File(id) => {
             let ix = app.find_file(id) ?? app.active
             // Told apart as in the sidebar.

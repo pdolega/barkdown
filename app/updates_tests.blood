@@ -1,0 +1,919 @@
+// Updates from the first look to the restart, with a courier that only notes what it is
+// told and brings what the test hands it.
+namespace shrike.tests
+
+fn update_button() -> ui.Id { ui.key("root").child("footer").child("update") }
+fn veil_id() -> ui.Id { ui.key("root").child("over").child("veil") }
+
+const COURIER: str = "/courier"
+const S: u64 = 1_000_000_000
+
+/// Its notes and answers are files in the disk of the test.
+layer FakeCourier: shrike.app.Courier needs { std.sys.Fs } {
+    fn clock() -> u64 { std.num.parse_u64(courier_file("clock")) ?? NOON }
+    fn fetch(url: str, etag: str, path: str, limit: u64, polite: bool, version: str) {
+        write("${COURIER}/asked", "${url} ${limit}") ?? ()
+        note_call("fetch ${std.path.file_name(url) ?? ""}${if etag.is_empty() { "" } else { " if not ${etag}" }}${if polite { " politely" } else { "" }} as ${version}")
+        if !path.is_empty() { write(path, "x") ?? () }
+    }
+    fn check(zip: str) { note_call("check ${std.path.file_name(zip) ?? ""}") }
+    fn unpack(zip: str, version: str) { note_call("unpack ${std.path.file_name(zip) ?? ""} ${version}") }
+    fn percent() -> u64 { std.num.parse_u64(courier_file("percent")) ?? 0 }
+    fn answer() -> Option<str> {
+        let text = courier_file("answer")
+        std.sys.Fs.remove("${COURIER}/answer") ?? ()
+        if text.is_empty() { .None } else { .Some(move text) }
+    }
+    fn cancel() { note_call("cancel") }
+    fn place(_version: str) -> u32 { (std.num.parse_u64(courier_file("place")) ?? 0).to_u32() }
+    fn app_path() -> str { "/Applications/Shrike.app" }
+    fn token() -> str { "secret" }
+    fn install(staged: str, token: str, from: str, to: str) -> bool {
+        note_call("install ${staged} ${token} ${from} ${to}")
+        courier_file("refuses").is_empty()
+    }
+    fn discard(staged: str) { note_call("discard ${staged}") }
+    fn say_updated(token: str) { note_call("updated ${token}") }
+}
+fn courier_file(name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("${COURIER}/${name}") ?? "" }
+fn tell_courier(name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { write("${COURIER}/${name}", text)? }
+fn note_call(line: str) needs { std.sys.Fs } { write("${COURIER}/log", "${courier_file("log")}${line}|") ?? () }
+/// What the courier was told since the last time.
+fn calls(mut d: Desk) -> str needs { std.sys.Fs } {
+    let out = courier_file("log")
+    std.sys.Fs.remove("${COURIER}/log") ?? ()
+    out
+}
+
+/// A desk of a released 0.4.0 that has never looked for updates.
+fn updating(text: str, config: str = "") -> Desk needs { std.sys.Fs } {
+    std.sys.Fs.remove_tree("/home") ?? ()
+    started(text, config)
+}
+/// The same with what the one before it has kept.
+fn started(text: str, config: str = "") -> Desk needs { std.sys.Fs } {
+    let app = showing(text)
+    app.configure(shrike.config.parse(config))
+    app.config.reading = false
+    shrike.app.ready_updates(mut app, "yes|0.4.0|61|abc|2026-09-01", "/home", "/c/config")
+    open_in(move app, 1000.0, 640.0)
+}
+/// One step of the loop at second `at`, and the draw after it.
+fn tick(mut d: Desk, at: u64) -> bool needs { shrike.app.Courier, std.sys.Fs, ui.desktop.Host } {
+    let changed = shrike.app.step_updates(mut d.app, at * S)
+    settle(mut d)
+    changed
+}
+/// The same after the courier has come back with `answer`.
+fn brings(mut d: Desk, at: u64, answer: str) needs { shrike.app.Courier, std.sys.Fs, ui.desktop.Host } fails { std.sys.IoError } {
+    tell_courier("answer", answer)?
+    let _ = tick(mut d, at)
+}
+fn newest(version: str, files: Vec<str>) -> str { "200\nW/\"tag\"\n0\n${release_json("v${version}", files, "* quicker ([#1](x))\\n* calmer")}" }
+const DONE: str = "200\n\n0\n"
+
+/// From the first look to the button, all by itself.
+fn bring_update(mut d: Desk, version: str) needs { shrike.app.Courier, std.sys.Fs, ui.desktop.Host } fails { std.sys.IoError } {
+    let _ = tick(mut d, 1)
+    let _ = tick(mut d, 17)
+    brings(mut d, 18, newest(version, files_of(version)))?
+    for _ in 0..3 { brings(mut d, 19, DONE)? }
+    brings(mut d, 20, "ok")?
+}
+fn button_text(d: Desk) -> str { text_of(d, update_button().child("label")) }
+fn press_update(mut d: Desk, at: u64) needs { shrike.app.Courier, std.sys.Fs, ui.desktop.Host } {
+    click(mut d, update_button())
+    let _ = tick(mut d, at)
+}
+fn ask_for_updates(mut d: Desk, at: u64) needs { shrike.app.Courier, std.sys.Fs, ui.desktop.Host } {
+    let cmds = ui.Cmds.new<shrike.view.Msg>()
+    shrike.app.on(mut d.app, .Do(.CheckForUpdates), mut cmds)
+    let _ = tick(mut d, at)
+}
+
+test "a newer version comes by itself and without a word, and then the button is there" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("one")
+        let _ = tick(mut d, 1)
+        let _ = tick(mut d, 15)
+        assert calls(mut d) == "" && button_text(d) == ""
+        let _ = tick(mut d, 17)
+        assert calls(mut d) == "fetch latest as 0.4.0|" && d.app.status == "" && button_text(d) == ""
+        assert courier_file("asked") == "https://api.github.com/repos/pdolega/shrike/releases/latest 1048576"
+        brings(mut d, 18, newest("0.5.0", files_of("0.5.0")))?
+        assert calls(mut d) == "fetch Shrike-0.5.0.zip.sha256 politely as 0.4.0|"
+        brings(mut d, 19, DONE)?
+        assert calls(mut d) == "fetch Shrike-0.5.0.zip.sig politely as 0.4.0|"
+        brings(mut d, 20, DONE)?
+        assert calls(mut d) == "fetch Shrike-0.5.0.zip politely as 0.4.0|"
+        assert courier_file("asked") == "https://github.com/pdolega/shrike/releases/download/v0.5.0/Shrike-0.5.0.zip 104857600"
+        tell_courier("percent", "64")?
+        assert tick(mut d, 21) && button_text(d) == "Downloading 64%" && !tick(mut d, 21)
+        brings(mut d, 22, DONE)?
+        assert calls(mut d) == "check Shrike-0.5.0.zip|" && d.app.updates.offer == .Found
+        brings(mut d, 23, "ok")?
+        assert button_text(d) == "Update 0.5.0" && d.app.status == "" && d.app.updates.memory.notes == ["quicker", "calmer"]
+        // Writing goes on all the while.
+        click_block(mut d, 0)
+        say(mut d, "more")
+        assert d.app.file().doc.text.contains("more")
+        // The next look is three hours later, and only asks whether there is news.
+        let _ = tick(mut d, 24)
+        assert calls(mut d) == ""
+        tell_courier("clock", "${NOON + 3 * shrike.state.HOUR}")?
+        let _ = tick(mut d, 25)
+        assert calls(mut d) == "fetch latest if not W/\"tag\" as 0.4.0|"
+        brings(mut d, 26, "304\n\n0\n")?
+        assert button_text(d) == "Update 0.5.0" && calls(mut d) == ""
+    }
+}
+test "nothing is looked for in a source build, nor when updates are off" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let source = open("one")
+        shrike.app.ready_updates(mut source.app, "no|0.4.0|61|abc|2026-09-01", "/home", "/c/config")
+        for at in [1u64, 17, 20_000] { assert !tick(mut source, at) }
+        ask_for_updates(mut source, 20_001)
+        assert source.app.status == "Source build: updates are off" && calls(mut source) == ""
+
+        let d = updating("one", "auto_update = off")
+        for at in [1u64, 17, 20_000] { assert !tick(mut d, at) }
+        assert calls(mut d) == ""
+        // Unless the user asks. Even then only the question goes out.
+        ask_for_updates(mut d, 20_001)
+        assert calls(mut d) == "fetch latest as 0.4.0|" && d.app.status == "Checking for updates…"
+        brings(mut d, 20_002, newest("0.5.0", files_of("0.5.0")))?
+        assert calls(mut d) == "" && button_text(d) == "Update 0.5.0" && d.app.status == "Shrike 0.5.0 is available"
+    }
+}
+test "with notify the download starts with the click and goes on to the update" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("", "auto_update = notify")
+        let _ = tick(mut d, 1)
+        let _ = tick(mut d, 17)
+        brings(mut d, 18, newest("0.5.0", files_of("0.5.0")))?
+        assert button_text(d) == "Update 0.5.0" && calls(mut d) == "fetch latest as 0.4.0|"
+        press_update(mut d, 19)
+        // The user wants it, also over a slow network.
+        assert calls(mut d) == "fetch Shrike-0.5.0.zip.sha256 as 0.4.0|"
+        for _ in 0..3 { brings(mut d, 20, DONE)? }
+        brings(mut d, 21, "ok")?
+        assert d.app.updates.is_installing() && is_drawn(d, veil_id())
+    }
+}
+test "on a network in Low Data Mode the download waits for the click" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("one")
+        let _ = tick(mut d, 1)
+        let _ = tick(mut d, 17)
+        brings(mut d, 18, newest("0.5.0", files_of("0.5.0")))?
+        brings(mut d, 19, "low data")?
+        assert button_text(d) == "Update 0.5.0" && d.app.updates.memory.failures == 0 && d.app.status == ""
+    }
+}
+test "trouble in the background is silent, and waits before the next try" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        for (answer, waits) in [("network", 1800u64), ("503\n\n0\n", 1800), ("403\n\n7200\n", 7200), ("429\n\n5\n", 1800), ("200\n\n0\n<html>", 1800), ("large", 1800)] {
+            let d = updating("one")
+            let _ = tick(mut d, 1)
+            let _ = tick(mut d, 17)
+            let _ = calls(mut d)
+            brings(mut d, 18, answer)?
+            assert d.app.status == "" && button_text(d) == "" && d.app.updates.memory.wait_until == NOON + waits
+            tell_courier("clock", "${NOON + waits - 1}")?
+            let _ = tick(mut d, 19)
+            assert calls(mut d) == ""
+            tell_courier("clock", "${NOON + waits}")?
+            let _ = tick(mut d, 20)
+            assert calls(mut d) == "fetch latest as 0.4.0|"
+            tell_courier("clock", "${NOON}")?
+        }
+    }
+}
+test "a user who asked hears what went wrong, and an update that is here stays" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("one", "auto_update = off")
+        ask_for_updates(mut d, 1)
+        brings(mut d, 2, "network")?
+        assert d.app.status == "Could not reach GitHub" && button_text(d) == "Retry update"
+        press_update(mut d, 3)
+        brings(mut d, 4, "200\n\n0\n${release_json("v0.4.0", files_of("0.4.0"))}")?
+        assert d.app.status == "Shrike 0.4.0 is up to date" && button_text(d) == ""
+
+        let e = updating("one")
+        bring_update(mut e, "0.5.0")?
+        ask_for_updates(mut e, 30)
+        brings(mut e, 31, "network")?
+        assert e.app.status == "Could not reach GitHub" && button_text(e) == "Update 0.5.0"
+    }
+}
+test "a download that fails its check is removed and not offered again by itself" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("one")
+        let _ = tick(mut d, 1)
+        let _ = tick(mut d, 17)
+        brings(mut d, 18, newest("0.5.0", files_of("0.5.0")))?
+        for _ in 0..3 { brings(mut d, 19, DONE)? }
+        let zip = "${d.app.updates.cache}/Shrike-0.5.0.zip"
+        assert std.sys.Fs.exists(zip)?
+        brings(mut d, 20, "signature")?
+        for end in shrike.state.PARTS { assert !std.sys.Fs.exists("${zip}${end}")? }
+        assert button_text(d) == "" && d.app.status == "" && d.app.updates.memory.refused == ["0.5.0"]
+        // Neither later nor after the next start.
+        let _ = calls(mut d)
+        tell_courier("clock", "${NOON + shrike.state.HOUR}")?
+        let e = started("one")
+        let _ = tick(mut e, 1)
+        let _ = tick(mut e, 17)
+        brings(mut e, 18, "304\n\n0\n")?
+        assert calls(mut e) == "fetch latest if not W/\"tag\" as 0.4.0|" && button_text(e) == ""
+        // The user may ask for it again, and then hears of it.
+        ask_for_updates(mut e, 19)
+        brings(mut e, 20, "304\n\n0\n")?
+        for _ in 0..3 { brings(mut e, 21, DONE)? }
+        brings(mut e, 22, "signature")?
+        assert button_text(e) == "Retry update" && e.app.status == "Signature check failed"
+    }
+}
+test "a release without a signature, or an older one, is no update" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let unsigned = files_of("0.5.0")
+        let _ = unsigned.try_remove(2)
+        for (version, files) in [("0.5.0", unsigned), ("0.3.0", files_of("0.3.0")), ("0.4.0", files_of("0.4.0"))] {
+            let d = updating("one")
+            ask_for_updates(mut d, 1)
+            let _ = calls(mut d)
+            brings(mut d, 2, newest(version, files))?
+            assert calls(mut d) == "" && button_text(d) == "" && d.app.status == "Shrike 0.4.0 is up to date"
+        }
+    }
+}
+test "what was fetched before the last quit is checked again, and old downloads go" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("one")
+        bring_update(mut d, "0.5.0")?
+        for old in ["Shrike-0.4.0.zip", "Shrike-0.4.0.zip.sig", "Shrike-0.5.0.zip.part-1"] { write("${d.app.updates.cache}/${old}", "x")? }
+        let _ = calls(mut d)
+        let e = started("one")
+        let _ = tick(mut e, 1)
+        let _ = tick(mut e, 17)
+        assert calls(mut e) == "check Shrike-0.5.0.zip|" && std.sys.Fs.list(e.app.updates.cache)?.len() == 3
+        brings(mut e, 18, "ok")?
+        assert button_text(e) == "Update 0.5.0"
+    }
+}
+test "unsaved text is asked about before the veil, and Cancel leaves the update ready" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("", "autosave = off")
+        open_files(mut d, ["a.md", "b.md"])?
+        bring_update(mut d, "0.5.0")?
+        for ix in 0..2 { edit_file(mut d, ix, "new ") }
+        let _ = calls(mut d)
+        press_update(mut d, 30)
+        assert question(d).contains("Save before updating?") && !is_drawn(d, veil_id())
+        answer(mut d, "cancel")
+        let _ = tick(mut d, 31)
+        assert question(d) == "" && button_text(d) == "Update 0.5.0" && !d.app.quit && calls(mut d) == "" && d.app.files.len() == 2
+        // Saving one and giving up the other goes on to the update.
+        press_update(mut d, 32)
+        answer(mut d, "save")
+        send(mut d, ui.Input.Move { x: 1.0, y: 1.0 })
+        answer(mut d, "drop")
+        assert read("/d/a.md").contains("new ") && !read("/d/b.md").contains("new ")
+        assert d.app.updates.is_installing() && !d.app.quit
+        let _ = tick(mut d, 33)
+        assert calls(mut d) == "unpack Shrike-0.5.0.zip 0.5.0|" && is_drawn(d, veil_id())
+    }
+}
+/// Types `text` at the start of file `ix`.
+fn edit_file(mut d: Desk, ix: u64, text: str) {
+    d.app.switch_to(ix)
+    settle(mut d)
+    d.app.files[ix].reading = false
+    click_block(mut d, 0)
+    say(mut d, text)
+}
+/// Ready and clicked, with the veil down.
+fn under_veil(config: str = "") -> Desk needs { shrike.app.Courier, std.sys.Fs, ui.desktop.Host } fails { std.sys.IoError } {
+    let d = updating("", config)
+    open_files(mut d, ["a.md", "b.md"])?
+    bring_update(mut d, "0.5.0")?
+    let _ = calls(mut d)
+    press_update(mut d, 30)
+    d
+}
+test "under the veil nothing reaches the page, and at its end the new version takes over" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = under_veil()?
+        assert calls(mut d) == "unpack Shrike-0.5.0.zip 0.5.0|"
+        let veil = rect(d, veil_id())
+        assert veil.x == 0.0 && veil.y == 0.0 && veil.w == 1000.0 && veil.h == 640.0
+        assert text_of(d, veil_id().child("middle").child("words").child("title")) == "Updating to 0.5.0"
+        for (i, note) in [(0u64, "quicker"), (1, "calmer")] { assert text_of(d, veil_id().child("middle").child("words").child("notes").index(i).child("note")) == note }
+        let was = d.app.file().doc.text.clone()
+        say(mut d, "lost")
+        hit(mut d, .Char { ch: 'w' }, CMD)
+        click_xy(mut d, 500.0, 300.0)
+        click_xy(mut d, 40.0, 625.0)
+        assert d.app.file().doc.text == was && d.app.files.len() == 2 && d.app.work.is_empty() && !d.app.has_box()
+        brings(mut d, 30, "ok\n/Applications/.Shrike-update-x/Shrike.app")?
+        // It stays for a moment, so that it does not only flicker.
+        assert !d.app.quit && calls(mut d) == ""
+        let _ = shrike.app.step_updates(mut d.app, 30 * S + 649_000_000)
+        assert !d.app.quit
+        let _ = shrike.app.step_updates(mut d.app, 30 * S + 650_000_000)
+        assert d.app.quit && calls(mut d) == "install /Applications/.Shrike-update-x/Shrike.app secret 0.4.0 0.5.0|"
+        assert shrike.state.Session.parse(courier_session(d), "secret", NOON) is .Some(s) && s.files.len() == 2 && s.from == "0.4.0" && s.to == "0.5.0"
+    }
+}
+fn courier_session(d: Desk) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(d.app.updates.session_path) ?? "" }
+
+test "with less motion the veil is shorter" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = under_veil()?
+        d.app.scrollbar.wish.still = true
+        brings(mut d, 30, "ok\n/s/Shrike.app")?
+        let _ = shrike.app.step_updates(mut d.app, 30 * S + 249_000_000)
+        assert !d.app.quit
+        let _ = shrike.app.step_updates(mut d.app, 30 * S + 250_000_000)
+        assert d.app.quit
+    }
+}
+test "when unpacking or the restart fails, the app goes on as it was" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        for (answer, refuses, says) in [("disk", "", "The update could not be written to the disk"), ("broken", "", "The update is damaged"), ("signature", "", "Signature check failed"), ("ok\n/s/Shrike.app", "yes", "The update could not be written to the disk")] {
+            let d = under_veil()?
+            tell_courier("refuses", refuses)?
+            brings(mut d, 32, answer)?
+            let _ = tick(mut d, 40)
+            assert !d.app.quit && !is_drawn(d, veil_id()) && d.app.files.len() == 2
+            assert d.app.status == says && button_text(d) == "Retry update"
+            if !refuses.is_empty() { assert calls(mut d).ends_with("discard /s/Shrike.app|") }
+            click_block(mut d, 0)
+            say(mut d, "still here")
+            assert d.app.file().doc.text.contains("still here")
+            let _ = calls(mut d)
+        }
+    }
+}
+test "quitting under the veil comes before the update" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = under_veil()?
+        brings(mut d, 31, "ok\n/s/Shrike.app")?
+        let _ = calls(mut d)
+        quit(mut d)
+        let _ = shrike.app.step_updates(mut d.app, 40 * S)
+        assert d.app.quit && calls(mut d) == "cancel|discard /s/Shrike.app|" && courier_session(d) == ""
+    }
+}
+test "where the app cannot be replaced a bar says what to do, and the update stays ready" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("one")
+        bring_update(mut d, "0.5.0")?
+        edit_file(mut d, 0, "new ")
+        tell_courier("place", "2")?
+        press_update(mut d, 30)
+        let bar = ui.key("root").child("advice")
+        assert text_of(d, bar.child("what")) == "To update, quit Shrike and move it to the Applications folder."
+        assert d.app.leaving is .None && !d.app.updates.is_installing() && button_text(d) == "Update 0.5.0"
+        click(mut d, bar.child("show"))
+        let _ = tick(mut d, 31)
+        click(mut d, bar.child("page"))
+        let _ = tick(mut d, 32)
+        click(mut d, bar.child("close"))
+        assert !is_drawn(d, bar) && button_text(d) == "Update 0.5.0"
+    }
+}
+test "the new version opens what was open, at the same place, and says so for a moment" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        for is_reading in [false, true] {
+            let d = updating("")
+            for name in ["a.md", "b.md", "c.md"] { write("/d/${name}", mixed(60))? }
+            shrike.app.open_all(mut d.app, ["/d/a.md", "/d/b.md", "/d/c.md"])
+            settle(mut d)
+            for (ix, block) in [(0u64, 20u64), (1, 40)] {
+                d.app.switch_to(ix)
+                settle(mut d)
+                put_caret_in(mut d, block, 2)
+                settle(mut d)
+            }
+            if is_reading { d.app.files[1].reading = true }
+            settle(mut d)
+            let here = sight(d)
+            d.app.switch_to(0)
+            settle(mut d)
+            let first = sight(d)
+            d.app.switch_to(1)
+            settle(mut d)
+            d.app.updates.memory.version = "0.5.0"
+            let session = std.json.encode(d.app.session("secret", NOON))
+
+            // A new process, with what its installer tells it.
+            let app = showing("welcome")
+            shrike.app.ready_updates(mut app, "yes|0.5.0|70|def|2026-10-01", "/home", "/c/config")
+            write(app.updates.session_path, session)?
+            let args: Vec<str> = ["--shrike-updated=secret"]
+            let back = shrike.app.read_session(app, args)
+            assert back is .Some(s) && s.files.map { f => f.path.clone() } == ["/d/a.md", "/d/b.md", "/d/c.md"]
+            shrike.app.open_all(mut app, ["/d/a.md", "/d/b.md", "/d/c.md"])
+            shrike.app.arrive(mut app, args, back)
+            let e = open_in(move app, 1000.0, 640.0)
+            settle(mut e)
+            assert sees(e, here) && e.app.is_reading() == is_reading && e.app.files.len() == 3
+            // Until the window is there, the version before this one may need it again.
+            assert std.sys.Fs.exists(e.app.updates.session_path)? && e.app.status == "Updated to 0.5.0"
+            let _ = calls(mut e)
+            let _ = tick(mut e, 1)
+            assert calls(mut e) == "updated secret|" && !std.sys.Fs.exists(e.app.updates.session_path)?
+            let _ = tick(mut e, 4)
+            assert e.app.status == "Updated to 0.5.0" && calls(mut e) == ""
+            let _ = tick(mut e, 6)
+            assert e.app.status == ""
+            e.app.switch_to(0)
+            settle(mut e)
+            assert sees(e, first)
+        }
+    }
+}
+test "after an update that did not start, the old version has the files and offers another try" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        for (flag, is_refused) in [("failed", true), ("blocked", false)] {
+            let d = under_veil()?
+            brings(mut d, 32, "ok\n/s/Shrike.app")?
+            let _ = tick(mut d, 40)
+            assert d.app.quit
+            let app = showing("welcome")
+            shrike.app.ready_updates(mut app, "yes|0.4.0|61|abc|2026-09-01", "/home", "/c/config")
+            let args: Vec<str> = ["--shrike-update-${flag}=secret"]
+            let back = shrike.app.read_session(app, args)
+            shrike.app.open_all(mut app, ["/d/a.md", "/d/b.md"])
+            shrike.app.arrive(mut app, args, back)
+            let e = open_in(move app, 1000.0, 640.0)
+            assert e.app.status == "Update to 0.5.0 failed, still on 0.4.0" && button_text(e) == "Retry update"
+            assert e.app.updates.memory.refused.contains("0.5.0") == is_refused && e.app.updates.advice.contains("App Management") != is_refused
+            let _ = calls(mut e)
+            let _ = tick(mut e, 1)
+            assert !calls(mut e).contains("updated") && !std.sys.Fs.exists(e.app.updates.session_path)?
+            // Trying again goes all the way.
+            press_update(mut e, 2)
+            brings(mut e, 3, newest("0.5.0", files_of("0.5.0")))?
+            brings(mut e, 4, "ok")?
+            assert e.app.updates.is_installing()
+        }
+    }
+}
+test "the palette says how it stands with updates, and runs the check" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("one", "auto_update = notify")
+        assert keys_shown(mut d, "check for") == ""
+        call_for(mut d, "check for")
+        hit(mut d, .Enter, PLAIN)
+        let _ = tick(mut d, 1)
+        assert calls(mut d) == "fetch latest as 0.4.0|" && keys_shown(mut d, "check for") == "checking…"
+        hit(mut d, .Escape, PLAIN)
+        brings(mut d, 2, newest("0.4.0", files_of("0.4.0")))?
+        assert keys_shown(mut d, "check for") == "up to date"
+        hit(mut d, .Escape, PLAIN)
+        ask_for_updates(mut d, 3)
+        brings(mut d, 4, newest("0.5.0", files_of("0.5.0")))?
+        assert keys_shown(mut d, "check for") == "0.5.0 available"
+    }
+}
+
+/// Unpacked and shown for long enough, so the next step is the last one.
+fn end_veil(mut d: Desk, at: u64) needs { shrike.app.Courier, std.sys.Fs, ui.desktop.Host } fails { std.sys.IoError } {
+    brings(mut d, at, "ok\n/s/Shrike.app")?
+    let _ = tick(mut d, at + 1)
+}
+
+test "what comes into the text under the veil is asked about before the restart" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("", "autosave = off")
+        open_files(mut d, ["a.md"])?
+        bring_update(mut d, "0.5.0")?
+        click_block(mut d, 0)
+        press_update(mut d, 30)
+        // Asked for before the veil came down.
+        let id = d.app.file().id
+        shrike.app.paste(mut d.app, id, "late text")
+        end_veil(mut d, 31)?
+        assert !d.app.quit && question(d).contains("Save before updating?") && !is_drawn(d, veil_id()) && calls(mut d).ends_with("discard /s/Shrike.app|")
+        answer(mut d, "save")
+        assert d.app.updates.is_installing() && read("/d/a.md").contains("late text")
+        let _ = tick(mut d, 40)
+        end_veil(mut d, 41)?
+        assert d.app.quit
+    }
+}
+test "text that the user gave up is not saved, whatever is opened under the veil" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("")
+        open_files(mut d, ["a.md"])?
+        bring_update(mut d, "0.5.0")?
+        edit_file(mut d, 0, "given up ")
+        press_update(mut d, 30)
+        answer(mut d, "drop")
+        let _ = tick(mut d, 31)
+        assert d.app.updates.is_installing()
+        write("/d/c.md", "c")?
+        shrike.app.open_all(mut d.app, ["/d/c.md"])
+        work(mut d)
+        end_veil(mut d, 32)?
+        assert d.app.quit && !read("/d/a.md").contains("given up")
+    }
+}
+test "text that the user gave up is not saved after a failed update either, until it is edited again" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("")
+        open_files(mut d, ["a.md", "b.md"])?
+        bring_update(mut d, "0.5.0")?
+        edit_file(mut d, 0, "given up ")
+        press_update(mut d, 30)
+        answer(mut d, "drop")
+        let _ = tick(mut d, 31)
+        brings(mut d, 32, "disk")?
+        assert !d.app.updates.is_installing() && d.app.file().doc.text.contains("given up")
+        d.app.switch_to(1)
+        work(mut d)
+        assert !read("/d/a.md").contains("given up")
+        edit_file(mut d, 0, "more ")
+        d.app.switch_to(1)
+        work(mut d)
+        assert read("/d/a.md").contains("more ")
+    }
+}
+test "an answer is for the file and the text that the question was about" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("", "autosave = off")
+        open_files(mut d, ["a.md", "b.md"])?
+        bring_update(mut d, "0.5.0")?
+        for ix in 0..2 { edit_file(mut d, ix, "new ") }
+        press_update(mut d, 30)
+        assert question(d).starts_with("a.md")
+        // Both before any of it is done: the first settles the question about this file.
+        hit(mut d, .Char { ch: 's' }, CMD)
+        click(mut d, ui.key("root").child("leaving").child("drop"))
+        work(mut d)
+        assert read("/d/a.md").contains("new ") && question(d).starts_with("b.md") && !d.app.updates.is_installing()
+        // What is typed right behind the click was not given up. The click before it
+        // keeps this one from being a double click, which answers nothing.
+        click_block(mut d, 0)
+        click(mut d, ui.key("root").child("leaving").child("drop"))
+        assert d.app.work.len() == 1
+        click_block(mut d, 0)
+        say(mut d, "late ")
+        work(mut d)
+        assert question(d).starts_with("b.md") && !d.app.updates.is_installing()
+        answer(mut d, "save")
+        assert read("/d/b.md").contains("late ") && d.app.updates.is_installing()
+    }
+}
+test "saving twice at once saves the file in question, and not the next one" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("", "autosave = off")
+        open_files(mut d, ["a.md", "b.md"])?
+        bring_update(mut d, "0.5.0")?
+        for ix in 0..2 { edit_file(mut d, ix, "new ") }
+        press_update(mut d, 30)
+        hit(mut d, .Char { ch: 's' }, CMD)
+        click(mut d, ui.key("root").child("leaving").child("save"))
+        assert d.app.work.len() == 2
+        work(mut d)
+        assert read("/d/a.md").contains("new ") && !read("/d/b.md").contains("new ") && question(d).starts_with("b.md")
+    }
+}
+test "a file that is gone, or no text any more, is not let go without a word" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        for is_gone in [true, false] {
+            let d = under_veil()?
+            std.sys.Fs.remove("/d/b.md")?
+            if !is_gone { std.sys.Fs.write("/d/b.md", [0xFFu8, 0xFEu8, 0x00u8])? }
+            end_veil(mut d, 31)?
+            assert !d.app.quit && question(d).contains("b.md") && d.app.file().doc.text.contains("/d/b.md")
+            // Cancel leaves it at that, and nothing writes the file by itself.
+            answer(mut d, "cancel")
+            d.app.switch_to(0)
+            work(mut d)
+            assert std.sys.Fs.exists("/d/b.md")? != is_gone
+            press_update(mut d, 40)
+            assert question(d).contains("b.md")
+            if is_gone {
+                answer(mut d, "save")
+                assert read("/d/b.md").contains("/d/b.md") && d.app.updates.is_installing()
+            } else {
+                answer(mut d, "drop")
+                assert d.app.updates.is_installing()
+            }
+        }
+    }
+}
+test "closing a file that is gone while an update asks about it does not lose it" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = under_veil("autosave = off")?
+        std.sys.Fs.remove("/d/b.md")?
+        end_veil(mut d, 31)?
+        assert question(d).contains("b.md")
+        // Both before any of it is done.
+        hit(mut d, .Char { ch: 'w' }, CMD)
+        click(mut d, ui.key("root").child("leaving").child("save"))
+        work(mut d)
+        assert read("/d/b.md").contains("/d/b.md") && !d.app.updates.is_installing() && !d.app.quit
+    }
+}
+test "a retry that finds another version still keeps to the settings" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        for setting in ["off", "notify"] {
+            let d = under_veil()?
+            brings(mut d, 31, "disk")?
+            press_update(mut d, 32)
+            brings(mut d, 33, newest("0.6.0", files_of("0.6.0")))?
+            let _ = calls(mut d)
+            d.app.configure(shrike.config.parse("auto_update = ${setting}"))
+            brings(mut d, 34, DONE)?
+            assert calls(mut d) == "cancel|" && button_text(d) == "Update 0.6.0"
+            std.sys.Fs.remove("${COURIER}/answer") ?? ()
+        }
+    }
+}
+test "an app that another Shrike has replaced meanwhile is left alone" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = under_veil()?
+        let _ = calls(mut d)
+        tell_courier("place", "6")?
+        end_veil(mut d, 31)?
+        assert !d.app.quit && calls(mut d) == "discard /s/Shrike.app|" && d.app.updates.advice.contains("replaced") && !is_drawn(d, veil_id())
+    }
+}
+test "a click installs the version on the button, and not one that turns up meanwhile" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("")
+        bring_update(mut d, "0.5.0")?
+        tell_courier("clock", "${NOON + 3 * shrike.state.HOUR}")?
+        let _ = tick(mut d, 30)
+        assert d.app.updates.errand == .Check
+        let _ = calls(mut d)
+        press_update(mut d, 31)
+        assert calls(mut d) == "cancel|unpack Shrike-0.5.0.zip 0.5.0|"
+
+        // Only the check had failed, so only that is done again.
+        tell_courier("clock", "${NOON}")?
+        let e = updating("", "auto_update = off")
+        ask_for_updates(mut e, 1)
+        brings(mut e, 2, "network")?
+        press_update(mut e, 3)
+        let _ = calls(mut e)
+        brings(mut e, 4, newest("0.6.0", files_of("0.6.0")))?
+        assert calls(mut e) == "" && button_text(e) == "Update 0.6.0"
+        // This time the download fails, and by the next try there is another version.
+        press_update(mut e, 5)
+        brings(mut e, 6, "disk")?
+        press_update(mut e, 7)
+        let _ = calls(mut e)
+        brings(mut e, 8, newest("0.7.0", files_of("0.7.0")))?
+        assert calls(mut e) == "" && button_text(e) == "Update 0.7.0"
+    }
+}
+test "a download that is done does not get in the way of quitting" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("", "auto_update = notify\nautosave = off")
+        open_files(mut d, ["a.md"])?
+        let _ = tick(mut d, 1)
+        let _ = tick(mut d, 17)
+        brings(mut d, 18, newest("0.5.0", files_of("0.5.0")))?
+        press_update(mut d, 19)
+        for _ in 0..3 { brings(mut d, 20, DONE)? }
+        edit_file(mut d, 0, "new ")
+        quit(mut d)
+        let asked = question(d)
+        brings(mut d, 21, "ok")?
+        assert !asked.is_empty() && question(d) == asked && !asked.contains("updating")
+        answer(mut d, "drop")
+        assert d.app.quit && !d.app.updates.is_installing()
+    }
+}
+test "turning updates off ends what goes on by itself" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        for (setting, is_asked, label) in [("off", false, ""), ("notify", false, "Update 0.5.0"), ("off", true, "Update 0.5.0"), ("notify", true, "Update 0.5.0")] {
+            let d = updating("one")
+            if is_asked { ask_for_updates(mut d, 1) } else {
+                let _ = tick(mut d, 1)
+                let _ = tick(mut d, 17)
+            }
+            brings(mut d, 18, newest("0.5.0", files_of("0.5.0")))?
+            let _ = calls(mut d)
+            d.app.configure(shrike.config.parse("auto_update = ${setting}"))
+            brings(mut d, 19, DONE)?
+            assert calls(mut d) == "cancel|" && button_text(d) == label
+            std.sys.Fs.remove("${COURIER}/answer") ?? ()
+            let _ = tick(mut d, 20)
+            assert calls(mut d) == ""
+        }
+    }
+}
+test "a download whose files are gone by its end waits before the next try" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("one")
+        let _ = tick(mut d, 1)
+        let _ = tick(mut d, 17)
+        brings(mut d, 18, newest("0.5.0", files_of("0.5.0")))?
+        for _ in 0..2 { brings(mut d, 19, DONE)? }
+        std.sys.Fs.remove("${d.app.updates.cache}/Shrike-0.5.0.zip.sha256")?
+        let _ = calls(mut d)
+        brings(mut d, 20, DONE)?
+        brings(mut d, 21, "missing")?
+        assert calls(mut d) == "check Shrike-0.5.0.zip|" && d.app.updates.memory.wait_until == NOON + 1800
+    }
+}
+test "trying again counts also while it is looking by itself" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = under_veil()?
+        brings(mut d, 31, "signature")?
+        assert button_text(d) == "Retry update" && d.app.updates.memory.refused == ["0.5.0"]
+        tell_courier("clock", "${NOON + 1800}")?
+        let _ = tick(mut d, 32)
+        assert d.app.updates.errand == .Check
+        press_update(mut d, 33)
+        let _ = calls(mut d)
+        brings(mut d, 34, "304\n\n0\n")?
+        assert calls(mut d) == "fetch Shrike-0.5.0.zip.sha256 as 0.4.0|"
+    }
+}
+test "files that cannot be had are asked for less and less often" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("one")
+        let _ = tick(mut d, 1)
+        let now = NOON
+        for (i, pause) in [(0u64, 1800u64), (1, 3600), (2, 10_800), (3, 21_600), (4, 21_600)] {
+            tell_courier("clock", "${now}")?
+            let _ = tick(mut d, 17 + i)
+            brings(mut d, 17 + i, if i == 0 { newest("0.5.0", files_of("0.5.0")) } else { "304\n\n0\n" })?
+            brings(mut d, 17 + i, "503\n\n0\n")?
+            assert d.app.updates.memory.wait_until == now + pause
+            now += pause
+        }
+        // Once it has worked, the next trouble is the first again.
+        tell_courier("clock", "${now}")?
+        let _ = tick(mut d, 30)
+        brings(mut d, 30, "304\n\n0\n")?
+        for _ in 0..3 { brings(mut d, 30, DONE)? }
+        brings(mut d, 30, "ok")?
+        assert button_text(d) == "Update 0.5.0" && d.app.updates.memory.failures == 0
+    }
+}
+test "a pause that GitHub asked for holds after a restart, and a user who asks does not shorten it" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("one")
+        let _ = tick(mut d, 1)
+        let _ = tick(mut d, 17)
+        brings(mut d, 18, "429\n\n7200\n")?
+        ask_for_updates(mut d, 19)
+        brings(mut d, 20, "network")?
+        assert d.app.updates.memory.wait_until == NOON + 7200
+        let _ = calls(mut d)
+        let e = started("one")
+        tell_courier("clock", "${NOON + 7199}")?
+        let _ = tick(mut e, 1)
+        let _ = tick(mut e, 17)
+        assert calls(mut e) == ""
+        tell_courier("clock", "${NOON + 7200}")?
+        let _ = tick(mut e, 18)
+        assert calls(mut e) == "fetch latest as 0.4.0|"
+    }
+}
+test "it looks as often as the settings say" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        for hours in [1u64, 24, 168] {
+            tell_courier("clock", "${NOON}")?
+            let d = updating("one", "update_interval_hours = ${hours}")
+            let _ = tick(mut d, 1)
+            let _ = tick(mut d, 17)
+            brings(mut d, 18, newest("0.4.0", files_of("0.4.0")))?
+            let _ = calls(mut d)
+            tell_courier("clock", "${NOON + hours * shrike.state.HOUR - 1}")?
+            let _ = tick(mut d, 19)
+            assert calls(mut d) == ""
+            tell_courier("clock", "${NOON + hours * shrike.state.HOUR}")?
+            let _ = tick(mut d, 20)
+            assert calls(mut d).starts_with("fetch latest")
+        }
+    }
+}
+test "what is here already is offered though it is time to look again, and goes when a newer one came" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("one")
+        bring_update(mut d, "0.5.0")?
+        let _ = calls(mut d)
+        tell_courier("clock", "${NOON + 4 * shrike.state.HOUR}")?
+        let e = started("one")
+        let _ = tick(mut e, 1)
+        let _ = tick(mut e, 17)
+        brings(mut e, 18, "ok")?
+        assert calls(mut e) == "check Shrike-0.5.0.zip|" && button_text(e) == "Update 0.5.0"
+        let _ = tick(mut e, 19)
+        assert calls(mut e) == "fetch latest if not W/\"tag\" as 0.4.0|"
+        brings(mut e, 20, newest("0.6.0", files_of("0.6.0")))?
+        for _ in 0..3 { brings(mut e, 21, DONE)? }
+        brings(mut e, 22, "ok")?
+        let left = std.sys.Fs.list(e.app.updates.cache)?.map { f => f.name.clone() }
+        assert button_text(e) == "Update 0.6.0" && left.len() == 3 && left.all({ n => n.starts_with("Shrike-0.6.0.zip") })
+    }
+}
+test "a new version that ends before its window leaves the files to the one before it" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = under_veil()?
+        end_veil(mut d, 31)?
+        assert d.app.quit
+        // The new one opens everything and is gone.
+        let next = showing("welcome")
+        shrike.app.ready_updates(mut next, "yes|0.5.0|70|def|2026-10-01", "/home", "/c/config")
+        let up: Vec<str> = ["--shrike-updated=secret"]
+        let session = shrike.app.read_session(next, up)
+        assert session is .Some(_)
+        shrike.app.arrive(mut next, up, session)
+
+        let app = showing("welcome")
+        shrike.app.ready_updates(mut app, "yes|0.4.0|61|abc|2026-09-01", "/home", "/c/config")
+        assert shrike.app.read_session(app, ["--shrike-update-failed=secret"]) is .Some(s) && s.files.len() == 2
+    }
+}
+test "a file given to the old version on its way out is opened by the new one" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = under_veil()?
+        end_veil(mut d, 31)?
+        shrike.app.send_along(d.app, ["/d/c.md", "/d/b.md"])
+        let session = shrike.app.read_session(d.app, ["--shrike-updated=secret"])
+        assert session is .Some(s) && s.files.map { f => f.path.clone() } == ["/d/a.md", "/d/b.md", "/d/c.md"] && s.active == 1
+    }
+}
+test "a file that the new version cannot open is named" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = under_veil()?
+        end_veil(mut d, 31)?
+        std.sys.Fs.remove("/d/b.md")?
+        let app = showing("welcome")
+        shrike.app.ready_updates(mut app, "yes|0.5.0|70|def|2026-10-01", "/home", "/c/config")
+        let up: Vec<str> = ["--shrike-updated=secret"]
+        let session = shrike.app.read_session(app, up)
+        shrike.app.open_all(mut app, ["/d/a.md", "/d/b.md"])
+        shrike.app.arrive(mut app, up, session)
+        assert app.status == "Could not open /d/b.md; Updated to 0.5.0"
+    }
+}
+test "the bar tells what to do in a narrow window, too" {
+    for place in 1u32..8 {
+        for width in [480.0f32, 540.0, 759.0, 760.0, 1000.0] {
+            let app = showing("one")
+            app.updates.advise(place)
+            let (long, short) = shrike.state.advice_for(place)
+            let d = open_in(move app, width, 600.0)
+            let says = text_of(d, ui.key("root").child("advice").child("what"))
+            assert says == (if width < 760.0 { short } else { long }) || width == 760.0 && says.ends_with("…")
+        }
+    }
+}
+
+/// What is in the footer, from left to right.
+const FOOTER: [str; 11] = ["files", "mode", "theme", "font", "measure", "zoom_out", "zoom", "zoom_in", "status", "words", "update"]
+
+test "the button fits into the footer at any width, and touches nothing" {
+    for width in [1400.0f32, 1100.0, 820.0, 700.0, 620.0, 540.0, 480.0] {
+        for (version, offer, errand) in [("0.5.0", shrike.state.Offer.Ready, shrike.state.Errand.None), ("10.20.30", .Found, .None), ("0.5.0", .Failed, .None), ("0.5.0", .Found, .Fetch { part: 2 })] {
+            for files in [1u64, 12] {
+                let app = showing("one two three")
+                for _ in 1..files { app.add(shrike.document.Document.new("x")) }
+                app.status = "Something long that was said before the update came along"
+                app.updates.running = shrike.state.Version.parse("0.4.0")
+                app.updates.memory.version = version.clone()
+                app.updates.offer = offer
+                app.updates.errand = errand
+                app.updates.percent = 100
+                let d = open_in(move app, width, 600.0)
+                let keyboard = rect(d, ui.key("root").child("footer").child("shortcuts"))
+                assert keyboard.x + keyboard.w <= width && is_drawn(d, update_button())
+                let end: f32 = 0.0
+                for key in FOOTER {
+                    let id = ui.key("root").child("footer").child(key)
+                    if !is_drawn(d, id) { continue }
+                    let r = rect(d, id)
+                    assert r.x >= end && r.w > 0.0
+                    end = r.x + r.w
+                }
+                assert end <= keyboard.x
+                // What is on it is whole.
+                let (button, label) = (rect(d, update_button()), rect(d, update_button().child("label")))
+                assert label.x >= button.x && label.x + label.w <= button.x + button.w
+                if width >= 1100.0 && files == 1 { assert button_text(d).contains(" ") }
+                if errand is .None {
+                    click(mut d, update_button())
+                    assert d.app.updates.wish == .Some(.Go)
+                }
+            }
+        }
+    }
+}
+test "without an update the footer is as it was" {
+    for width in [1100.0f32, 820.0, 620.0] {
+        let d = open_in(showing("one"), width, 600.0)
+        assert !is_drawn(d, update_button())
+        for key in ["files", "mode", "theme", "font", "measure", "zoom_out", "zoom", "zoom_in"] { assert is_drawn(d, ui.key("root").child("footer").child(key)) }
+    }
+}
