@@ -203,7 +203,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 }
                 if msg is .Ai(.Send | .Press) { app.ai_clock = Mac.run_now() }
                 settle_page(mut app)
-                let is_over = msg is .CaughtUp && app.ai_edit is .None
+                let is_over = msg is .CaughtUp { .. } && app.ai_edit is .None
                 let is_sheet = msg is .Do(.KeyboardShortcuts)
                 on(mut app, move msg, mut cmds)
                 if is_sheet { with_scene(mut r) { mut w => go_on_typing(mut w, mut app) } }
@@ -212,9 +212,12 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if moves { with_scene(mut r) { mut w => focus_prompt(mut w, mut app) } }
                 if is_press && t.typing is .Some(typing) { with_scene(mut r) { mut w => give_back(mut w, mut app, typing) } }
                 t.laid_out = false
-                if app.is_going() || app.is_opening() || app.ai_opening > 0 {
+                // So that the next press meets the page without that.
+                if is_over { redraw(mut r) }
+                if app.is_going() || app.is_opening() || app.ai_opening > 0 || is_over {
                     // What comes after it is for the place it leads to, for after the dialog
-                    // or for the prompt, and stays in line until that has settled.
+                    // or for the prompt or the text behind that, and stays in line until that
+                    // has settled.
                     t.is_held = true
                     r.abort_turn()
                     return false
@@ -235,8 +238,7 @@ priv fn put_mark(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike
     if !app.awaits_mark() || t.shown_mark != app.ai_mark || is_again && t.since_mark < QUEUE_TURNS { return }
     t.put_mark = app.ai_mark
     t.since_mark = 0
-    if !is_again && Mac.mark_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, app.ai_mark) { return }
-    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_HOTKEY, 0, app.ai_mark.to_i32(), 0) } }
+    Mac.mark_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, app.ai_mark, is_again)
 }
 
 /// Whether input has to wait for the prompt that was just opened. Gives its field the

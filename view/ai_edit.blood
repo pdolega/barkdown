@@ -79,17 +79,17 @@ priv fn draw_prompt(app: shrike.state.App, p: shrike.state.AiEdit, page_w: f32, 
     })
 }
 
-/// Where the prompt was until just now. A press from before the user could see that it is gone
-/// is not for the text that is there again.
-priv fn draw_prompt_gone(app: shrike.state.App, page_w: f32, mut v: ui.View<Msg>) {
-    let .Some(at) = app.ai_area else { return }
-    if app.ai_tall <= 0.0 { return }
-    let size = ui.Size { w: std.num.max(box_width(page_w), 0.0), h: app.ai_tall }
-    let place = shrike.state.PromptPlace.beside(at, size, ui.Size { w: page_w, h: app.page_h ?? v.vp().h - app.bars })
+/// Where the prompt was until just now, in a page with so much `beside` it. A press from before
+/// the user could see that it is gone is not for the text that is there again.
+priv fn draw_prompt_gone(app: shrike.state.App, beside: f32, mut v: ui.View<Msg>) {
+    let .Some(was) = app.ai_box else { return }
+    // The page may have moved meanwhile.
+    let left = std.num.max(was.x - beside, 0.0)
+    let top = std.num.max(was.y - TITLE_H - if app.config.tabs && app.files.len() > 1 { TAB_H } else { 0.0 }, 0.0)
     // No overlay: that would keep the keyboard from the text, and every press from the page.
     v.stack("gone", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("place", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: place.x, top: place.y } }) { mut v =>
-            v.spacer("panel", .Fixed(size.w), .Fixed(size.h))
+        v.col("place", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left, top } }) { mut v =>
+            v.spacer("panel", .Fixed(std.num.max(was.x + was.w - beside - left, 0.0)), .Fixed(was.h))
             v.on_input(|move ev| match ev.kind {
                 .Down { .. } => .Send(Msg.StayInField)
                 .Wheel { dy, .. } => .Send(Msg.Ai(.Roll { dy }))

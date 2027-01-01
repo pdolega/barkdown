@@ -138,7 +138,7 @@ pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.Ca
                     v.on_input(|move ev| if ev.kind is .Down { button: .Left, .. } { .Send(if ev.mods.shift && has_caret { to_end } else { below }) } else { .Pass })
                 }
                 // The scrollbar still works beside it.
-                if app.ai_edit is .Some(p) { draw_prompt(app, p, page_w, mut v) } else if app.ai_early { draw_prompt_gone(app, page_w, mut v) }
+                if app.ai_edit is .Some(p) { draw_prompt(app, p, page_w, mut v) } else if app.ai_early { draw_prompt_gone(app, side, mut v) }
                 draw_scrollbar(app, mut v)
                 if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.headings is .Some(h) { draw_headings(app, h, page_w, mut v) } else if app.palette is .Some(p) { draw_palette(app, p, page_w, mut v) } else if app.about { draw_about(app, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
                 // What it covers stays there for the first key after it.
@@ -160,7 +160,7 @@ priv fn bind_keys(app: shrike.state.App, mut v: ui.View<Msg>) {
     let cmd = ui.Mods { cmd: true }
     let cmd_shift = ui.Mods { cmd: true, shift: true }
     // No key has that: the loop puts it behind the input that waits, see `put_mark`.
-    if app.awaits_mark() { v.key(.Hotkey { id: app.ai_mark }, ui.Mods {}, Msg.CaughtUp) }
+    if app.awaits_mark() { for is_composing in [false, true] { v.key(.Hotkey { id: app.ai_mark * 2 + if is_composing { 1 } else { 0 } }, ui.Mods {}, Msg.CaughtUp { is_composing }) } }
     // Nothing moves behind a list of headings or commands, nor behind the page of shortcuts.
     if list_field(app) is .None && !app.shortcuts && app.ai_edit is .None {
         v.key(.Up, ui.Mods { opt: true }, Msg.Edit(.PrevBlock))

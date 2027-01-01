@@ -48,8 +48,9 @@ extern service Mac {
     /// another launch. Adds our items to the menu bar, too.
     fn setup_window(window: u64, name: [u8]) = "shrike_setup_window"
     /// Puts `mark` behind all input that macOS has for that window, as an event of that `kind`.
-    /// False when it has no queue for it.
-    fn mark_input(window: u64, kind: u32, mark: u32) -> bool = "shrike_mark_input"
+    /// Its number there is twice `mark`, and one more when an input method is at work by then.
+    /// With `at_once` nothing that still waits elsewhere comes before it.
+    fn mark_input(window: u64, kind: u32, mark: u32, at_once: bool) = "shrike_mark_input"
     /// Opens the file at `path` in the user's text editor. False when there is none.
     fn edit_text(path: [u8]) -> bool = "shrike_edit_text"
     /// Shows `keys`, written as in the config file, with the item that has this number.

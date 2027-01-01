@@ -37,8 +37,9 @@ pub enum Msg {
     ListRoll { top: f32 }
     /// A press on what cannot be chosen in it.
     StayInField
-    /// The mark behind the input that waited has come, see `put_mark`.
-    CaughtUp
+    /// The mark behind the input that waited has come, see `put_mark`. Whether an input
+    /// method was at work when that was put.
+    CaughtUp { is_composing: bool }
     /// Not closing after all.
     StayOpen
     /// The user has read the first problem with the config.

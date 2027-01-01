@@ -515,13 +515,26 @@ static void place_window(NSWindow *win, NSString *name) {
     }
 }
 
-// Puts `mark`, an event of that `kind`, behind all input that came so far for window `host`.
-// That may still be in the queue of macOS, which the window takes it from later. Then the mark
-// goes in there as an event of its own, and into the window's queue only when its turn comes.
-// False without a window that macOS has input for, as in the tests.
+// Whether an input method is at work in window `host`. Any view of that knows, and its own one
+// may not have the keyboard.
+static bool is_composing(uint64_t host) {
+    static NSView<NSTextInputClient> *view = nil;
+    if (!view) view = [[NSClassFromString(@"UiMetalView") alloc] initWithFrame:NSZeroRect];
+    [view setValue:@(host) forKey:@"shellHandle"];
+    return [view hasMarkedText];
+}
+
+// Puts `mark` into the window's own queue now. `ui` keeps only the newest of what an input
+// method shows, which may come behind the mark, so that has to tell.
+static void put_mark(uint64_t host, uint32_t kind, uint32_t mark) {
+    blood_ui_post_event(host, kind, 0, (int32_t)(mark * 2 + (is_composing(host) ? 1 : 0)), 0);
+}
+
+// Puts the mark behind what waits in the queue of macOS, which the window takes that from
+// later: as an event of its own, which goes into the window's queue when its turn comes.
 enum { MARK = 0x4d4b };
 
-static void post_mark(uint64_t host, uint32_t kind, uint32_t mark) {
+static void queue_mark(uint64_t host, uint32_t kind, uint32_t mark) {
     static id listener = nil;
     // Such an event has room for 32 bits only.
     static uint64_t to_host;
@@ -530,22 +543,25 @@ static void post_mark(uint64_t host, uint32_t kind, uint32_t mark) {
     of_kind = kind;
     if (!listener) listener = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskSystemDefined handler:^NSEvent *(NSEvent *e) {
         if (e.subtype != MARK) return e;
-        blood_ui_post_event(to_host, of_kind, 0, (int32_t)e.data1, 0);
+        put_mark(to_host, of_kind, (uint32_t)e.data1);
         return nil;
     }];
-    // Also has the queue take in what macOS already holds for it.
-    NSEventMask ours = NSEventMaskApplicationDefined | NSEventMaskSystemDefined | NSEventMaskAppKitDefined | NSEventMaskPeriodic;
-    if (![NSApp nextEventMatchingMask:NSEventMaskAny & ~ours untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO]) {
-        blood_ui_post_event(host, kind, 0, (int32_t)mark, 0);
-        return;
-    }
     [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeSystemDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:MARK data1:(NSInteger)mark data2:0] atStart:NO];
 }
 
-bool shrike_mark_input(uint64_t host, uint32_t kind, uint32_t mark) {
-    if (!app_window) return false;
-    @autoreleasepool { post_mark(host, kind, mark); }
-    return true;
+// Whether there is any. Has the queue take in what macOS already holds for it, too.
+static bool input_waits(void) {
+    NSEventMask ours = NSEventMaskApplicationDefined | NSEventMaskSystemDefined | NSEventMaskAppKitDefined | NSEventMaskPeriodic;
+    return [NSApp nextEventMatchingMask:NSEventMaskAny & ~ours untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO] != nil;
+}
+
+// Puts `mark`, an event of that `kind`, behind all input that came so far for window `host`.
+// There is no window that macOS has input for in the tests.
+void shrike_mark_input(uint64_t host, uint32_t kind, uint32_t mark, bool at_once) {
+    @autoreleasepool {
+        if (!at_once && app_window && input_waits()) queue_mark(host, kind, mark);
+        else put_mark(host, kind, mark);
+    }
 }
 
 // For the tests: does that without a window while a key waits in the queue of macOS, and
@@ -556,7 +572,8 @@ bool shrike_try_mark(uint64_t host, uint32_t kind, uint32_t mark) {
         // The queue is there only after somebody asked for it.
         (void)[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO];
         [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyUp location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"x" charactersIgnoringModifiers:@"x" isARepeat:NO keyCode:7] atStart:NO];
-        post_mark(host, kind, mark);
+        if (!input_waits()) return false;
+        queue_mark(host, kind, mark);
         bool had_key = false, waited = false;
         NSEvent *e;
         while ((e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES])) {

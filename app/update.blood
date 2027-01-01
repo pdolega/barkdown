@@ -2,7 +2,7 @@
 namespace shrike.app
 
 pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
-    if msg is .CaughtUp { return app.caught_up() }
+    if msg is .CaughtUp { is_composing } { return app.caught_up(is_composing) }
     let had_box = app.has_box()
     app.follow_edits()
     let is_query = msg is .Find(.Query { .. })
@@ -132,7 +132,7 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
         .StayInField => app.files[app.active].scroll.wait_for_focus()
         .StayOpen => app.leaving = .None
         // See `on`.
-        .CaughtUp => {}
+        .CaughtUp { .. } => {}
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
     }
 }

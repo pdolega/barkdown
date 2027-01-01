@@ -184,6 +184,7 @@ pub fn turn_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
 /// Takes note of where the text to be rewritten is now, for the prompt beside it. True
 /// when that is somewhere else than where it was drawn.
 fn place_prompt(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
+    if w.rect_of(shrike.view.prompt_box()) is .Some(box) { app.ai_box = .Some(box) }
     if app.ai_edit is .None { return false }
     // While it is not laid out, its height is not known.
     let tall = if w.rect_of(shrike.view.prompt_box()) is .Some(box) { box.h } else { app.ai_tall }

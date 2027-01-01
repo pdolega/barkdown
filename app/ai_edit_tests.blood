@@ -104,10 +104,8 @@ test "what is typed goes into the prompt as one line, and never into the text be
     assert draft_in(d) == "a b c"
 }
 /// All input has come that waited, as the loop tells after a press on the arrow.
-fn send_mark(mut d: Desk) {
-    shrike.app.on(mut d.app, .CaughtUp, mut ui.Cmds.new<shrike.view.Msg>())
-    assert asked(d) is .None
-    shrike.app.on(mut d.app, .CaughtUp, mut ui.Cmds.new<shrike.view.Msg>())
+fn send_mark(mut d: Desk, is_composing: bool = false) {
+    shrike.app.on(mut d.app, .CaughtUp { is_composing }, mut ui.Cmds.new<shrike.view.Msg>())
     settle(mut d)
 }
 test "Return and the arrow send it once, blanks are not sent" {
@@ -1275,6 +1273,47 @@ test "a press on the arrow sends nothing while an input method goes on, however 
         }
     }
 }
+test "a press on the arrow while an input method is at work sends nothing, however long that goes on" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (first, second) in [(0u64, 0u64), (62, 62), (126, 130), (140, 130), (155, 130)] {
+            for apart in [1u64, 2] {
+                let t = shrike.app.Turn {}
+                let h = held_before(true)?
+                defer h.r.close()
+                open_with(mut h, mut t, "exact")
+                let (x, y) = middle_of(mut h, shrike.view.prompt_arrow())
+                put(mut h, ui.engine.EV_MOVE, x, y)
+                turns(mut h, mut t)
+                let started = AiTool.started()
+                go_on_composing(mut h, "あ")
+                put(mut h, ui.engine.EV_DOWN, x, y)
+                put(mut h, ui.engine.EV_UP, x, y)
+                for (many, next) in [(first, "あい"), (second, "あいう")] {
+                    for k in 0..many { put(mut h, ui.engine.EV_MODS, 0, 0, if k % 2 == 0 { 2 } else { 0 }) }
+                    go_on_composing(mut h, next)
+                    turns(mut h, mut t, apart)
+                }
+                go_on_composing(mut h, "愛!")
+                turns(mut h, mut t, 14)
+                std.test.assert_eq("${first} ${second} ${apart}", AiTool.started(), started)
+                std.test.assert_eq("${first} ${second} ${apart}", if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "" }, "exact愛")
+            }
+        }
+    }
+}
+test "the mark tells whether an input method is at work behind a press on the arrow" {
+    for is_composing in [false, true] {
+        let d = prompt_for(THREE, 5, 8)
+        say(mut d, "x")
+        let arrow = rect(d, shrike.view.prompt_arrow())
+        click_xy(mut d, arrow.x + 10.0, arrow.y + 10.0)
+        send_mark(mut d, is_composing)
+        std.test.assert_eq("${is_composing}", asked(d) is .Some(_), !is_composing)
+        // Taken back for good.
+        send_mark(mut d)
+        std.test.assert_eq("${is_composing}", asked(d) is .Some(_), !is_composing)
+    }
+}
 test "a press in the field takes back one on the arrow that an input method went on behind" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         // With so much behind it the mark is handed over in a later turn.
@@ -1458,6 +1497,36 @@ test "a click that comes before the mark is for the text beside where the prompt
         }
     }
 }
+test "right behind the mark the place where the prompt was is the text's again" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["click", "early click", "keys"] {
+            let t = shrike.app.Turn {}
+            let h = held_before(true)?
+            defer h.r.close()
+            open_with(mut h, mut t, "ac")
+            let (x, y) = middle_of(mut h, shrike.view.prompt_field())
+            close_by_settings(mut h)
+            if way == "early click" {
+                put(mut h, ui.engine.EV_DOWN, x, y)
+                put(mut h, ui.engine.EV_UP, x, y)
+                put_text(mut h, "b")
+            }
+            // With so much before it the mark is not handed over in this turn.
+            for k in 0..64u64 { put(mut h, ui.engine.EV_MODS, 0, 0, if k % 2 == 0 { 2 } else { 0 }) }
+            turns(mut h, mut t, 1)
+            std.test.assert_eq(way, h.app.ai_early, true)
+            if way == "click" {
+                put(mut h, ui.engine.EV_DOWN, x, y)
+                put(mut h, ui.engine.EV_UP, x, y)
+            }
+            put_text(mut h, "x")
+            turns(mut h, mut t, 12)
+            put_text(mut h, "y")
+            turns(mut h, mut t)
+            std.test.assert_eq(way, h.app.file().doc.text, if way == "click" { "one\n\ntwo\n\nthreexy" } else { "one\n\nxy\n\nthree" })
+        }
+    }
+}
 test "the scrollbar works beside the prompt, which keeps what is in it" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for after_zoom in [false, true] {
@@ -1501,7 +1570,8 @@ fn close_by_settings(mut h: Held) {
 }
 test "a click where the prompt was until just now does nothing to the text below it" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for (x, y, is_done) in [(98.25f32, 210.0f32, false), (98.25, 210.0, true)] {
+        // A sidebar that comes at the same time moves the page.
+        for (x, y, is_done, beside) in [(98.25f32, 210.0f32, false, 0.0f32), (98.25, 210.0, true, 0.0), (243.25, 210.0, false, 205.0), (148.25, 210.0, false, 100.0)] {
             for wait in [0u64, 8] {
                 let t = shrike.app.Turn {}
                 let h = held_text("one\n\ntwo\n\n- [ ] task", 5, 8)
@@ -1513,17 +1583,18 @@ test "a click where the prompt was until just now does nothing to the text below
                     h.app.cancel_ai_edit()
                     turns(mut h, mut t, 12)
                 } else {
-                    let was = h.app.config.ai.clone()
-                    h.app.config.ai = shrike.config.AiSettings { provider: .Off }
-                    h.app.say_ai(h.app.recheck_ai_edit(was))
-                    shrike.app.redraw(mut h.r)
+                    if beside > 0.0 {
+                        h.app.config.sidebar = .Some(true)
+                        h.app.config.sidebar_width = .Some(beside.to_u64())
+                    }
+                    close_by_settings(mut h)
                 }
                 let (px, py) = ((x * 16.0).to_i32(), (y * 16.0).to_i32())
                 put(mut h, ui.engine.EV_DOWN, px, py)
                 turns(mut h, mut t, wait)
                 put(mut h, ui.engine.EV_UP, px, py)
                 turns(mut h, mut t, 12)
-                std.test.assert_eq("${is_done} ${wait}", h.app.file().doc.text, if is_done { "one\n\ntwo\n\n- [x] task" } else { "one\n\ntwo\n\n- [ ] task" })
+                std.test.assert_eq("${is_done} ${beside} ${wait}", h.app.file().doc.text, if is_done { "one\n\ntwo\n\n- [x] task" } else { "one\n\ntwo\n\n- [ ] task" })
                 // The text has the keyboard again.
                 if !is_done {
                     put_text(mut h, "z")
