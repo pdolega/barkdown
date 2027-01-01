@@ -83,9 +83,8 @@ pub fn App.turn_to(mut app: App, ix: u64) {
     if ix >= app.files.len() { return }
     if ix != app.active {
         // What was half done with the pointer or an input method stays behind.
-        app.files[app.active].dragging = false
-        app.files[app.active].pressed = .None
-        app.files[app.active].doc.compose("", 0)
+        app.files[app.active].let_go()
+        app.files[app.active].doc.compose("")
         app.files[app.active].close_language()
         app.active = ix
     }
@@ -94,19 +93,16 @@ pub fn App.turn_to(mut app: App, ix: u64) {
 
 /// Shows the next file in the list, or the one before, around its ends.
 pub fn App.step(mut app: App, forward: bool) {
-    let n = app.files.len()
-    app.switch_to((app.active + (if forward { 1 } else { n - 1 })) % n)
+    app.switch_to(around(app.active, app.files.len(), forward))
 }
 
-/// Takes the file at `ix` off the list. Its neighbour takes its place; after the
-/// last one a blank page does.
 /// Takes the file at `ix` off the list, shifting Back/Forward places in it by
 /// `shifts` when unsaved edits were dropped. Its neighbour takes its place;
 /// after the last one a blank page does.
 pub fn App.remove(mut app: App, ix: u64, shifts: Vec<shrike.document.Shift> = []) {
     app.follow_edits()
     let .Some(gone) = app.files.try_remove(ix) else { return }
-    app.trail.closed(gone, shifts)
+    app.trail.close(gone, shifts)
     for p in gone.pictures { app.free_picture(p) }
     if app.files.is_empty() {
         app.files.push(OpenFile { id: app.next_id, doc: shrike.document.Document.blank() })
@@ -129,6 +125,12 @@ priv fn page_changed(mut app: App) {
     app.files[app.active].scroll.wait_for_focus()
 }
 
+/// The press that was held is over.
+pub fn OpenFile.let_go(mut f: OpenFile) {
+    f.dragging = false
+    f.pressed = .None
+}
+
 /// Nothing was ever written on this page.
 pub fn OpenFile.is_untouched(f: OpenFile) -> bool { f.doc.file.path is .None && !f.doc.file.dirty }
 
@@ -140,7 +142,7 @@ pub fn OpenFile.is_safe(f: OpenFile) -> bool {
 
 /// What the file is called in the window.
 pub fn OpenFile.name(f: OpenFile) -> str {
-    if f.doc.file.path is .Some(p) { return shrike.paths.basename(p) }
+    if f.doc.file.path is .Some(p) { return std.path.file_name(p) ?? "" }
     if f.number > 1 { "Untitled ${f.number}" } else { "Untitled" }
 }
 
@@ -148,10 +150,10 @@ pub fn OpenFile.name(f: OpenFile) -> str {
 /// open file has the same name.
 pub fn App.folder_hint(app: App, ix: u64) -> str {
     let .Some(path) = app.files[ix].doc.file.path else { return "" }
-    let name = shrike.paths.basename(path)
+    let name = app.files[ix].name()
     let others: Vec<str> = []
     for i in 0..app.files.len() {
-        if i != ix && app.files[i].doc.file.path is .Some(p) && shrike.paths.basename(p) == name { others.push(shrike.paths.short_folder(p, app.home)) }
+        if i != ix && app.files[i].doc.file.path is .Some(p) && app.files[i].name() == name { others.push(shrike.paths.short_folder(p, app.home)) }
     }
     if others.is_empty() { "" } else { shrike.paths.unlike(shrike.paths.short_folder(path, app.home), others) }
 }

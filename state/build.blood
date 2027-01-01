@@ -1,30 +1,16 @@
 /// Which Shrike is running, as `build.sh` put it into the program.
 namespace shrike.state
 
-@derive(Eq, Show)
-pub struct Build {
-    /// Made for others from a version's tag; any other build is a source build.
-    pub released: bool = false
-    pub version: str = ""
-    /// How many commits led to it, so a later build has a higher one.
-    pub number: str = ""
-    /// The commit it was made from. Empty, like the date, when only
-    /// `blood build` ran: that cannot tell.
-    pub commit: str = ""
-    pub date: str = ""
-}
-
-/// Reads "released|version|number|commit|date"; the first is "yes" or "no".
-pub fn Build.from_text(text: str) -> Build {
+/// What there is to tell about a build, line by line: what it is, and the value. `text` is
+/// "released|version|number|commit|date". The first is "yes" when it was made for others
+/// from a version's tag; any other build is a source build. The number is how many commits
+/// led to it, so a later build has a higher one. The commit it was made from is empty, like
+/// the date, when only `blood build` ran: that cannot tell.
+pub fn build_lines(text: str) -> Vec<(str, str)> {
     let parts = text.trim().split("|")
-    if parts.len() != 5 { return Build {} }
-    Build { released: parts[0] == "yes", version: parts[1].clone(), number: parts[2].clone(), commit: parts[3].clone(), date: parts[4].clone() }
-}
-
-/// What there is to tell about it, line by line: what it is, and the value.
-pub fn Build.lines(b: Build) -> Vec<(str, str)> {
-    if b.released { return [("Version ", known(b.version)), ("Build ", known(b.number)), ("Date ", known(b.date))] }
-    [("Source build", ""), ("Commit ", known(b.commit)), ("Date ", known(b.date))]
+    if parts.len() != 5 { parts = ["", "", "", "", ""] }
+    if parts[0] == "yes" { return [("Version ", known(parts[1])), ("Build ", known(parts[2])), ("Date ", known(parts[4]))] }
+    [("Source build", ""), ("Commit ", known(parts[3])), ("Date ", known(parts[4]))]
 }
 
 priv fn known(text: str) -> str { if text.is_empty() { "not recorded" } else { text.clone() } }
@@ -44,14 +30,10 @@ pub fn App.show_about(mut app: App, on: bool) {
 pub fn App.show_shortcuts(mut app: App, on: bool) {
     if on {
         let ix = app.active
-        app.files[ix].dragging = false
-        app.files[ix].pressed = .None
-        app.files[ix].doc.compose("", 0)
+        app.files[ix].let_go()
+        app.files[ix].doc.compose("")
         app.scrollbar.held = .None
-        app.switcher = .None
-        app.headings = .None
-        app.palettes_behind.clear()
-        app.about = false
+        app.close_boxes()
     }
     app.shortcuts = on
     app.back_to_find = if on { .No } else { .Due }

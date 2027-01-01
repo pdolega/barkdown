@@ -4,9 +4,6 @@ namespace shrike.view
 priv const HEADINGS_W: f32 = 420.0
 /// Kept free beside it.
 priv const HEADINGS_SIDE: f32 = 16.0
-/// More headings than this move past as the choice does, and fewer do in a low
-/// window.
-priv const HEADING_ROWS: u64 = 10
 priv const HEADING_PAD: f32 = 10.0
 /// The dot of the current heading, and the level.
 priv const DOT_W: f32 = 14.0
@@ -28,56 +25,26 @@ priv fn draw_headings(app: shrike.state.App, h: shrike.state.Headings, page_w: f
     let look = app.look()
     let light = look.light
     let width = std.num.max(std.num.min(HEADINGS_W, page_w - 2.0 * HEADINGS_SIDE), 0.0)
-    let left = (page_w - width) / 2.0
-    let page_h = v.vp().h - app.bars
-    let rows_y = BOX_PAD + BOX_LINE + BOX_GAP
-    let row_h = RESULT_H + BOX_GAP
-    let room = page_h - BOX_TOP - rows_y - HINT_H - BOX_PAD
+    let room = v.vp().h - app.bars - AROUND_ROWS
+    let n = h.list.hits.len()
     // Room for two lines with a whole title in them is left in a low window, too.
-    let most = std.num.clamp(((room - whole_height(2)) / row_h).to_i64(), 1, HEADING_ROWS.to_i64()).to_u64()
-    let n = h.hits.len()
-    let count = std.num.min(n, most)
-    let top = std.num.clamp(h.top ?? (h.at - std.num.min(h.at, count / 2)).to_f32(), 0.0, (n - count).to_f32())
-    let first = top.to_u64()
-    v.stack("headings", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
-        // A press beside the box closes it.
-        v.on_click(Msg.Do(.JumpToHeading))
-        v.col("place", ui.Box { w: .Hug, h: .Hug, pad: top_left(left, BOX_TOP) }) { mut v =>
-            v.col("panel", box_panel(width, look, mut v)) { mut v =>
-                v.row("top", ui.Box { w: .Fill, h: .Fixed(BOX_LINE), gap: 4.0, align: .Center }) { mut v =>
-                    v.system_symbol("glass", "magnifyingglass", GLASS_W, 12.0, 2, .Color { color: muted(light) })
-                    v.decorative()
-                    v.field("q", "Search headings", h.query, box_field(h.query, look, mut v), |move text| Msg.HeadingsQuery { text })
-                    keep_shortcuts(app, mut v)
-                    v.on_key(.Up, ui.Mods {}, Msg.HeadingsStep { down: false })
-                    v.on_key(.Down, ui.Mods {}, Msg.HeadingsStep { down: true })
-                    v.on_key(.Enter, ui.Mods {}, Msg.HeadingsGo { at: .None })
-                    v.on_key(.Escape, ui.Mods {}, Msg.Do(.JumpToHeading))
-                    // Enter is for the choice, so no heading gets the keyboard.
-                    v.on_key(.Tab, ui.Mods {}, Msg.StayInField)
-                    v.on_key(.Tab, ui.Mods { shift: true }, Msg.StayInField)
-                    if !h.query.is_empty() { v.text("count", "${n} / ${h.all.len()}", v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, STATUS_PT), pad: ui.Insets.xy(6.0, 0.0) })) }
-                }
-                let pointed = h.at
-                for i in first..first + count {
-                    draw_heading(h, i, width, look, mut v)
-                    if v.is_hovered(headings_box().index(i)) { pointed = i }
-                }
-                if n == 0 { v.text("none", h.empty_text(), v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, LIST_PT), pad: ui.Insets.xy(HEADING_PAD, 6.0) })) }
-                let lines = (std.num.max(room - count.to_f32() * row_h - whole_height(0), 0.0) / WHOLE_LINE).to_u64()
-                let is_seen = n > 0 && h.at >= first && h.at < first + count
-                draw_whole(h, [if is_seen { h.at } else { pointed }, pointed], width, std.num.max(lines, 1), look, mut v)
-                draw_heading_keys(width, look, mut v)
-            }
-            // Nothing in here reaches what is behind, and the field keeps the keyboard.
-            v.on_input(|move ev| match ev.kind {
-                .Wheel { dy, .. } => .Send(Msg.HeadingsRoll { top: std.num.clamp(top + dy / row_h, 0.0, (n - count).to_f32()) })
-                .Down { button: .Left, .. } => .Send(Msg.StayInField)
-                // To take it would give the box the keyboard.
-                .Down { .. } => .Pass
-                _ => .Take
-            })
+    draw_list_box("headings", .JumpToHeading, h.list, room - whole_height(2), width, page_w, look, mut v) { mut v, first, count =>
+        v.row("top", ui.Box { w: .Fill, h: .Fixed(BOX_LINE), gap: 4.0, align: .Center }) { mut v =>
+            v.system_symbol("glass", "magnifyingglass", GLASS_W, 12.0, 2, .Color { color: muted(light) })
+            v.decorative()
+            draw_list_field("Search headings", h.list.query, .JumpToHeading, app, mut v)
+            if !h.list.query.is_empty() { v.text("count", "${n} / ${h.all.len()}", v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, STATUS_PT), pad: ui.Insets.xy(6.0, 0.0) })) }
         }
+        let pointed = h.list.at
+        for i in first..first + count {
+            draw_heading(h, i, width, look, mut v)
+            if v.is_hovered(headings_box().index(i)) { pointed = i }
+        }
+        if n == 0 { v.text("none", h.empty_text(), v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, LIST_PT), pad: ui.Insets.xy(HEADING_PAD, 6.0) })) }
+        let lines = (std.num.max(room - count.to_f32() * (RESULT_H + BOX_GAP) - whole_height(0), 0.0) / WHOLE_LINE).to_u64()
+        let is_seen = n > 0 && h.list.at >= first && h.list.at < first + count
+        draw_whole(h, [if is_seen { h.list.at } else { pointed }, pointed], width, std.num.max(lines, 1), look, mut v)
+        draw_heading_keys(width, look, mut v)
     }
 }
 
@@ -97,27 +64,19 @@ priv fn heading_font(strong: bool, look: shrike.state.Look) -> ui.Font { mono_fo
 /// there, the fill that it is chosen.
 priv fn draw_heading(h: shrike.state.Headings, i: u64, width: f32, look: shrike.state.Look, mut v: ui.View<Msg>) {
     let light = look.light
-    let heading = h.all[h.hits[i]]
-    let is_current = h.current == .Some(h.hits[i])
+    let heading = h.all[h.list.hits[i]]
+    let is_current = h.current == .Some(h.list.hits[i])
     let font = heading_font(is_current, look)
     let (indent, cells) = title_room(heading, width, font, mut v)
-    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(RESULT_H), align: .Center, pad: ui.Insets.xy(HEADING_PAD, 0.0), style: choice_style(i == h.at, look, mut v) }) { mut v =>
-        v.on_click(Msg.HeadingsGo { at: .Some(i) })
-        // A press that ends elsewhere leaves it the keyboard for a moment. Its keys are
-        // for the choice, too.
-        v.on_key(.Enter, ui.Mods {}, Msg.HeadingsGo { at: .None })
-        v.on_key(.Space, ui.Mods {}, Msg.StayInField)
-        v.on_key(.Up, ui.Mods {}, Msg.HeadingsStep { down: false })
-        v.on_key(.Down, ui.Mods {}, Msg.HeadingsStep { down: true })
-        // A screen reader gets all of it, and what is only to be seen.
-        v.describe(if i == h.at { ui.SELECTED } else { 0u8 }, h.spoken(i))
-        let ink = if is_current { strong(light) } else if i == h.at { paper(light) } else { quoted(light) }
+    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(RESULT_H), align: .Center, pad: ui.Insets.xy(HEADING_PAD, 0.0), style: choice_style(i == h.list.at, look, mut v) }) { mut v =>
+        row_acts(i, i == h.list.at, h.spoken(i), mut v)
+        let ink = if is_current { strong(light) } else if i == h.list.at { paper(light) } else { quoted(light) }
         v.text_box("dot", if is_current { "●" } else { "" }, .Fixed(DOT_W), .Hug, v.style(ui.Style { color: .Some(ink), font: bar_font(look, 9.0) }))
         v.text_box("level", "H${heading.level}", .Fixed(LEVEL_W), .Hug, v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, HINT_PT) }))
         v.spacer("indent", .Fixed(indent), .Fixed(1.0))
         if heading.title.is_empty() { v.text("title", ui.tokens.fit(shrike.state.NO_TITLE, cells, .Right), v.style(ui.Style { color: .Some(faint(light)), font })) } else {
             let title = ui.tokens.fit(heading.title, cells, .Right)
-            let found = shrike.document.matches(title, h.query, 1)
+            let found = shrike.document.matches(title, h.list.query, 1)
             let (from, to) = if found.is_empty() { (title.len(), title.len()) } else { found[0] }
             v.text("title", title[0..from], v.style(ui.Style { color: .Some(ink), font }))
             if from < to {
@@ -148,7 +107,7 @@ priv fn whole_height(lines: u64) -> f32 { lines.to_f32() * WHOLE_LINE + 8.0 }
 /// list had to shorten. They are under it, so no heading is hidden, and take `most`
 /// lines at most.
 priv fn draw_whole(h: shrike.state.Headings, rows: [u64], width: f32, most: u64, look: shrike.state.Look, mut v: ui.View<Msg>) {
-    if h.hits.is_empty() { return }
+    if h.list.hits.is_empty() { return }
     let short = [i for i in rows if is_shortened(h, i, width, look, mut v)]
     if short.len() == 2 && short[0] == short[1] { short.truncate(1) }
     if short.is_empty() { return }
@@ -159,8 +118,8 @@ priv fn draw_whole(h: shrike.state.Headings, rows: [u64], width: f32, most: u64,
         // The rows already say it.
         v.decorative()
         for i in short {
-            let is_choice = i == h.at
-            let lines = wrapped(h.all[h.hits[i]].title, cells, if is_choice && short.len() == 2 { std.num.max(left / 2, 1) } else { left })
+            let is_choice = i == h.list.at
+            let lines = wrapped(h.all[h.list.hits[i]].title, cells, if is_choice && short.len() == 2 { std.num.max(left / 2, 1) } else { left })
             left -= std.num.min(lines.len(), left)
             v.col(if is_choice { "chosen" } else { "pointed" }, ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 for k in 0..lines.len() { v.text_box("line${k}", lines[k], .Fill, .Fixed(WHOLE_LINE), v.style(ui.Style { color: .Some(if is_choice { paper(look.light) } else { muted(look.light) }), font })) }
@@ -170,8 +129,8 @@ priv fn draw_whole(h: shrike.state.Headings, rows: [u64], width: f32, most: u64,
 }
 
 priv fn is_shortened(h: shrike.state.Headings, i: u64, width: f32, look: shrike.state.Look, mut v: ui.View<Msg>) -> bool {
-    let heading = h.all[h.hits[i]]
-    heading.title.str_width() > title_room(heading, width, heading_font(h.current == .Some(h.hits[i]), look), mut v).1
+    let heading = h.all[h.list.hits[i]]
+    heading.title.str_width() > title_room(heading, width, heading_font(h.current == .Some(h.list.hits[i]), look), mut v).1
 }
 
 /// `text` in lines of at most `cells` characters; one that takes more than `most`

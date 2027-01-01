@@ -5,7 +5,6 @@ namespace shrike.layout
 
 /// One line of source, styled.
 priv struct SourceLine {
-    start: u64
     /// ATX heading level, 0 for body text.
     level: u64 = 0
     /// It starts a list item.
@@ -24,7 +23,7 @@ priv const MONO: shrike.blocks.RunStyle = shrike.blocks.RunStyle { mono: true }
 /// One line of `text` (`at..end`) styled, updating `in_fence` and `in_item`.
 priv fn source_line_at(text: str, at: u64, end: u64, code: bool, mut in_fence: bool, mut in_item: bool) -> SourceLine {
     let cap = if end > at { std.num.min((end - at) / 4 + 2, 64) } else { 0 }
-    let line = SourceLine { start: at, pieces: Vec.with_capacity<Piece>(cap) }
+    let line = SourceLine { pieces: Vec.with_capacity<Piece>(cap) }
     if !code && shrike.source.is_fence(text, at, end) {
         in_fence = !in_fence
         push_words(mut line.pieces, text[at..end], Piece { text: "", style: MONO, ink: .Mark })
@@ -35,18 +34,18 @@ priv fn source_line_at(text: str, at: u64, end: u64, code: bool, mut in_fence: b
         let body = shrike.source.text_start(text, at, end)
         // Past the space that belongs to the last `>`.
         let quoted = push_quotes(mut line.lead, text, at, end)
-        let mark = shrike.source.list_mark(text, shrike.source.quote_end(text, at, end), end)
+        let mark = shrike.source.list_mark(text, quoted, end)
         line.is_item = mark is .Some(_)
         // A table lines up only in mono.
         let is_row = body < end && text.byte(body) == '|'
         // Further paragraphs of an item are indented to stay under its text.
         if line.is_item { in_item = true } else if body == quoted && body < end { in_item = false }
         if line.is_item || in_item && line.level == 0 {
-            push_marker(mut line.lead, text, mark, quoted, std.num.max(body, quoted), end)
+            push_marker(mut line.lead, text, mark, quoted, body)
         } else {
-            push_marker(mut line.pieces, text, mark, quoted, std.num.max(body, quoted), end)
+            push_marker(mut line.pieces, text, mark, quoted, body)
         }
-        push_styled(mut line.pieces, text, std.num.max(body, quoted), end, shrike.blocks.RunStyle { bold: line.level > 0, mono: is_row })
+        push_styled(mut line.pieces, text, body, end, shrike.blocks.RunStyle { bold: line.level > 0, mono: is_row })
         line.is_blank = line.pieces.is_empty() && !line.is_item
     }
     line
@@ -60,14 +59,14 @@ priv fn push_quotes(mut out: Vec<Piece>, text: str, at: u64, end: u64) -> u64 {
     while from < last {
         let to = shrike.source.skip_spaces(text, from, last) + 1
         if to < end && text.byte(to) == ' ' { to += 1 }
-        out.push(Piece { text: text[from..to].clone(), ink: .Quote })
+        out.push(Piece { text: text[from..to].clone(), ink: .Quote, w: QUOTE_INDENT })
         from = to
     }
     from
 }
 
 /// The other markers before the line's own text, its bullet apart from the rest.
-priv fn push_marker(mut out: Vec<Piece>, text: str, mark: Option<shrike.source.ListMark>, at: u64, body: u64, end: u64) {
+priv fn push_marker(mut out: Vec<Piece>, text: str, mark: Option<shrike.source.ListMark>, at: u64, body: u64) {
     // Mono with any font: each marker is as wide as its characters are there,
     // which is where the rendered list puts its text.
     let faint = Piece { text: "", style: MONO, ink: .Mark }
@@ -87,12 +86,8 @@ priv fn push_styled(mut out: Vec<Piece>, text: str, from: u64, to: u64, style: s
     let done = from
     let i = from
     while i < to {
-        if text.byte(i) == '\\' {
-            i += 2
-            continue
-        }
         let .Some(p) = shrike.source.pair_at(text, from, i, to) else {
-            i += 1
+            i += shrike.source.step_over(text, i)
             continue
         }
         push_words(mut out, text[done..p.open], plain)

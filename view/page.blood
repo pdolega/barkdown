@@ -84,15 +84,13 @@ pub fn page_tail(window_h: f32) -> f32 { TOP_PAD + window_h * EMPTY }
 /// How far below the upper end of the column the first block is.
 pub fn page_top(f: shrike.state.OpenFile) -> f32 { TOP_PAD + find_room(f) }
 
-pub fn draw(app: shrike.state.App, mut v: ui.View<Msg>) { let _ = draw_noting(app, mut v) }
-
-/// Draws the window. Answers how tall the blocks came out that were drawn.
-pub fn draw_noting(app: shrike.state.App, mut v: ui.View<Msg>) -> Vec<shrike.state.Drawn> {
+pub fn draw(app: shrike.state.App, mut v: ui.View<Msg>) {
     let diagrams: Vec<shrike.state.CachedDiagram> = []
-    draw_noting_with(app, mut diagrams, mut v)
+    let _ = draw_noting_with(app, mut diagrams, mut v)
 }
 
-/// Draws the window, also collecting newly laid-out Mermaid scenes for caching.
+/// Draws the window. Answers how tall the blocks came out that were drawn, and
+/// collects the newly laid-out Mermaid scenes for caching.
 pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.CachedDiagram>, mut v: ui.View<Msg>) -> Vec<shrike.state.Drawn> {
     let look = app.look()
     bind_keys(app, mut v)
@@ -104,7 +102,8 @@ pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.Ca
     let drawn: Vec<shrike.state.Drawn> = []
     v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(bg(look.light)) }) }) { mut v =>
         draw_title(app, mut v)
-        if app.has_tabs() { draw_tabs(app, mut v) }
+        // Tabs that name just the one file would repeat the title.
+        if app.config.tabs && app.files.len() > 1 { draw_tabs(app, mut v) }
         v.row("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             if side > 0.0 { draw_sidebar(app, side, mut v) }
             v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -117,7 +116,7 @@ pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.Ca
                 // starts a little beside the text.
                 let (outside, inside) = if reading { (0.0f32, margin) } else { (margin, 0.0f32) }
                 v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(outside, 0.0) }) { mut v =>
-                    noting(v.open_col("blocks", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug, pad: ui.Insets { left: inside, top, right: inside, bottom: if reading { TOP_PAD } else { 0.0 }, specified: true } }), mut v) { mut v =>
+                    noting(v.open_col("blocks", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug, pad: ui.Insets { left: inside, top, right: inside, bottom: if reading { TOP_PAD } else { 0.0 } } }), mut v) { mut v =>
                         page = draw_blocks(app, width, top, mut drawn, mut diagrams, mut v)
                         // While writing it is a node of its own, for Shift+click.
                         if !reading {
@@ -272,7 +271,7 @@ priv fn draw_rendered(app: shrike.state.App, ix: u64, width: f32, mut diagrams: 
     let h: f32 = 0.0
     // The space between blocks is the block's own bottom padding, so a click
     // there lands in the block above instead of in a dead strip.
-    noting(v.open_col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(space) }), mut v) { mut v =>
+    noting(v.open_col_ix(ix, ui.Box { w: .Fill, pad: ui.Insets { bottom: space } }), mut v) { mut v =>
         if !is_marked(app, ix) {
             h = ink.render(move node, Spot { width }, mut v)
         } else {
@@ -294,7 +293,7 @@ priv fn draw_edited(app: shrike.state.App, e: shrike.document.Editor, width: f32
     let look = app.look()
     let last = e.last_block()
     let h = space_after(app, last)
-    let area = ui.Box { w: .Fill, pad: bottom_pad(h) }
+    let area = ui.Box { w: .Fill, pad: ui.Insets { bottom: h } }
     // HTML, and code that is only indented, whose area is not a code editor.
     let plain = e.is_code() || !e.is_gap() && e.block == last && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].kind is .Code | .Diagram | .Raw
     let language = app.file().doc.language(e.block)
@@ -302,6 +301,8 @@ priv fn draw_edited(app: shrike.state.App, e: shrike.document.Editor, width: f32
     let is_covered = app.headings is .Some(_) && app.file().language_field() is .Some(l) && !l.is_new
     let field: Option<view shrike.state.LanguageField> = if is_covered { .None } else { app.file().language_field() }
     let layout = if last > e.block { lay_out_blocks(app.file(), e, h, look, width, mut v) } else { lay_out(e, language, look, width, plain, mut v) }
+    layout.caret_row = shrike.layout.row_of(layout.rows, e.sel.caret)
+    layout.caret_x = x_of(layout.rows[layout.caret_row], e.sel.caret, look, mut v)
     layout.goal_x = app.file().goal_x ?? layout.caret_x
     if layout.caret_row + 1 == layout.rows.len() { layout.below = offset_beside(app.file().doc, true, layout.goal_x, look, width, mut v) }
     if layout.caret_row == 0 { layout.above = offset_beside(app.file().doc, false, layout.goal_x, look, width, mut v) }
@@ -336,5 +337,3 @@ priv fn own_pictures(app: shrike.state.App, ix: u64, width: f32) -> Vec<(u64, ui
     }
     out
 }
-
-priv fn bottom_pad(h: f32) -> ui.Insets { ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: h, specified: true } }

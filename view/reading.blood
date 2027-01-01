@@ -20,16 +20,17 @@ pub fn mark_id(ix: u64, k: u64) -> ui.Id { block_id(ix).child("marked").child("m
 /// below its upper end.
 priv fn reading_reply(app: shrike.state.App, pages: Vec<PageBlock>, margin: f32, end: f32, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     let doc = app.file().doc
-    let left = ev.x - margin
     if pages.is_empty() { return .Pass }
     let k = pages.find_index({ p => p.top > ev.y }) ?? pages.len()
     let page = pages[std.num.max(k, 1) - 1]
-    let link = shrike.layout.link_at_point(page.rows, left, ev.y - page.top)
+    let (left, down) = (ev.x - margin, ev.y - page.top)
+    let link = shrike.layout.link_at_point(page.rows, left, down)
+    let at = shrike.layout.source_at_point(page.rows, left, down) ?? doc.blocks[page.ix].start
+    let to = Msg.Read(.To { at, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y })
     match ev.kind {
         .Down { button: .Left, clicks } => {
-            let at = offset_in(doc, page, left, ev.y)
             // Without a caret to select from, Shift changes nothing.
-            if ev.mods.shift && doc.editor is .Some(_) { return .Send(if ev.y >= end { Msg.Read(.ToEnd) } else { Msg.Read(.To { at, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }) }) }
+            if ev.mods.shift && doc.editor is .Some(_) { return .Send(if ev.y >= end { Msg.Read(.ToEnd) } else { to }) }
             // The first click left the caret here, unless its link led elsewhere.
             let is_double = clicks > 1 && !has_selection(doc) && doc.focus() == .Some(page.ix)
             if !is_double { return .Send(Msg.Read(.From { at, x: ev.x, y: ev.y })) }
@@ -39,7 +40,7 @@ priv fn reading_reply(app: shrike.state.App, pages: Vec<PageBlock>, margin: f32,
         }
         .Move if app.file().dragging => {
             if app.file().pressed is .Some((x, y)) && (ev.x - x).abs() < SHAKE && (ev.y - y).abs() < SHAKE { return .Take }
-            .Send(Msg.Read(.To { at: offset_in(doc, page, left, ev.y), x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }))
+            .Send(to)
         }
         .Move => hover_reply(app.hover, link)
         .Leave => hover_reply(app.hover, .None)
@@ -61,11 +62,6 @@ priv fn reading_reply(app: shrike.state.App, pages: Vec<PageBlock>, margin: f32,
 }
 
 priv fn has_selection(doc: shrike.document.Document) -> bool { doc.editor is .Some(e) && e.has_selection() }
-
-/// The document offset of what is drawn at a point of the column.
-priv fn offset_in(doc: shrike.document.Document, page: PageBlock, x: f32, y: f32) -> u64 {
-    shrike.layout.source_at_point(page.rows, x, y - page.top) ?? doc.blocks[page.ix].start
-}
 
 /// What is selected, when that reaches into block `ix`.
 priv fn selected_in(doc: shrike.document.Document, ix: u64) -> Option<(u64, u64)> {
@@ -98,45 +94,40 @@ priv struct Copying {
     hi: u64
     out: str = ""
     any: bool = false
-    /// The line being added: what sets it apart from the one before, and whether
-    /// anything of it was taken or, taken or not, is drawn on it yet.
-    apart: str = "\n"
-    taken: bool = false
+    /// The line being added: what is still to set it apart from the one before, and
+    /// whether anything is drawn on it yet, taken or not.
+    apart: str = ""
     begun: bool = false
 }
 
 priv fn Copying.new_line(mut c: Copying, apart: str) {
-    c.apart = apart.clone()
-    c.taken = false
+    c.apart = if c.any { apart.clone() } else { "" }
     c.begun = false
 }
 
 priv fn Copying.take(mut c: Copying, text: str) {
-    if !c.taken && c.any {
-        let apart = c.apart.clone()
-        c.out.push(apart)
-    }
-    c.taken = true
-    c.any = true
+    c.out.push(std.mem.take(mut c.apart))
     c.out.push(text)
+    c.any = true
 }
 
-/// Takes what is selected of `text`, which is just so in the document at `at`.
+/// Takes what is selected of `text`, which is just so in the document at `at`. An empty
+/// line or cell is taken when that place is selected.
 priv fn Copying.take_plain(mut c: Copying, text: str, at: u64) {
-    let (from, to) = (std.num.max(c.lo, at), std.num.min(c.hi, at + text.len()))
+    let (from, to) = (std.num.max(c.lo, at), std.num.min(c.hi, at + std.num.max(text.len(), 1)))
     // As long as in the source need not mean the same letters.
     if from < to { c.take(text[text.floor_char_boundary(from - at)..text.floor_char_boundary(to - at)]) }
 }
 
-priv fn Copying.add(mut c: Copying, node: shrike.blocks.Node) {
-    match node {
-        .Heading { runs, .. } | .Para { runs } => c.add_runs(runs, "\n")
-        .Code { text, lines, .. } => c.add_lines(if text.ends_with("\n") { text[0..text.len() - 1] } else { text }, lines)
+priv fn Copying.add(mut c: Copying, move node: shrike.blocks.Node) {
+    match move node {
+        .Heading { runs, .. } | .Para { runs } => c.add_runs(move runs, "\n")
+        .Code { text, lines, .. } => c.add_lines(if text.ends_with("\n") { text[0..text.len() - 1] } else { text[0..] }, lines)
         .Raw { text, lines } => c.add_lines(text.trim_end(), lines)
         // A drawing is taken whole or not at all. One that cannot be drawn is code.
         .Diagram { text, lines, .. } => {
             let b = c.pen.app.file().doc.blocks[c.pen.block]
-            let code = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
+            let code = if text.ends_with("\n") { text[0..text.len() - 1] } else { text[0..] }
             // All of it reads the same either way, but for blank lines at its end.
             if c.lo <= b.start && c.hi >= b.end && code.len() == code.trim_end().len() { return c.add_lines(code, lines) }
             let _ = diagram_scene(text, diagram_style(true, std.f32.MAX)) catch {
@@ -147,19 +138,15 @@ priv fn Copying.add(mut c: Copying, node: shrike.blocks.Node) {
             if src.start < c.hi && src.end > c.lo { c.take(text.trim_end()) }
         }
         .Rule => ()
-        .Quote { children } => for child in children { c.add(child) }
-        .List { items, .. } => for item in items { for child in item.children { c.add(child) } }
+        .Quote { children } => for child in move children { c.add(move child) }
+        .List { items, .. } => for item in move items { for child in move item.children { c.add(move child) } }
         .Table { rows, .. } => {
             let columns = rows.fold(0u64) { most, row => std.num.max(most, row.len()) }
-            for row in rows { for ci in 0..columns {
-                let apart = if ci > 0 { "\t" } else { "\n" }
-                if ci < row.len() && !row[ci].runs.is_empty() {
-                    c.add_runs(row[ci].runs, apart)
-                    continue
-                }
-                c.new_line(apart)
-                let at = c.pen.block_start() + row[std.num.min(ci, row.len() - 1)].start
-                if at >= c.lo && at < c.hi { c.take("") }
+            for row in move rows { for ci in 0..columns {
+                let runs = if ci < row.len() { std.mem.take(mut row[ci].runs) } else { [] }
+                let is_empty = runs.is_empty()
+                c.add_runs(move runs, if ci > 0 { "\t" } else { "\n" })
+                if is_empty { c.take_plain("", c.pen.block_start() + row[std.num.min(ci, row.len() - 1)].start) }
             } }
         }
     }
@@ -167,23 +154,17 @@ priv fn Copying.add(mut c: Copying, node: shrike.blocks.Node) {
 
 /// Lines of code, each at its place in the source.
 priv fn Copying.add_lines(mut c: Copying, text: str, lines: Vec<u64>) {
-    let (k, from) = (0u64, 0u64)
-    while from <= text.len() {
-        let end = shrike.source.line_end(text, from)
-        let at = c.pen.line_at(lines, k)
+    let k: u64 = 0
+    for line in std.text.split_views(text, "\n") {
         c.new_line("\n")
-        if end > from { c.take_plain(text[from..end], at) } else if at >= c.lo && at < c.hi { c.take("") }
-        from = end + 1
+        c.take_plain(line, c.pen.line_at(lines, k))
         k += 1
     }
 }
 
-priv fn Copying.add_runs(mut c: Copying, runs: Vec<shrike.blocks.Run>, apart: str) {
+priv fn Copying.add_runs(mut c: Copying, move runs: Vec<shrike.blocks.Run>, apart: str) {
     c.new_line(apart)
-    for run in runs {
-        // Its alt text stands for a picture that is not loaded.
-        if run.image is .Some(target) && c.pen.picture(target) is .None { for r in run.alt { c.add_run(r) } } else { c.add_run(run) }
-    }
+    for run in c.pen.without_missing_pictures(move runs) { c.add_run(run) }
 }
 
 priv fn Copying.add_run(mut c: Copying, run: shrike.blocks.Run) {
@@ -192,7 +173,8 @@ priv fn Copying.add_run(mut c: Copying, run: shrike.blocks.Run) {
     let skip = if c.begun || run.image is .Some(_) { 0 } else { std.text.skip_bytes(run.text, 0) { b => b == ' ' || b == '\t' } }
     if skip == run.text.len() && run.image is .None { return }
     c.begun = true
-    if run.image is .Some(target) && c.pen.picture(target) is .Some(p) && !p.id.is_none() { return }
+    // Its picture is drawn, not its text.
+    if run.image is .Some(_) { return }
     let at = c.pen.block_start() + run.src.start
     if run.is_plain() { return c.take_plain(run.text[skip..], at + skip) }
     // Written in another way than it reads: all or nothing.
@@ -212,14 +194,14 @@ priv fn draw_marks(app: shrike.state.App, ix: u64, rows: Vec<shrike.layout.Rende
     let doc = app.file().doc
     let light = app.look().light
     let .Some((lo, hi)) = selected_in(doc, ix) else { return }
-    let is_match = if app.file().find is .Some(find) { find.is_showing(doc) } else { false }
+    let is_match = app.file().find is .Some(find) && find.is_showing(doc)
     let style = v.style(if is_match { ui.Style { bg: .Some(mark_tint(light)), border: .Some(mark_edge(light)), border_w: 1.0, radius: 4.0 } } else { ui.Style { bg: .Some(select_tint(light)) } })
     let boxes = shrike.layout.marked(rows, lo, hi, is_match)
     v.stack("marks", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         for k in 0..boxes.len() {
             // The outline stands a little off the letters.
-            let b = if is_match { ui.Rect.new(boxes[k].x - 2.0, boxes[k].y + 1.0, boxes[k].w + 4.0, boxes[k].h - 2.0) } else { boxes[k] }
-            v.col_ix(k, ui.Box { w: .Hug, h: .Hug, pad: top_left(b.x, b.y) }) { mut v => v.rect("m", ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), style }) }
+            let b = if is_match { boxes[k].inset_xy(-2.0, 1.0) } else { boxes[k] }
+            v.col_ix(k, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: b.x, top: b.y } }) { mut v => v.rect("m", ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), style }) }
         }
     }
 }

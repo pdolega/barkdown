@@ -5,10 +5,11 @@ namespace shrike.app
 /// Does one piece of queued work. Clipboard work needs the window and is done
 /// by the loop.
 pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys.Fs, ui.desktop.Host } {
-    match job.work {
-        .ReadClipboard | .WriteClipboard(_) => return
-        .Open(token) => {
-            let behind = app.take_palette_behind(token)
+    match (job.work, app.find_file(job.file)) {
+        (.ReadClipboard | .WriteClipboard(_), _) => return
+        (.Open(token), _) => {
+            // Not there when something else has closed the box since.
+            let behind = app.palettes_behind.remove(token)
             let picked = ask_open(mut app)
             let opened = open_paths(mut app, picked)
             if !opened && behind is .Some(saved) { app.reopen_palette(move saved, shrike.view.palette_field()) }
@@ -16,30 +17,26 @@ pub fn perform(mut app: shrike.state.App, job: shrike.state.Job) needs { std.sys
             app.files[app.active].scroll.wait_for_focus()
             return
         }
-        .Go { back } => return go(mut app, back)
-        .Close => return leave(mut app, .Some(job.file))
-        .Quit => return leave(mut app, .None)
-        .SaveFirst => return save_asked(mut app)
-        .DropText => return drop_asked(mut app)
-        .Save | .SaveAs | .KeepMine | .LoadTheirs | .FollowLink(_) => ()
-    }
-    // The file may have been closed since.
-    let .Some(ix) = app.find_file(job.file) else { return }
-    match job.work {
-        .Save => save(mut app, ix)
-        .SaveAs => save_as(mut app, ix)
-        .KeepMine => save(mut app, ix, true)
-        .LoadTheirs => {
+        (.Go { back }, _) => return app.go(back) { mut a, path => open(mut a, path).is_empty() }
+        (.Close, _) => return leave(mut app, .Some(job.file))
+        (.Quit, _) => return leave(mut app, .None)
+        (.SaveFirst, _) => return save_asked(mut app)
+        (.DropText, _) => return drop_asked(mut app)
+        // The file has been closed since.
+        (_, .None) => return
+        (.Save, .Some(ix)) => save(mut app, ix)
+        (.SaveAs, .Some(ix)) => save_as(mut app, ix)
+        (.KeepMine, .Some(ix)) => save(mut app, ix, true)
+        (.LoadTheirs, .Some(ix)) => {
             let taken = app.files[ix].doc.take_file()
             if taken { followed_file(mut app.files[ix]) }
             tell(mut app, ix, if taken { "Loaded the file - Cmd+Z brings yours back" } else { "The file cannot be read as text" })
         }
-        .FollowLink(target) => {
+        (.FollowLink(target), .Some(ix)) => {
             let here = app.here()
             follow_link(mut app, ix, target)
             let _ = app.departed(move here)
         }
-        _ => ()
     }
     // Any of these may have settled the file a close is waiting for.
     go_on_leaving(mut app)
@@ -55,7 +52,7 @@ pub fn paste(mut app: shrike.state.App, file: u64, text: str) {
         app.files[ix].type_language(text)
     } else {
         app.files[ix].close_language()
-        let _ = app.files[ix].doc.paste(text)
+        app.files[ix].doc.paste(text)
     }
     // A pointer that was selecting has nothing left to go on from.
     app.files[ix].dragging = false
@@ -87,15 +84,6 @@ priv fn open_paths(mut app: shrike.state.App, paths: Vec<str>) -> bool needs { s
     first is .Some(_)
 }
 
-/// Goes to where the user jumped from, or forward again, and opens the file there if
-/// that was closed since. One that cannot be opened is left out.
-priv fn go(mut app: shrike.state.App, back: bool) needs { std.sys.Fs } {
-    let here = app.here()
-    while app.go(back, here) is .Some(path) {
-        if open(mut app, path).is_empty() { app.trail.opened(app.file().id, path) } else { let _ = app.trail.next(back) }
-    }
-}
-
 /// Opens `path`, or switches to it when it is open. Answers why it could not.
 priv fn open(mut app: shrike.state.App, given: str) -> str needs { std.sys.Fs } {
     let path = std.path.normalize(given)
@@ -106,7 +94,7 @@ priv fn open(mut app: shrike.state.App, given: str) -> str needs { std.sys.Fs } 
     try {
         app.add(shrike.document.Document.load(path)?)
         // Its places on the trail are in this text again.
-        for p in app.trail.closed_paths() { if shrike.paths.same_file(p, path) { app.trail.opened(app.file().id, p) } }
+        app.trail.opened(app.file().id) { p => shrike.paths.same_file(p, path) }
         ""
     } catch {
         std.sys.IoError { .. } => "Could not open ${path}"
@@ -115,10 +103,7 @@ priv fn open(mut app: shrike.state.App, given: str) -> str needs { std.sys.Fs } 
 }
 
 priv fn already_open(app: shrike.state.App, path: str) -> Option<u64> needs { std.sys.Fs } {
-    for i in 0..app.files.len() {
-        if app.files[i].doc.file.path is .Some(p) && shrike.paths.same_file(p, path) { return .Some(i) }
-    }
-    .None
+    app.files.find_index({ f => f.doc.file.path is .Some(p) && shrike.paths.same_file(p, path) })
 }
 
 /// Looks whether other programs changed the open files. True when there is
@@ -168,11 +153,9 @@ fn ready_settings(mut app: shrike.state.App) -> bool needs { std.sys.Fs } {
         app.status = NO_SETTINGS
         return false
     }
-    try { app.settings_file.create(app.config)? } catch {
-        std.sys.IoError { .. } => {
-            app.status = "Could not create ${app.settings_file.path}"
-            return false
-        }
+    if (try app.settings_file.create(app.config)).is_err() {
+        app.status = "Could not create ${app.settings_file.path}"
+        return false
     }
     // It should say what was just changed in the window. If it cannot, the user
     // has all the more reason to look into it.
@@ -191,22 +174,18 @@ fn reload_settings(mut app: shrike.state.App) needs { std.sys.Fs } {
     // What was just changed in the window may not be in the file yet, or could not
     // be written before. A file that is gone is not made again here.
     let lost = (std.sys.Fs.exists(path) ?? true) && save_settings(mut app, true)
-    match move shrike.config.read(path) {
-        .Missing => {
+    match move try shrike.config.read(path) {
+        .Ok(.None) => {
             app.config.problems = []
             app.status = "No config file yet, see Settings…"
         }
-        .Unusable(why) => {
+        .Err(shrike.config.Unusable { why }) => {
             app.config.problems = [why]
             app.status = "Not reloaded"
         }
-        .Settings(c) => {
+        .Ok(.Some(c)) => {
             let wrong = c.problems.len()
-            if lost {
-                let all: Vec<str> = ["Your last change was undone: the config file cannot be written"]
-                for p in c.problems { all.push(p.clone()) }
-                c.problems = move all
-            }
+            if lost { c.problems.insert(0, "Your last change was undone: the config file cannot be written") ?? () }
             app.configure(move c, path)
             app.status = match wrong {
                 0 => "Reloaded"
@@ -248,12 +227,9 @@ priv fn save_as(mut app: shrike.state.App, ix: u64) needs { std.sys.Fs, ui.deskt
         app.status = "Not saved: ${app.files[other].name()} is open here. Close it first, or pick another name"
         return
     }
-    let done = try {
-        // The dialog already asked about an existing file.
-        app.files[ix].doc.save_as(path)?
-        "Saved"
-    } catch { std.sys.IoError { .. } => NOT_SAVED }
-    tell(mut app, ix, done)
+    // The dialog already asked about an existing file.
+    let is_saved = (try app.files[ix].doc.save_as(path)).is_ok()
+    tell(mut app, ix, if is_saved { "Saved" } else { NOT_SAVED })
 }
 
 priv fn ask_open(mut app: shrike.state.App) -> Vec<str> needs { ui.desktop.Host } {

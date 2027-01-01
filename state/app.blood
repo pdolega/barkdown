@@ -35,13 +35,14 @@ pub struct App {
     /// sidebar.
     overruled_at: Option<u64> = .None
     /// The search box over the page.
-    pub switcher: Option<Switcher> = .None
+    pub switcher: Option<List<Hit>> = .None
     /// The one over the headings of the file being shown.
     pub headings: Option<Headings> = .None
     /// The one that runs a command or goes to an open file.
-    pub palette: Option<Palette> = .None
+    pub palette: Option<List<Target>> = .None
     /// Saved command palettes and carets waiting behind pending `.Open` jobs.
-    pub palettes_behind: Vec<(u64, PaletteBehind)> = []
+    pub palettes_behind: Map<u64, PaletteBehind> = Map.new()
+    /// The token of the next one; 0 stands for an `.Open` without a palette behind it.
     next_open: u64 = 1
     /// An Open dialog just finished; establish the destination's focus before input resumes.
     pub after_open: bool = false
@@ -52,7 +53,7 @@ pub struct App {
     pub back_to_find: Return = .No
     /// The panel that tells which build this is, and what it tells.
     pub about: bool = false
-    pub build: Build = Build {}
+    pub build: Vec<(str, str)> = build_lines("")
     /// The picture in it, an empty one when it cannot be read; `.None` until
     /// the panel first opens.
     pub painting: Option<ui.ImageId> = .None
@@ -119,9 +120,6 @@ pub fn App.close_boxes(mut app: App) {
 
 pub fn App.has_box(app: App) -> bool { app.switcher is .Some(_) || app.headings is .Some(_) || app.palette is .Some(_) || app.about || app.shortcuts }
 
-/// Whether the find box gets its caret back, now that nothing lies over it.
-pub fn App.waits_for_find(app: App) -> bool { app.back_to_find == .Due && app.file().scroll.focus_turns > 0 && !app.has_box() && app.file().in_find && app.is_find_caret_valid() }
-
 /// Whether the noted caret is one of the find box as it is now.
 pub fn App.is_find_caret_valid(app: App) -> bool {
     let was = app.find_caret
@@ -139,9 +137,6 @@ pub fn FieldCaret.fits(c: FieldCaret, value: str) -> bool {
 
 /// Whether the sidebar shows.
 pub fn App.has_sidebar(app: App) -> bool { app.config.sidebar ?? (app.files.len() > 1) }
-
-/// Tabs that name just the one file would repeat the title.
-pub fn App.has_tabs(app: App) -> bool { app.config.tabs && app.files.len() > 1 }
 
 /// The word count of the file being shown, as macOS writes numbers.
 pub fn App.words(app: App) -> str {
@@ -187,9 +182,8 @@ pub fn App.set_reading(mut app: App, reading: bool) {
 priv fn OpenFile.set_reading(mut f: OpenFile, reading: bool) {
     f.reading = reading
     f.close_language()
-    f.dragging = false
-    f.pressed = .None
-    f.doc.compose("", 0)
+    f.let_go()
+    f.doc.compose("")
     if !reading { f.doc.make_typable() }
     // There is nothing to replace while reading.
     if reading && std.mem.replace(mut f.find, .None) is .Some(find) { f.find = .Some(shrike.document.Find { replacing: false, in_with: false, ..find }) }
@@ -255,10 +249,9 @@ pub struct Travel { pub by: Stretch, pub down: bool }
 pub enum Stretch { Line, Page, All }
 
 /// Whether anything waits for the page to be laid out.
-pub fn App.is_scroll_pending(app: App) -> bool { app.reveal || app.file().scroll.is_pending() }
-
-pub fn Scroll.is_pending(s: Scroll) -> bool {
-    s.to_caret || s.check_end || s.focus_turns > 0 || s.travel is .Some(_) || s.drag is .Some(_)
+pub fn App.is_scroll_pending(app: App) -> bool {
+    let s = app.file().scroll
+    app.reveal || s.to_caret || s.check_end || s.focus_turns > 0 || s.travel is .Some(_) || s.drag is .Some(_)
 }
 
 /// The page should move only if the caret is out of sight.
@@ -281,31 +274,16 @@ pub enum Return {
 
 /// A command palette and its caret as they were when an Open dialog closed it.
 pub struct PaletteBehind {
-    pub palette: Palette
+    pub palette: List<Target>
     pub caret: FieldCaret
 }
 
 /// Queues an Open dialog, attaching `behind` to that specific request.
-pub fn App.queue_open(mut app: App, move behind: Option<PaletteBehind>) {
-    let token: u64 = if behind is .Some(saved) {
-        let id = app.next_open
-        app.next_open += 1
-        app.palettes_behind.push((id, move saved))
-        id
-    } else { 0 }
+pub fn App.queue_open(mut app: App, move behind: PaletteBehind) {
+    let token = app.next_open
+    app.next_open += 1
+    let _ = app.palettes_behind.insert(token, move behind)
     app.queue(.Open(token))
-}
-
-/// Takes the saved palette belonging to Open request `token`, if it was not invalidated.
-pub fn App.take_palette_behind(mut app: App, token: u64) -> Option<PaletteBehind> {
-    if token == 0 { return .None }
-    let found: Option<PaletteBehind> = .None
-    let rest: Vec<(u64, PaletteBehind)> = []
-    for entry in move std.mem.take(mut app.palettes_behind) {
-        if entry.0 == token && found is .None { found = .Some(move entry.1) } else { rest.push(move entry) }
-    }
-    app.palettes_behind = move rest
-    found
 }
 
 /// Whether an Open dialog is queued for the end of this turn.

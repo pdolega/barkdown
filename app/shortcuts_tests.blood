@@ -311,7 +311,7 @@ test "the item in the menu bar shows the shortcut as it is in the config" {
             assert menu.contains("Reload Configuration choose: cmd+\nKeyboard Shortcuts choose: ")
             let line = menu.split("\n")[4].clone()
             std.test.assert_eq(config, line.replace("Keyboard Shortcuts choose: ", ""), shows)
-            assert shrike.app.Mac.menu_chosen() == 16 && shrike.app.Mac.menu_chosen() == 0
+            assert shrike.app.Mac.asked() == 16 && shrike.app.Mac.asked() == 0
         }
     }
 }
@@ -340,12 +340,11 @@ test "the menu bar follows the config, each item with its own keys" {
         let out: [u8] = raw.slice_mut(0, 500)
         let _ = AppMenu.choose(4, std.bytes.of_str(""), mut out)
         let _ = AppMenu.choose_headings(std.bytes.of_str(""), mut out)
-        let _ = shrike.app.Mac.menu_chosen()
+        let _ = shrike.app.Mac.asked()
         let app = showing("one")
-        let t = shrike.app.Turn {}
         for (config, shows) in [("", "cmd+shift+o | cmd+/"), ("keyboard_shortcuts = f1", "cmd+shift+o | F704"), ("keyboard_shortcuts = f1\njump_to_heading = cmd+j", "cmd+j | F704"), ("jump_to_heading = cmd+j", "cmd+j | cmd+/")] {
             app.configure(shrike.config.parse(config), "")
-            shrike.app.show_keys(app, mut t)
+            shrike.app.show_keys(app)
             let buf = std.bytes.Bytes.zeroed(100)
             let into: [u8] = buf.slice_mut(0, 100)
             let len = AppMenu.keys_now(mut into)
@@ -493,11 +492,11 @@ test "the keys of the menu item come in their turn among the others" {
             click_in(mut h, 400, 95)
             feed_at_once(mut h, mut t, [(ui.engine.EV_KEY, 2, 63234, 0)])
             let window = h.r.window_handle(ui.app.MAIN)
-            let _ = shrike.app.Mac.menu_chosen()
+            let _ = shrike.app.Mac.asked()
             assert !AppMenu.press(window, std.bytes.of_str(keys), 'u')
             // It opens before the Backspace, and closes before the x.
             for (code, says) in [((ui.engine.EV_KEY, 0u32, 127i32, 0i32), "one"), ((ui.engine.EV_TEXT, 0, 0, 120), "onx")] {
-                assert AppMenu.press(window, std.bytes.of_str(keys), ch) && shrike.app.Mac.menu_chosen() == 0
+                assert AppMenu.press(window, std.bytes.of_str(keys), ch) && shrike.app.Mac.asked() == 0
                 feed_at_once(mut h, mut t, [code])
                 assert h.app.shortcuts == (says == "one")
                 std.test.assert_eq(keys, h.app.file().doc.text, says)

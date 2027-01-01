@@ -1,13 +1,6 @@
 /// The search box that goes to an open file, by its name or by what it says.
 namespace shrike.state
 
-pub struct Switcher {
-    pub query: str = ""
-    pub hits: Vec<Hit> = []
-    /// The chosen one.
-    pub at: u64 = 0
-}
-
 pub struct Hit {
     /// The id of the file.
     pub file: u64
@@ -38,34 +31,28 @@ pub fn App.open_switcher(mut app: App) {
     app.files[app.active].close_language()
     app.close_boxes()
     app.search_files("")
-    if app.switcher is .Some(s) { app.switcher = .Some(Switcher { at: app.active, ..s.clone() }) }
-}
-
-/// Closes it; the keyboard goes back to where it was.
-pub fn App.close_switcher(mut app: App) {
-    app.switcher = .None
-    app.files[app.active].scroll.wait_for_focus()
+    let shown = app.active
+    shrike.document.with(mut app.switcher) { mut s => s.at = shown }
 }
 
 /// Looks for `query`: files called so come first, then lines that contain it.
 pub fn App.search_files(mut app: App, query: str) {
     let hits: Vec<Hit> = []
-    for f in app.files { if query.is_empty() || is_in(f.name(), query) { hits.push(Hit { file: f.id }) } }
-    if !query.is_empty() {
-        for f in app.files {
-            if !is_in(f.name(), query) && f.doc.file.path is .Some(p) && is_in(shrike.paths.short_folder(p, app.home), query) { hits.push(Hit { file: f.id }) }
-        }
-        for f in app.files {
-            if hits.len() >= MOST { break }
-            for (start, end) in shrike.document.matches(f.doc.text, query, PER_FILE) {
-                if hits.len() < MOST { hits.push(Hit { file: f.id, place: .Some(place_in(f.doc, start, end)) }) }
-            }
+    for f in app.files { if is_in(f.name(), query) { hits.push(Hit { file: f.id }) } }
+    for f in app.files {
+        if !is_in(f.name(), query) && f.doc.file.path is .Some(p) && is_in(shrike.paths.short_folder(p, app.home), query) { hits.push(Hit { file: f.id }) }
+    }
+    for f in app.files {
+        if hits.len() >= MOST { break }
+        for (start, end) in shrike.document.matches(f.doc.text, query, PER_FILE) {
+            if hits.len() < MOST { hits.push(Hit { file: f.id, place: .Some(place_in(f.doc, start, end)) }) }
         }
     }
-    app.switcher = .Some(Switcher { query: query.clone(), hits })
+    app.switcher = .Some(List { query: query.clone(), hits })
 }
 
-priv fn is_in(text: str, query: str) -> bool { !shrike.document.matches(text, query, 1).is_empty() }
+/// Whether `text` has `query` in it, as any has when nothing is typed yet.
+priv fn is_in(text: str, query: str) -> bool { query.is_empty() || !shrike.document.matches(text, query, 1).is_empty() }
 
 priv fn place_in(d: shrike.document.Document, start: u64, end: u64) -> Place {
     let from = shrike.source.line_start(d.text, start)
@@ -77,22 +64,14 @@ priv fn place_in(d: shrike.document.Document, start: u64, end: u64) -> Place {
     Place { before: "${if near > from { "…" } else { "" }}${before}", found, after: d.text[end..far].clone(), start, end, version: d.version }
 }
 
-/// Moves the choice, around the ends.
-pub fn App.step_switcher(mut app: App, down: bool) {
-    let .Some(s) = std.mem.replace(mut app.switcher, .None) else { return }
-    let n = s.hits.len()
-    if n > 0 { s.at = (s.at + (if down { 1 } else { n - 1 })) % n }
-    app.switcher = .Some(move s)
-}
-
 /// Shows the chosen result, or number `at`, and closes the box.
 pub fn App.go_to_hit(mut app: App, at: Option<u64>) {
     let .Some(s) = std.mem.replace(mut app.switcher, .None) else { return }
-    let k = at ?? s.at
-    if k >= s.hits.len() { return app.close_switcher() }
-    let .Some(ix) = app.find_file(s.hits[k].file) else { return app.close_switcher() }
+    app.files[app.active].scroll.wait_for_focus()
+    let .Some(hit) = s.hits.get_view(at ?? s.at) else { return }
+    let .Some(ix) = app.find_file(hit.file) else { return }
     app.switch_to(ix)
-    let .Some(place) = s.hits[k].place else { return }
+    let .Some(place) = hit.place else { return }
     // Another program may have changed the text since.
     if app.files[ix].doc.version != place.version { return }
     app.files[ix].doc.select(place.start, place.end)

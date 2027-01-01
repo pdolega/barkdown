@@ -1,0 +1,71 @@
+/// What the boxes over the page have in common that list something to pick from: the
+/// switcher, the headings and the palette. Only one of them is open at a time.
+namespace shrike.state
+
+pub struct List<T> {
+    pub query: str = ""
+    pub hits: Vec<T> = []
+    /// The number of the chosen one.
+    pub at: u64 = 0
+    /// How many of `hits` are above the visible part of the list, once that was
+    /// scrolled; until then it goes along with the choice.
+    pub top: Option<f32> = .None
+}
+
+/// Closes the box and changes nothing; the keyboard goes back to where it was.
+pub fn App.close_list(mut app: App) {
+    // The find box gets its caret back, too, but not after the switcher.
+    if app.switcher is .None { app.back_to_find = .Due }
+    app.switcher = .None
+    app.headings = .None
+    app.palette = .None
+    app.files[app.active].scroll.wait_for_focus()
+}
+
+/// Leaves in the open list what goes with `query`.
+pub fn App.search_list(mut app: App, query: str) {
+    if app.switcher is .Some(_) { app.search_files(query) }
+    if app.headings is .Some(_) { app.search_headings(query) }
+    if app.palette is .Some(_) { app.search_palette(query) }
+}
+
+/// Types `text` at the end of the field over the headings or the commands.
+pub fn App.type_in_list(mut app: App, text: str) {
+    let query = if app.headings is .Some(h) { h.list.query.clone() } else if app.palette is .Some(p) { p.query.clone() } else { return }
+    app.search_list("${query}${text}")
+    app.box_caret = FieldCaret {}
+}
+
+/// Moves the choice, around the ends. The page stays.
+pub fn App.step_list(mut app: App, down: bool) {
+    app.refresh_headings()
+    shrike.document.with(mut app.switcher) { mut s => s.step(down) }
+    shrike.document.with(mut app.headings) { mut h => h.list.step(down) }
+    shrike.document.with(mut app.palette) { mut p => p.step(down) }
+}
+
+priv fn List.step<T>(mut l: List<T>, down: bool) {
+    l.at = around(l.at, l.hits.len(), down)
+    l.top = .None
+}
+
+/// Scrolls the list so that `top` of its rows are above the visible part. The choice
+/// stays.
+pub fn App.roll_list(mut app: App, top: f32) {
+    shrike.document.with(mut app.headings) { mut h => h.list.top = .Some(top) }
+    shrike.document.with(mut app.palette) { mut p => p.top = .Some(top) }
+}
+
+/// Goes on with `hits`, which are all there is now. The choice stays on `goal`, or
+/// without one at its place.
+fn List.renew<T: std.Eq>(mut l: List<T>, move hits: Vec<T>, goal: Option<T>) {
+    let same: Option<u64> = if goal is .Some(wanted) { hits.find_index({ h => h == wanted }) } else { .None }
+    let at = same ?? std.num.min(l.at, std.num.max(hits.len(), 1) - 1)
+    // A scrolled list goes along, so a choice in sight stays there.
+    if l.top is .Some(top) && !hits.is_empty() { l.top = .Some(std.num.max(top + at.to_f32() - l.at.to_f32(), 0.0)) }
+    l.at = at
+    l.hits = move hits
+}
+
+/// The number after `at` of `n`, or the one before it, around the ends.
+fn around(at: u64, n: u64, down: bool) -> u64 { if n == 0 { at } else { (at + (if down { 1 } else { n - 1 })) % n } }

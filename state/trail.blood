@@ -6,6 +6,8 @@ namespace shrike.state
 pub struct Trail {
     back: Vec<Stop> = []
     ahead: Vec<Stop> = []
+    /// Where to find the files again that were closed, by the id they had.
+    closed: Map<u64, str> = Map.new()
     /// Left for a place that has the same selection. Whether the page goes anywhere
     /// shows once it is laid out.
     leaving: Option<Stop> = .None
@@ -18,10 +20,8 @@ pub struct Trail {
 
 /// A place in a file, as it was on screen.
 pub struct Stop {
-    /// The id of the file while it is open. Once it is closed, `path` is where to
-    /// find it again.
+    /// The id of the file, also once that is closed.
     pub file: u64
-    path: Option<str> = .None
     /// Anchor and caret; none without a caret.
     selection: Option<(u64, u64)>
     /// What was at the upper edge of the page; none when that was on its way to the
@@ -108,35 +108,30 @@ priv fn add_stop(mut stops: Vec<Stop>, move stop: Stop) {
     stops.push(move stop)
 }
 
-/// Goes back, or forward again, from `here` to the next other place. When that is
-/// in a file that was closed, answers its path instead: it has to be opened first.
-pub fn App.go(mut app: App, back: bool, here: Stop) -> Option<str> {
-    while app.trail.next(back) is .Some(stop) {
+/// Goes to where the user jumped from, or forward again: to the next place that way that
+/// is not this one. If its file was closed since, `open` opens that; a place in one that
+/// cannot be opened is left out.
+pub fn App.go(mut app: App, back: bool, open: |mut App, str| -> bool) {
+    let here = app.here()
+    while (if back { app.trail.back.try_pop() } else { app.trail.ahead.try_pop() }) is .Some(stop) {
+        if app.trail.closed.lookup(stop.file) is .Some(path) {
+            if !open(mut app, path) { continue }
+            stop.file = app.file().id
+            app.trail.opened(stop.file) { p => p == path }
+        }
+        let .Some(ix) = app.find_file(stop.file) else { continue }
         if stop.is_same(here) { continue }
-        if app.find_file(stop.file) is .Some(ix) {
-            app.switch_to(ix)
-            app.keep_stop(here.clone(), !back)
-            app.files[ix].land(stop)
-            app.trail.landing = LANDING_TURNS
-            return .None
-        }
-        if stop.path is .Some(p) {
-            let path = p.clone()
-            if back { app.trail.back.push(move stop) } else { app.trail.ahead.push(move stop) }
-            return .Some(move path)
-        }
+        app.switch_to(ix)
+        app.keep_stop(move here, !back)
+        app.files[ix].land(stop)
+        app.trail.landing = LANDING_TURNS
+        return
     }
-    .None
-}
-
-/// Takes the next place that way off the trail.
-pub fn Trail.next(mut t: Trail, back: bool) -> Option<Stop> {
-    try { Option.Some(if back { t.back.pop()? } else { t.ahead.pop()? }) } catch { NotFound { .. } => .None }
 }
 
 /// Whether both are the same place, give or take what nobody sees.
 priv fn Stop.is_same(a: Stop, b: Stop) -> bool {
-    if a.file != b.file || a.path != b.path || !is_same_span(a.selection, b.selection) { return false }
+    if a.file != b.file || !is_same_span(a.selection, b.selection) { return false }
     match (a.edge, b.edge) {
         (.Some(x), .Some(y)) => x.at == y.at && (x.above - y.above).abs() < 1.0
         _ => a.selection is .Some(_)
@@ -144,22 +139,15 @@ priv fn Stop.is_same(a: Stop, b: Stop) -> bool {
 }
 
 /// Whether the same text is selected, from either end.
-priv fn is_same_span(a: Option<(u64, u64)>, b: Option<(u64, u64)>) -> bool {
-    match (a, b) {
-        (.Some((from, to)), .Some((start, end))) => std.num.min(from, to) == std.num.min(start, end) && std.num.max(from, to) == std.num.max(start, end)
-        (.None, .None) => true
-        _ => false
-    }
-}
+priv fn is_same_span(a: Option<(u64, u64)>, b: Option<(u64, u64)>) -> bool { a == b || a is .Some((from, to)) && b == .Some((to, from)) }
 
 /// Shows the file as it was at `stop`. It is read or edited as before.
 priv fn OpenFile.land(mut f: OpenFile, stop: Stop) {
     f.close_language()
     f.in_find = false
-    f.dragging = false
-    f.pressed = .None
+    f.let_go()
     f.goal_x = .None
-    f.doc.compose("", 0)
+    f.doc.compose("")
     f.doc.put_back(stop.selection)
     if std.mem.replace(mut f.find, .None) is .Some(find) {
         find.catch_up(f.doc)
@@ -184,9 +172,9 @@ pub fn App.follow_edits(mut app: App) {
         let text = app.files[i].doc.text_id
         let was = std.mem.replace(mut app.files[i].followed, text)
         let saved = app.files[i].doc.file.text_id
-        let old: Option<u64> = if app.files[i].doc.can_return_to(was) { .Some(was) } else { .None }
+        let may_return = app.files[i].doc.can_return_to(was)
         app.trail.each(app.files[i].id) { mut s =>
-            if old is .Some(id) { s.remember(id, saved) }
+            if may_return { s.remember(was, saved) }
             if !s.return_to(text) { s.follow(shifts) }
         }
     }
@@ -196,10 +184,7 @@ pub fn App.follow_edits(mut app: App) {
 priv fn Trail.each(mut t: Trail, id: u64, change: |mut Stop| -> ()) {
     for s in mut t.back { if s.file == id { change(mut s) } }
     for s in mut t.ahead { if s.file == id { change(mut s) } }
-    if std.mem.replace(mut t.leaving, .None) is .Some(s) {
-        if s.file == id { change(mut s) }
-        t.leaving = .Some(move s)
-    }
+    shrike.document.with(mut t.leaving) { mut s => if s.file == id { change(mut s) } }
 }
 
 /// Puts the place where it was in `text`. False when that is not known.
@@ -215,7 +200,7 @@ priv fn Stop.remember(mut s: Stop, text: u64, saved: u64) {
     // The oldest goes, but not the one that is in the file.
     if s.known.len() >= MOST_TEXTS {
         let i = s.known.find_index({ k => k.text != saved }) ?? 0
-        let _ = try { Option.Some(s.known.remove(i)?) } catch { std.NotFound { .. } => .None }
+        let _ = s.known.try_remove(i)
     }
     s.known.push(Known { text, selection: s.selection, edge: s.edge })
 }
@@ -238,30 +223,21 @@ pub fn Trail.has(t: Trail, id: u64) -> bool {
 
 /// `gone` is closed: from now on its places are found by its path, in the text that
 /// was saved.
-fn Trail.closed(mut t: Trail, gone: OpenFile, shifts: Vec<shrike.document.Shift>) {
-    if !t.has(gone.id) { return }
+fn Trail.close(mut t: Trail, gone: OpenFile, shifts: Vec<shrike.document.Shift>) {
     t.each(gone.id) { mut s =>
         if gone.doc.text_id != gone.doc.file.text_id && !s.return_to(gone.doc.file.text_id) { s.follow(shifts) }
         s.known.clear()
-        s.path = gone.doc.file.path.clone()
     }
+    if t.has(gone.id) && gone.doc.file.path is .Some(p) { t.closed.insert(gone.id, p.clone()) }
+    // Those without a place here by now are forgotten, many at once.
+    if t.closed.len() > 4 * MOST_STOPS { t.opened(gone.id) { _ => false } }
 }
 
-/// Where the closed files are that have places here.
-pub fn Trail.closed_paths(t: Trail) -> Vec<str> {
-    let out: Vec<str> = []
-    for s in t.back { if s.path is .Some(p) && !out.contains(p) { out.push(p.clone()) } }
-    for s in t.ahead { if s.path is .Some(p) && !out.contains(p) { out.push(p.clone()) } }
-    out
-}
-
-/// The file that was at `path` is open again, as `id`.
-pub fn Trail.opened(mut t: Trail, id: u64, path: str) {
-    for s in mut t.back { if s.path is .Some(p) && p == path { s.reopen(id) } }
-    for s in mut t.ahead { if s.path is .Some(p) && p == path { s.reopen(id) } }
-}
-
-priv fn Stop.reopen(mut s: Stop, id: u64) {
-    s.file = id
-    s.path = .None
+/// The closed file whose path `is_it` knows is open again, as `id`.
+pub fn Trail.opened(mut t: Trail, id: u64, is_it: |str| -> bool) {
+    let closed = std.mem.replace(mut t.closed, Map.new())
+    for (old, path) in closed.entries() {
+        if !t.has(old) { continue }
+        if is_it(path) { t.each(old) { mut s => s.file = id } } else { t.closed.insert(old, path.clone()) }
+    }
 }

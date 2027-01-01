@@ -8,6 +8,10 @@ priv fn next(mut s: u64, n: u64) -> u64 {
     s = (s * 48271) % 2147483647
     s / 7 % n
 }
+priv fn outline(text: str) -> Headings {
+    let doc = shrike.document.Document.new(text)
+    Headings { blocks: [BlockStamp.of(b, text) for b in doc.blocks], ..Headings.of(doc) }
+}
 priv fn text_of_all(all: Vec<Tag>) -> str { std.text.join(["${t.text}\n\n" for t in all], "") }
 priv fn para(mut s: u64) -> str { if next(mut s, 3) == 0 { "Pending." } else { "Text ${next(mut s, 400)}." } }
 priv fn section(mut s: u64, mut id: u64) -> Vec<Tag> {
@@ -37,28 +41,27 @@ test "after any one change every heading that is left is known, and after two mo
             for _ in 0..edits { change(mut new, mut s, mut id)? }
             let (a, b) = (text_of_all(old), text_of_all(new))
             if a == b { continue }
-            let f = OpenFile { doc: shrike.document.Document.new(a) }
-            let was = shrike.blocks.headings(f.doc.blocks, a)
-            let (blocks, version) = (f.doc.blocks.len(), f.doc.version)
-            let _ = f.plan_page(Setting { width: 600.0, char_w: 8.0, scale: 1.0, plex: false, reading: false }, .None, .None, Visible { top: 0.0, offset: 0.0, height: 500.0 })
-            f.doc = shrike.document.Document.new(b)
-            f.doc.version = version + 1
-            let now = shrike.blocks.headings(f.doc.blocks, b)
-            assert blocks == old.len() && f.doc.blocks.len() == new.len()
-            let to = f.follow(version, blocks, was, now)
-            for i in 0..was.len() {
-                let goal = now.find_index({ h => new[h.block].id == old[was[i].block].id })
+            let (was, now) = (outline(a), outline(b))
+            assert was.blocks.len() == old.len() && now.blocks.len() == new.len()
+            let to = follow(was, now)
+            for i in 0..was.all.len() {
+                let goal = now.all.find_index({ h => new[h.block].id == old[was.all[i].block].id })
                 if goal is .None { continue }
                 total += 1
                 if to[i] == goal { continue }
                 wrong += 1
-                if edits == 1 { std.test.assert_eq("block ${was[i].block} of ${a}", b, "") }
+                if edits == 1 { std.test.assert_eq("block ${was.all[i].block} of ${a}", b, "") }
             }
         }
         // Two changes, one of them a copy of what is there, may leave it open which of
         // two is meant.
         assert total > 3000 && wrong * 20 <= total * (edits - 1)
     }
+}
+test "without the blocks from before, headings are known by their names and their order" {
+    let was = Headings.of(shrike.document.Document.new("# A\n\ntext\n\n# B\n\n# C\n\nend\n"))
+    assert follow(was, outline("# A\n\n# New\n\nmore\n\n# C\n")) == [Option.Some(0u64), .Some(1), .Some(2)]
+    assert follow(was, outline("# C\n\ntext\n\n# D\n\n# E\n\n# A\n")) == [Option.Some(3u64), .None, .Some(0)]
 }
 /// One change: a section, a block or a name.
 priv fn change(mut new: Vec<Tag>, mut s: u64, mut id: u64) fails { std.NotFound } {

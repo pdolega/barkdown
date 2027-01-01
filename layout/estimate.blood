@@ -5,86 +5,68 @@ namespace shrike.layout
 /// What a list marker takes.
 priv const MARKER: f32 = 27.0
 
-/// About how tall block `b` of `text` is in a column `width` wide, read directly
-/// from `b`'s packed representation without allocating a `Node` tree or run strings.
-/// `char_w` is how wide a character of body text is; `picks` as for `strip_height`.
+/// About how tall block `b` of `text` is in a column `width` wide, without making its
+/// node. `char_w` is how wide a character of body text is; `picks` as for `strip_height`.
 pub fn estimate_block(b: shrike.blocks.Block, text: str, width: f32, scale: f32, char_w: f32, picks: bool = false) -> f32 {
-    let r = b.reader(text)
-    estimate_packed(mut r, width, scale, char_w, picks).0
+    let u = b.unpack(text)
+    estimate(mut u, b.kind, width, scale, char_w, picks)
 }
 
-priv fn estimate_packed(mut r: shrike.blocks.PackedReader, width: f32, scale: f32, char_w: f32, picks: bool = false) -> (f32, shrike.blocks.Kind) {
+priv fn estimate(mut u: shrike.blocks.Unpacker, kind: shrike.blocks.Kind, width: f32, scale: f32, char_w: f32, picks: bool = false) -> f32 {
     let line = LINE_H * scale
-    let code_w = char_w * CODE_PT / BODY_PT
-    let tag = r.next_u64()
-    match tag {
-        0 => {
-            let level = r.next_u64()
-            let len = r.runs_text_len()
-            let size = text_size(level, scale)
-            (line_height(size, scale) * rows_for(len, width, char_w * size / (BODY_PT * scale)), .Heading { level: level.to_u8() })
+    match kind {
+        .Heading { level } => {
+            let size = text_size(level.to_u64(), scale)
+            line_height(size, scale) * rows_for(u.skip_runs(), width, char_w * size / (BODY_PT * scale))
         }
-        1 => (line * rows_for(r.runs_text_len(), width, char_w), .Para)
-        2 | 3 => {
-            let (text_len, lines) = r.source_metrics()
-            let lang_len = r.skip_text_len()
-            let strip = if picks || lang_len > 0 { STRIP_H * scale } else { 0.0 }
-            (strip + CODE_LINE_H * scale * source_rows_for_len(text_len, lines, width, code_w) + 2.0 * CODE_PAD_Y, if tag == 2 { .Code } else { .Diagram })
+        .Para => line * rows_for(u.skip_runs(), width, char_w)
+        .Code | .Diagram | .Raw => {
+            let (len, lines) = u.skip_source()
+            // At least one row for each line.
+            let h = CODE_LINE_H * scale * std.num.max(rows_for(len, width, char_w * CODE_PT / BODY_PT), lines.to_f32())
+            if kind is .Raw { return h }
+            let strip = if u.skip_text() > 0 || picks { STRIP_H * scale } else { 0.0 }
+            strip + h + 2.0 * CODE_PAD_Y
         }
-        4 => (line, .Rule)
-        5 => (std.num.max(stacked_packed(mut r, .None, width - QUOTE_INDENT, scale, char_w), line), .Quote)
-        6 => {
-            let flags = r.next_u64()
-            let tight = (flags >> 1 & 1) == 1
-            let _ = r.next_u64()
-            let n = r.next_u64()
-            let gap = (if tight { ITEM_SPACE } else { SPACE }) * scale
-            let h = gap * (std.num.max(n, 1) - 1).to_f32()
-            for _ in 0..n {
-                let _ = r.next_u64()
-                h += std.num.max(stacked_packed(mut r, .Some(gap), width - MARKER * scale, scale, char_w), line)
-            }
-            (h, .List)
+        .Rule => line
+        .Quote => std.num.max(stacked(mut u, .None, width - QUOTE_INDENT, scale, char_w), line)
+        .List => {
+            let is_tight = shrike.blocks.is_on(u.number(), 1)
+            let _ = u.number()
+            let gap = (if is_tight { ITEM_SPACE } else { SPACE }) * scale
+            let h = -gap
+            while u.task() is .Some(_) { h += gap + std.num.max(stacked(mut u, .Some(gap), width - MARKER * scale, scale, char_w), line) }
+            h
         }
-        7 => {
-            let n_rows = r.next_u64()
+        .Table => {
             let h: f32 = 0.0
-            for _ in 0..n_rows {
-                let n_cells = r.next_u64()
-                let share = width / std.num.max(n_cells, 1).to_f32()
+            for _ in 0..u.number() {
+                let cells = u.number()
+                let share = width / std.num.max(cells, 1).to_f32()
                 let most = 1.0f32
-                for _ in 0..n_cells {
-                    let _ = r.next_u64()
-                    most = std.num.max(most, rows_for(r.runs_text_len(), share, char_w))
+                for _ in 0..cells {
+                    let _ = u.number()
+                    most = std.num.max(most, rows_for(u.skip_runs(), share, char_w))
                 }
                 h += line * most + 2.0 * CELL_PAD_Y
             }
-            for _ in 0..r.next_u64() { let _ = r.next_u64() }
-            (h, .Table)
-        }
-        _ => {
-            let (text_len, lines) = r.source_metrics()
-            (CODE_LINE_H * scale * source_rows_for_len(text_len, lines, width, code_w), .Raw)
+            for _ in 0..u.number() { let _ = u.number() }
+            h
         }
     }
 }
 
 /// Blocks below each other, as they are drawn inside a quote or an item.
-priv fn stacked_packed(mut r: shrike.blocks.PackedReader, gap: Option<f32>, width: f32, scale: f32, char_w: f32) -> f32 {
-    let n = r.next_u64()
+priv fn stacked(mut u: shrike.blocks.Unpacker, gap: Option<f32>, width: f32, scale: f32, char_w: f32) -> f32 {
     let h: f32 = 0.0
     let prev: Option<shrike.blocks.Kind> = .None
-    for _ in 0..n {
-        let (ch, kind) = estimate_packed(mut r, width, scale, char_w)
+    while u.kind() is .Some(kind) {
         if prev is .Some(above) { h += gap ?? space_between(above, kind, scale) }
-        h += ch
+        h += estimate(mut u, kind, width, scale, char_w)
         prev = .Some(kind)
     }
     h
 }
-
-/// Rows of source: at least one for each of its lines.
-priv fn source_rows_for_len(text_len: u64, lines: u64, width: f32, char_w: f32) -> f32 { std.num.max(rows_for(text_len, width, char_w), lines.to_f32()) }
 
 priv fn rows_for(len: u64, width: f32, char_w: f32) -> f32 {
     std.num.max((len.to_f32() * char_w / std.num.max(width, char_w)).ceil(), 1.0)

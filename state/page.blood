@@ -67,40 +67,29 @@ priv struct Pin {
 }
 
 /// Compact fingerprint of a block's source text: two independent 64-bit
-/// wyhashes (bit 0 of `h2` stores whether the block contains a link
-/// definition). Avoids duplicating the document text in `Page`.
-@derive(Copy, Eq)
+/// wyhashes (bit 0 of `h2` stores whether the block may define links).
+/// Avoids duplicating the document text in `Page`.
+@derive(Copy, Eq, Hash)
 struct BlockStamp { h1: u64, h2: u64 }
 
-priv const STAMP_SEED2: u64 = 0x9e3779b97f4a7c15
-priv const HASH_MASK: u64 = 0xfffffffffffffffe
-
-priv fn block_hash(bytes: [u8]) -> (u64, u64) {
-    (std.hash.wyhash(bytes, 0), std.hash.wyhash(bytes, STAMP_SEED2) & HASH_MASK)
+fn BlockStamp.of(b: shrike.blocks.Block, text: [u8]) -> BlockStamp {
+    let bytes = text[b.start..b.end]
+    BlockStamp { h1: std.hash.wyhash(bytes, 0), h2: std.hash.wyhash(bytes, 0x9e3779b97f4a7c15) / 2 * 2 + (if b.defines { 1 } else { 0 }) }
 }
 
-fn BlockStamp.is_defining(s: BlockStamp) -> bool { (s.h2 & 1) != 0 }
-fn BlockStamp.key(s: BlockStamp) -> (u64, u64) { (s.h1, s.h2 & HASH_MASK) }
-fn BlockStamp.print(s: BlockStamp) -> u64 { s.h1 | 1 }
-
-fn block_print(bytes: [u8]) -> u64 { std.hash.wyhash(bytes, 0) | 1 }
+priv fn BlockStamp.is_defining(s: BlockStamp) -> bool { s.h2 % 2 == 1 }
 
 priv const MAX_DIAGRAMS: u64 = 24
 
-/// A laid-out Mermaid diagram cached for reuse across redraws.
+/// A laid-out Mermaid diagram cached for reuse across redraws, by its source, whether it
+/// is light, and its width.
 pub struct CachedDiagram {
-    h1: u64
-    h2: u64
-    len: u64
-    light: bool
-    width: f32
+    key: (shrike.document.Digest, bool, f32)
     pub scene: mermaid.Scene
 }
 
 pub fn CachedDiagram.new(text: str, light: bool, width: f32, move scene: mermaid.Scene) -> CachedDiagram {
-    let bytes: [u8] = text
-    let (h1, h2) = block_hash(bytes)
-    CachedDiagram { h1, h2, len: bytes.len(), light, width, scene: move scene }
+    CachedDiagram { key: (shrike.document.digest_of(text), light, width), scene: move scene }
 }
 
 /// What is at the upper edge of the visible part. Unlike an offset it holds when
@@ -152,7 +141,7 @@ pub struct Page {
     /// The next draw puts this at the upper edge.
     pub to_edge: Option<Edge> = .None
     /// The visible part that the rest was picked for.
-    seen: Visible = Visible { top: 0.0, offset: 0.0, height: 0.0 }
+    pub seen: Visible = Visible { top: 0.0, offset: 0.0, height: 0.0 }
     /// The blocks to draw, as ranges `from..to` in order.
     pub drawn: Vec<(u64, u64)> = []
     /// Recently laid-out Mermaid scenes, reused while text, mode and width match.
@@ -160,22 +149,16 @@ pub struct Page {
 }
 
 pub fn Page.diagram_scene(p: Page, text: str, light: bool, width: f32) -> Option<view mermaid.Scene> from { p } {
-    let bytes: [u8] = text
-    let (h1, h2) = block_hash(bytes)
+    let key = (shrike.document.digest_of(text), light, width)
     for d in p.diagrams {
-        if d.h1 == h1 && d.h2 == h2 && d.len == bytes.len() && d.light == light && d.width == width {
-            return .Some(d.scene)
-        }
+        if d.key == key { return .Some(d.scene) }
     }
     .None
 }
 
 pub fn Page.cache_diagrams(mut p: Page, move fresh: Vec<CachedDiagram>) {
     for d in move fresh {
-        let found = for existing in p.diagrams {
-            if existing.h1 == d.h1 && existing.h2 == d.h2 && existing.len == d.len && existing.light == d.light && existing.width == d.width { break true }
-        } else { false }
-        if found { continue }
+        if p.diagrams.any({ was => was.key == d.key }) { continue }
         if p.diagrams.len() >= MAX_DIAGRAMS { p.diagrams.drop_front(1) }
         p.diagrams.push(move d)
     }
@@ -190,56 +173,50 @@ pub fn OpenFile.caret_block(f: OpenFile) -> Option<u64> { if f.reading { f.doc.f
 pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edited>, held: Option<u64>, at: Visible) -> f32 {
     let editor = f.page.with_whole(f.doc, edited)
     let caret = f.caret_block()
-    let page = std.mem.replace(mut f.page, Page {})
-    let is_new = page.version == 0
+    let is_new = f.page.version == 0
     let is_dragged = f.dragging && editor is .Some(e) && !e.is_single()
     // The caret holds its block after a jump there, or when it has just been put
     // into it. Otherwise it may be out of sight, or nobody sees it.
-    let was = page.drawn_editor()
-    let is_sent = page.to_caret is .Some((offset, block)) && offset == at.offset && caret == .Some(block)
-    if !is_sent { page.to_caret = .None }
+    let was = f.page.drawn_editor()
+    let is_sent = f.page.to_caret is .Some((offset, block)) && offset == at.offset && caret == .Some(block)
+    if !is_sent { f.page.to_caret = .None }
     // A selection holds the block it starts in, not the one it goes on to, so the
     // text that was pressed stays under the pointer. When it goes on to blocks above,
     // those get taller or shorter, away from what was selected already.
     let held_by = if editor is .Some(e) && was is .Some(w) && e.from < w.from && e.last >= w.from { Option.Some(w.from) } else if f.reading || is_sent { caret } else { f.doc.focus() }
     let shown: Option<u64> = if is_sent || editor is .Some(_) && editor != was { held_by } else { .None }
-    let resized = page.setting != .Some(setting)
-    if resized || page.version != f.doc.version {
-        let (head, tail) = page.unchanged(f.doc)
-        if !is_new { page.pin = .Some(if head == page.stamps.len() && head == f.doc.blocks.len() { page.pin_visible(at, editor, shown, resized) } else { page.pin_unchanged(at, f.doc, head, tail) }) }
-        page.put_back(.None)
-        page.fit(f.doc, setting, if resized { .None } else { .Some((head, tail)) })
-    } else if page.unsettled != .Some(at.offset) {
-        let pin = page.pin_visible(at, editor, shown, false)
+    let resized = f.page.setting != .Some(setting)
+    if resized || f.page.version != f.doc.version {
+        let (head, tail) = f.page.unchanged(f.doc)
+        if !is_new { f.page.pin = .Some(if head == f.page.stamps.len() && head == f.doc.blocks.len() { f.page.pin_visible(at, editor, shown, resized) } else { f.page.pin_unchanged(at, f.doc, head, tail) }) }
+        f.page.put_back(.None)
+        f.page.fit(f.doc, setting, if resized { .None } else { .Some((head, tail)) })
+    } else if f.page.unsettled != .Some(at.offset) {
+        let pin = f.page.pin_visible(at, editor, shown, false)
         // What is held may get far shorter as source, and what was below its end
         // is in the selection, too.
         if is_dragged { pin.within = false }
-        page.pin = .Some(pin)
+        f.page.pin = .Some(pin)
     }
-    if page.to_end == .Some(at.offset) {
-        page.pin = .Some(Pin { block: f.doc.blocks.len(), above: at.beyond.to_f64() })
-    } else { page.to_end = .None }
+    if f.page.to_end == .Some(at.offset) {
+        f.page.pin = .Some(Pin { block: f.doc.blocks.len(), above: at.beyond.to_f64() })
+    } else { f.page.to_end = .None }
     // At the very top the page starts with what comes first, new or not.
-    if at.offset <= 0.0 { page.pin = .None }
-    if std.mem.replace(mut page.to_edge, .None) is .Some(edge) {
-        page.pin = .Some(edge.pin(f.doc, setting))
-        page.to_end = .None
-        page.to_caret = .None
+    if at.offset <= 0.0 { f.page.pin = .None }
+    if std.mem.replace(mut f.page.to_edge, .None) is .Some(edge) {
+        f.page.pin = .Some(edge.pin(f.doc, setting))
+        f.page.to_end = .None
+        f.page.to_caret = .None
     }
-    page.put_back(editor)
-    let offset = page.pinned(at, page.with_height(editor), []).to_f32()
-    page.choose(f.doc, Visible { offset, ..at }, editor, caret, held, if is_dragged { DRAG_BEYOND } else { 0.0 })
-    f.page = move page
+    f.page.put_back(editor)
+    let offset = f.page.pinned(at, f.page.with_height(editor), []).to_f32()
+    f.page.choose(f.doc, Visible { offset, ..at }, editor, caret, held, if is_dragged { DRAG_BEYOND } else { 0.0 })
     offset
 }
 
 /// The `editor`, knowing whether it is drawn whole.
 priv fn Page.with_whole(mut p: Page, doc: shrike.document.Document, editor: Option<Edited>) -> Option<Edited> {
-    let .Some(e) = editor else {
-        p.whole = .None
-        return .None
-    }
-    if e.is_single() {
+    let .Some(e) = editor.filter({ e => !e.is_single() }) else {
         p.whole = .None
         return editor
     }
@@ -286,10 +263,7 @@ fn Page.unchanged(p: Page, doc: shrike.document.Document) -> (u64, u64) {
 }
 
 /// Whether what was block `i` is block `k` of `doc`.
-fn Page.is_same(p: Page, doc: shrike.document.Document, i: u64, k: u64) -> bool {
-    let now: [u8] = doc.text
-    p.stamps[i].key() == block_hash(now[doc.blocks[k].start..doc.blocks[k].end])
-}
+fn Page.is_same(p: Page, doc: shrike.document.Document, i: u64, k: u64) -> bool { p.stamps[i] == BlockStamp.of(doc.blocks[k], doc.text) }
 
 /// Brings the heights up to date with the document. Of the first and last `kept`
 /// blocks they stay, but none without that.
@@ -298,25 +272,10 @@ priv fn Page.fit(mut p: Page, doc: shrike.document.Document, setting: Setting, k
     let (head, tail) = kept ?? (0, 0)
     // Between two changes, a block with the same text is as tall, wherever it was.
     // A link or picture may look different once what it refers to changed.
-    let redefined = false
-    if kept is .Some(_) {
-        for k in head..old - tail {
-            if p.stamps[k].is_defining() {
-                redefined = true
-                break
-            }
-        }
-        if !redefined {
-            for i in head..n - tail {
-                if shrike.source.has_definition(doc.text[doc.blocks[i].start..doc.blocks[i].end]) {
-                    redefined = true
-                    break
-                }
-            }
-        }
-    }
-    let between = Map.new<(u64, u64), u64>()
-    if kept is .Some(_) { for k in head..old - tail { if p.measured[k] { between.insert(p.stamps[k].key(), k) } } }
+    let redefined = kept is .Some(_) && (p.stamps[head..old - tail].any({ s => s.is_defining() })
+        || doc.blocks[head..n - tail].any({ b => b.defines }))
+    let between = Map.new<BlockStamp, u64>()
+    if kept is .Some(_) { for k in head..old - tail { if p.measured[k] { between.insert(p.stamps[k], k) } } }
     // Blocks before `from` and from `to` on are the same, and have the same next to
     // them. Others may only have the same text.
     let (from, to) = (0u64, n)
@@ -331,28 +290,18 @@ priv fn Page.fit(mut p: Page, doc: shrike.document.Document, setting: Setting, k
     let measured = Vec.with_capacity<bool>(count)
     let spaces = Vec.with_capacity<f32>(count)
     let stamps = Vec.with_capacity<BlockStamp>(if update_stamps { count } else { 0 })
-    let raw: [u8] = doc.text
+    // Blocks that are not kept at the head or the tail are hashed, for their stamps or
+    // to find them among those between.
+    let hashes = update_stamps || !between.is_empty()
     for i in from..to {
-        let (bstart, bend) = (doc.blocks[i].start, doc.blocks[i].end)
-        let text: view str = doc.text[bstart..bend]
-        let need_stamp = update_stamps && !(kept is .Some(_) && (i < head || i >= n - tail))
-        let h_key: Option<(u64, u64)> = if !need_stamp && (kept is .None || i < head || i >= n - tail || between.len() == 0) { .None } else { .Some(block_hash(raw[bstart..bend])) }
-        let was: Option<u64> = if kept is .None || redefined && text.contains("[") { .None } else if i < head { .Some(i) } else if i >= n - tail { .Some(i + old - n) } else if h_key is .Some(hk) { between.lookup(hk) } else { .None }
-        let space = if i + 1 < n { shrike.layout.space_between(doc.blocks[i].kind, doc.blocks[i + 1].kind, setting.scale) } else { shrike.layout.SPACE * setting.scale }
-        heights.push(if was is .Some(k) { p.heights[k] + (space - p.spaces[k]) } else { shrike.layout.estimate_block(doc.blocks[i], doc.text, setting.width, setting.scale, setting.char_w, !setting.reading && doc.takes_language(i)) + space })
+        let b = doc.blocks[i]
+        let stamp: Option<BlockStamp> = if hashes && i >= head && i < n - tail { .Some(BlockStamp.of(b, doc.text)) } else { .None }
+        let was: Option<u64> = if kept is .None || redefined && b.refers { .None } else if i < head { .Some(i) } else if i >= n - tail { .Some(i + old - n) } else if stamp is .Some(s) { between.lookup(s) } else { .None }
+        let space = if i + 1 < n { shrike.layout.space_between(b.kind, doc.blocks[i + 1].kind, setting.scale) } else { shrike.layout.SPACE * setting.scale }
+        heights.push(if was is .Some(k) { p.heights[k] + (space - p.spaces[k]) } else { shrike.layout.estimate_block(b, doc.text, setting.width, setting.scale, setting.char_w, !setting.reading && doc.takes_language(i)) + space })
         measured.push(if was is .Some(k) { p.measured[k] } else { false })
         spaces.push(space)
-        if update_stamps {
-            if kept is .Some(_) && i < head {
-                stamps.push(p.stamps[i])
-            } else if kept is .Some(_) && i >= n - tail {
-                stamps.push(p.stamps[i + old - n])
-            } else {
-                let (h1, h2) = h_key ?? block_hash(raw[bstart..bend])
-                let def: u64 = if shrike.source.has_definition(text) { 1 } else { 0 }
-                stamps.push(BlockStamp { h1, h2: h2 | def })
-            }
-        }
+        if update_stamps { stamps.push(stamp ?? p.stamps[if i < head { i } else { i + old - n }]) }
     }
     let gone = to + old - n
     put(mut p.heights, from, gone, move heights)
@@ -378,11 +327,7 @@ priv fn Page.fit(mut p: Page, doc: shrike.document.Document, setting: Setting, k
 /// Puts `new` in place of `from..to`.
 priv fn put<T: Copy>(mut v: Vec<T>, from: u64, to: u64, move new: Vec<T>) {
     if to - from == new.len() {
-        let i = from
-        for x in move new {
-            v[i] = x
-            i += 1
-        }
+        let _ = std.slice.copy_from(mut v.slice_mut(from, to), new)
         return
     }
     let out = Vec.with_capacity<T>(v.len() - (to - from) + new.len())
@@ -627,9 +572,6 @@ priv fn Page.reach(p: Page, block: u64, room: f64, down: bool, editor: Option<Ed
     }
     i
 }
-
-/// For how tall a visible part the page was picked and scrolled.
-pub fn Page.planned_h(p: Page) -> f32 { p.seen.height }
 
 /// Whether block `i` is drawn. All are as long as nothing was planned.
 pub fn Page.is_drawn(p: Page, i: u64) -> bool { p.version == 0 || p.drawn.any({ r => i >= r.0 && i < r.1 }) }

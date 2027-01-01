@@ -117,7 +117,7 @@ test "text being composed looks like the text around it" {
     let d = in_serif("# title")
     click_word(mut d, "title")
     let around = live_font_of(d, "title")
-    d.app.files[0].doc.compose("´", 2)
+    d.app.files[0].doc.compose("´")
     redraw(mut d)
     assert live_font_of(d, "´") == around
 }

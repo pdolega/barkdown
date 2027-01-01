@@ -2,20 +2,22 @@
 namespace shrike.source
 
 /// Start of the line containing `at`.
-pub fn line_start(text: str, at: u64) -> u64 {
-    let b: [u8] = text
-    let i = std.num.min(at, b.len())
-    match std.bytes.rfind_byte(b[..i], '\n') {
-        .Some(pos) => pos + 1
-        .None => 0
-    }
+pub fn line_start(text: [u8], at: u64) -> u64 {
+    if std.bytes.rfind_byte(text[..std.num.min(at, text.len())], '\n') is .Some(last) { last + 1 } else { 0 }
 }
 
 /// End of the line containing `at`, before its `\n`.
-pub fn line_end(text: str, at: u64) -> u64 {
-    let b: [u8] = text
-    let i = std.num.min(at, b.len())
-    std.bytes.find_byte(b, i, b.len(), '\n')
+pub fn line_end(text: [u8], at: u64) -> u64 { std.bytes.find_byte(text, std.num.min(at, text.len()), text.len(), '\n') }
+
+/// How many bytes `a` and `b` end alike with, `most` or less.
+pub fn alike_at_end(a: str, b: str, most: u64) -> u64 {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let limit = std.num.min(most, bb.len())
+    let n: u64 = 0
+    while n < limit && ab[ab.len() - 1 - n] == bb[bb.len() - 1 - n] { n += 1 }
+    while !a.is_char_boundary(ab.len() - n) { n -= 1 }
+    n
 }
 
 /// `text` with Windows (and old Mac) line ends turned into plain newlines.
@@ -24,20 +26,10 @@ pub fn unix_lines(text: str) -> str {
     text.replace("\r\n", "\n").replace("\r", "\n")
 }
 
-/// Whether every line of `text` ends the Windows way.
+/// Whether every line of `text` ends the Windows way. In most files the first tells.
 pub fn is_all_crlf(text: str) -> bool {
-    let b: [u8] = text
-    let any = false
-    let i: u64 = 0
-    while i < b.len() {
-        let next = std.bytes.find_byte2(b, i, b.len(), '\n', '\r')
-        if next >= b.len() { break }
-        if b[next] == '\n' { return false }
-        if next + 1 >= b.len() || b[next + 1] != '\n' { return false }
-        any = true
-        i = next + 2
-    }
-    any
+    let n = if text[..line_end(text, 0)].ends_with("\r") { text.count("\r\n") } else { 0 }
+    n > 0 && std.bytes.count_byte(text, '\r') == n && std.bytes.count_byte(text, '\n') == n
 }
 
 /// A file's text as it is edited: Windows line ends become plain newlines when

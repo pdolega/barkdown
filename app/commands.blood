@@ -5,6 +5,7 @@ namespace shrike.app
 priv const ZOOM_STEP: i64 = 15
 
 priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, mut cmds: ui.Cmds<shrike.view.Msg>) {
+    let was = shrike.view.focus_target(app)
     match command {
         .NewFile => app.add(shrike.document.Document.blank())
         .OpenFile => app.queue(.Open(0))
@@ -17,20 +18,9 @@ priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, m
         .GoBack => app.queue(.Go { back: true })
         .GoForward => app.queue(.Go { back: false })
         .ToggleSidebar => app.toggle_sidebar()
-        .SearchFiles => if app.switcher is .Some(_) { app.close_switcher() } else {
-            app.open_switcher()
-            cmds.focus(shrike.view.switcher_field())
-        }
-        .JumpToHeading => if app.headings is .Some(_) { app.close_headings() } else {
-            app.open_headings()
-            cmds.focus(shrike.view.headings_field())
-            app.files[app.active].scroll.wait_for_focus()
-        }
-        .CommandPalette => if app.palette is .Some(_) { app.close_palette() } else {
-            app.open_palette()
-            cmds.focus(shrike.view.palette_field())
-            app.files[app.active].scroll.wait_for_focus()
-        }
+        .SearchFiles => if app.switcher is .Some(_) { app.close_list() } else { app.open_switcher() }
+        .JumpToHeading => if app.headings is .Some(_) { app.close_list() } else { app.open_headings() }
+        .CommandPalette => if app.palette is .Some(_) { app.close_list() } else { app.open_palette() }
         .Find | .Replace => {
             // There is nothing to replace while reading, and one box at a time.
             if command is .Replace { app.set_reading(false) }
@@ -50,18 +40,16 @@ priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, m
             app.check_font()
         }
         // A question about unsaved text comes first; it may lie in the way.
-        .About => if app.leaving is .None {
-            app.show_about(!app.about)
-            if app.about { cmds.focus(shrike.view.about_id()) }
-        }
-        .KeyboardShortcuts => if app.leaving is .None {
-            app.show_shortcuts(!app.shortcuts)
-            if app.shortcuts { cmds.focus(shrike.view.shortcuts_id()) }
-        }
+        .About => if app.leaving is .None { app.show_about(!app.about) }
+        .KeyboardShortcuts => if app.leaving is .None { app.show_shortcuts(!app.shortcuts) }
         .CycleWidth => app.config.width = app.config.width.next()
         .ZoomIn => app.config.zoom_by(ZOOM_STEP)
         .ZoomOut => app.config.zoom_by(-ZOOM_STEP)
         .ZoomReset => app.config.zoom = 100
     }
+    // A box that has just opened gets the keyboard. For one that has it, asking would
+    // lose the caret.
+    let target = shrike.view.focus_target(app)
+    if app.has_box() && target != was { cmds.focus(target) }
     if app.is_reading() { app.files[app.active].scroll.wait_for_focus() }
 }

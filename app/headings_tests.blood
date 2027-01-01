@@ -11,11 +11,11 @@ fn call_headings(mut d: Desk) { hit(mut d, .Char { ch: 'o' }, CMD_SHIFT) }
 fn listed(d: Desk) -> str {
     let .Some(h) = d.app.headings else { return "closed" }
     let out: Vec<str> = []
-    for i in 0..h.hits.len() {
+    for i in 0..h.list.hits.len() {
         let row = headings_panel().index(i)
         if !is_drawn(d, row) { continue }
         let line = "${if text_of(d, row.child("dot")).is_empty() { "" } else { "*" }}${text_of(d, row.child("level"))} ${text_of(d, row.child("title"))}${text_of(d, row.child("found"))}${text_of(d, row.child("after"))}"
-        out.push(if i == h.at { "[${line}]" } else { line })
+        out.push(if i == h.list.at { "[${line}]" } else { line })
     }
     if out.is_empty() { return text_of(d, headings_panel().child("none")) }
     std.text.join(out, " | ")
@@ -142,7 +142,7 @@ test "without headings, or without a match, the box says so and Enter does nothi
     say(mut e, "zz")
     for key in [ui.KeyIn.Up, .Down, .Enter] { hit(mut e, key, PLAIN) }
     assert listed(e) == "No matching headings"
-    if e.app.headings is .Some(h) { assert h.query == "zz" }
+    if e.app.headings is .Some(h) { assert h.list.query == "zz" }
     hit(mut e, .Backspace, PLAIN)
     hit(mut e, .Backspace, PLAIN)
     assert listed(e) == "[*H1 One]"
@@ -263,7 +263,7 @@ test "another file closes the box and has its own headings" {
         assert listed(d) == "closed" && title(d) == "b.md"
         call_headings(mut d)
         assert listed(d).contains("H1 In b") && !listed(d).contains("In a")
-        if d.app.headings is .Some(h) { assert h.query == "" }
+        if d.app.headings is .Some(h) { assert h.list.query == "" }
     }
 }
 test "only one box is open at a time" {
@@ -388,7 +388,7 @@ test "Jump to Heading is first in the View menu, with its shortcut, and says whe
             let out: [u8] = raw.slice_mut(0, 400)
             let len = AppMenu.choose_headings(std.bytes.of_str(keys), mut out)
             std.test.assert_eq("the menu", std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "", "Jump to Heading… choose: ${shows}\n-\nEnter Full Screen toggleFullScreen: ctrl+cmd+f")
-            assert shrike.app.Mac.menu_chosen() == 8 && shrike.app.Mac.menu_chosen() == 0
+            assert shrike.app.Mac.asked() == 8 && shrike.app.Mac.asked() == 0
         }
     }
 }
@@ -451,6 +451,18 @@ test "a reload that changes several places keeps the choice among headings of th
         hit(mut d, .Enter, PLAIN)
         assert (d.app.file().doc.caret_block() ?? 99) == 7u64
         assert picked == "H2 Dup | H2 Dup | [H2 Dup]"
+    }
+}
+test "a chosen heading that another program splits in two stays chosen" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "# Intro\n\n# Draft chapter\n\n# End\n")])?
+        call_headings(mut d)
+        hit(mut d, .Down, PLAIN)
+        assert listed(d).contains("[H1 Draft chapter]")
+        rewritten(mut d, "# Intro\n\n# Draft\nchapter\n\n# End\n")?
+        assert listed(d).replace("*", "") == "H1 Intro | [H1 Draft] | H1 End"
+        hit(mut d, .Enter, PLAIN)
+        assert d.app.file().doc.caret_block() == .Some(1)
     }
 }
 test "when the chosen heading is gone, one of the same name far away does not take its place" {
@@ -636,13 +648,13 @@ test "each new choice is told to a screen reader, with its place in the list" {
         h.app.open_headings()
         turns(mut h, mut t, 1)
         assert t.told == "One, level 1, current heading, 1 of 2"
-        h.app.step_headings(true)
+        h.app.step_list(true)
         turns(mut h, mut t, 1)
         assert t.told == "Two, level 2, 2 of 2"
         h.app.search_headings("zz")
         turns(mut h, mut t, 1)
         assert t.told == "No matching headings"
-        h.app.close_headings()
+        h.app.close_list()
         turns(mut h, mut t, 1)
         assert t.told == ""
     }
@@ -801,7 +813,7 @@ test "keys that come right after the menu item go into the field" {
                     put(mut h, ui.engine.EV_TEXT, 0, c)
                     turns(mut h, mut t)
                 }
-                if h.app.headings is .Some(list) { target.push(list.query.clone()) }
+                if h.app.headings is .Some(list) { target.push(list.list.query.clone()) }
                 batch(mut h, [(ui.engine.EV_KEY, 0, 13, 0)])
                 assert h.app.file().doc.text == "# Entry\n\n# Xeno\n"
             }
@@ -972,12 +984,12 @@ test "the list goes on through reloads of files without text or headings" {
         say(mut d, "goal")
         for text in ["hello\n", lines(620), "", "# Goal\n", "", "# Other\n", "   \n", "# Goal\n\n# Another\n", lines(700), "# Goal\n"] {
             rewritten(mut d, text)?
-            assert d.app.headings is .Some(h) && h.query == "goal"
+            assert d.app.headings is .Some(h) && h.list.query == "goal"
             if text.starts_with("# Goal") {
-                assert d.app.headings is .Some(h) && h.hits.len() == 1 && h.at == 0
+                assert d.app.headings is .Some(h) && h.list.hits.len() == 1 && h.list.at == 0
             } else {
                 hit(mut d, .Enter, PLAIN)
-                assert d.app.headings is .Some(h) && h.hits.is_empty() && h.at == 0
+                assert d.app.headings is .Some(h) && h.list.hits.is_empty() && h.list.at == 0
             }
         }
         hit(mut d, .Enter, PLAIN)
@@ -1082,11 +1094,66 @@ test "after any mix of new, moved, renamed and removed sections the choice is st
             if sections_text(new) == sections_text(old) { continue }
             let d = with_texts([("a.md", sections_text(old))])?
             call_headings(mut d)
-            while d.app.headings is .Some(h) && h.at != at { d.app.step_headings(true) }
+            while d.app.headings is .Some(h) && h.list.at != at { d.app.step_list(true) }
             rewritten(mut d, sections_text(new))?
             hit(mut d, .Enter, PLAIN)
             let goal = new.find_index({ s => s.1 == at }) ?? 99
             std.test.assert_eq("round ${round} from ${sections_text(old)} to ${sections_text(new)}", d.app.file().doc.caret_block() ?? 999, goal * 2)
+        }
+    }
+}
+test "a heading that becomes another or several blocks keeps the choice also beside one of its name" {
+    provide { std.sys.MemFs } {
+        let twice = "## Draft chapter\n\ntext\n\n## Draft chapter\n\ntext"
+        for (old, new) in [
+            ("## Draft chapter\n\n## Draft chapter", "## Draft\nchapter\n\n## Draft chapter")
+            ("## Draft chapter\n\n## Draft chapter", "## Draft\nchapter\n\n${"more\n\n".repeat(9)}## Draft chapter")
+            ("# Draft chapter\n\nchapter\n\n# Draft", "# Draft\nchapter\n\nchapter\n\n# Draft")
+            (twice.clone(), "## Draft\n\n### Part\n\ntext\n\n## Draft chapter\n\ntext")
+            (twice, "## Draft\n\nmore\n\n### Part\n\nmore\n\n### Next\n\ntext\n\n## Draft chapter\n\ntext")
+            ("### Draft chapter\n\ntext", "## Draft\n\n### Chapter\n\ntext")
+            ("### Draft chapter\n\n#### Part\n\ntext", "## Draft\n\nchapter\n\n#### Part\n\ntext")
+            ("## Draft chapter\n\n### Part\n\ntext", "## Draft\n\n### Chapter\n\n### Part\n\ntext")
+            ("## Draft chapter\n\ntext", "## Draft\n\n${"### Part\n\n".repeat(200)}text")
+        ] {
+            let d = with_texts([("a.md", "# Intro\n\n${old}")])?
+            call_headings(mut d)
+            hit(mut d, .Down, PLAIN)
+            rewritten(mut d, "# Intro\n\n${new}")?
+            hit(mut d, .Enter, PLAIN)
+            assert d.app.file().doc.caret_block() == .Some(1)
+        }
+    }
+}
+test "a repeated section at the end keeps the choice when a line above it becomes a heading of its name" {
+    provide { std.sys.MemFs } {
+        let status = "### Status\n\nIn progress."
+        let old = "# Roadmap\n\n## Desktop\n\n${status}\n\n## Mobile\n\n### Sync\n\nStatus\nWaiting.\n\n${status}"
+        let d = with_texts([("a.md", old.clone())])?
+        call_headings(mut d)
+        say(mut d, "status")
+        hit(mut d, .Down, PLAIN)
+        rewritten(mut d, old.replace("Status\nWaiting", "#### Status\nWaiting"))?
+        hit(mut d, .Enter, PLAIN)
+        assert d.app.file().doc.caret_block() == .Some(8)
+    }
+}
+test "headings under each other keep the choice when all of them change at once" {
+    provide { std.sys.MemFs } {
+        for (new, blocks) in [
+            ("## Plan\n\n### Piece\n\ntext\n\n### Rest", [1u64, 2, 4])
+            ("# Plan\n\n## Piece\n\ntext\n\n## Rest", [1u64, 2, 4])
+            ("## New\n\nwords\n\n## Plan\n\n### Piece\n\ntext\n\n### Rest", [3u64, 4, 6])
+            ("## New\n\n### Draft\n\n### Part\n\ntext\n\n### End", [2u64, 3, 5])
+        ] {
+            for at in 0..3u64 {
+                let d = with_texts([("a.md", "# Intro\n\n## Draft\n\n### Part\n\ntext\n\n### End")])?
+                call_headings(mut d)
+                for _ in 0..at + 1 { hit(mut d, .Down, PLAIN) }
+                rewritten(mut d, "# Intro\n\n${new}")?
+                hit(mut d, .Enter, PLAIN)
+                assert d.app.file().doc.caret_block() == .Some(blocks[at])
+            }
         }
     }
 }

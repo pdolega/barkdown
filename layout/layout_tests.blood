@@ -3,7 +3,7 @@
 namespace shrike.tests
 
 fn rows_of(text: str, width: f32) -> Vec<shrike.layout.SourceRow> {
-    shrike.layout.source_rows(text, width, 1.0, shrike.layout.TIGHT, false) { t, _style, _size => std.text.char_count(t).to_f32() }
+    shrike.layout.source_rows(text, 0, text.len(), 0.0, width, 1.0, shrike.layout.TIGHT, false) { t, _style, _size => std.text.char_count(t).to_f32() }
 }
 /// The rows of `text` as the editor styles them: `‹…›` marks Markdown syntax.
 fn live(text: str) -> str {

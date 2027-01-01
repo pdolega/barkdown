@@ -48,7 +48,7 @@ fn any_node(mut r: u64, source: str, deep: u64) -> shrike.blocks.Node {
         6 => .Quote { children: [any_node(mut r, source, deep - 1) for _ in 0..roll(mut r) % 3] }
         7 => .List {
             ordered: roll(mut r) % 2 == 0, start: roll(mut r) * roll(mut r), tight: roll(mut r) % 2 == 0
-            items: [shrike.blocks.Item { task: [shrike.blocks.Task.None, .Unchecked, .Checked][roll(mut r) % 3], children: [any_node(mut r, source, deep - 1) for _ in 0..roll(mut r) % 3] } for _ in 0..roll(mut r) % 4]
+            items: [shrike.blocks.Item { task: [md.TaskState.None, .Unchecked, .Checked][roll(mut r) % 3], children: [any_node(mut r, source, deep - 1) for _ in 0..roll(mut r) % 3] } for _ in 0..roll(mut r) % 4]
         }
         _ => .Table {
             rows: [[shrike.blocks.Cell { start: roll(mut r), runs: any_runs(mut r, source, 0) } for _ in 0..roll(mut r) % 4] for _ in 0..roll(mut r) % 4]
@@ -56,13 +56,58 @@ fn any_node(mut r: u64, source: str, deep: u64) -> shrike.blocks.Node {
         }
     }
 }
+/// Whether each of the `lines` of `text` begins right behind the one above it.
+fn are_even(text: str, lines: Vec<u64>) -> bool {
+    lines.len() == [i for i in 0..text.len() if i == 0 || text.byte(i - 1) == '\n'].len()
+        && lines == [lines[0] + i for i in 0..text.len() if i == 0 || text.byte(i - 1) == '\n']
+}
+/// Packs `node` piece by piece, in the order in which the parser tells them.
+fn pack(mut p: shrike.blocks.Packer, source: str, node: shrike.blocks.Node) {
+    p.put_kind(node.kind())
+    match node {
+        .Heading { runs, .. } | .Para { runs } => p.put_runs(source, runs)
+        .Code { text, lines, language } | .Diagram { text, lines, language } => {
+            p.put_source(source, text, lines, are_even(text, lines))
+            p.put_text(language)
+        }
+        .Rule => ()
+        .Quote { children } => {
+            for c in children { pack(mut p, source, c) }
+            p.put(0)
+        }
+        .List { ordered, start, items, tight } => {
+            p.put_flags([ordered, tight])
+            p.put(start)
+            for item in items {
+                p.put_task(item.task)
+                for c in item.children { pack(mut p, source, c) }
+                p.put(0)
+            }
+            p.put(0)
+        }
+        .Table { rows, aligns } => {
+            p.put(rows.len())
+            for row in rows {
+                p.put(row.len())
+                for cell in row {
+                    p.put(cell.start)
+                    p.put_runs(source, cell.runs)
+                }
+            }
+            p.put(aligns.len())
+            for a in aligns { p.put_align(a) }
+        }
+        .Raw { text, lines } => p.put_source(source, text, lines, are_even(text, lines))
+    }
+}
 test "any node comes out of its block as it went in" {
     let source = "XX\n\nSome *text* 日本 with ż\nand a line\r\n\n> - more of it\n> - 👩‍👩‍👧‍👦 é\n\nend\n"
-    let room = std.bytes.Bytes.new()
+    let p = shrike.blocks.Packer { start: 4, end: source.len() }
     let r: u64 = 5
     for _ in 0..4000 {
         let node = any_node(mut r, source, 2)
-        let block = shrike.blocks.Block.new(source, 4, source.len(), node, mut room)
+        pack(mut p, source, node)
+        let block = p.finish()
         assert block.node(source) == node && block.kind == node.kind()
         // It moves with its text, and does not care what is around that.
         let moved = shrike.blocks.Block { start: 1, end: source.len() - 3, ..block }
@@ -80,5 +125,13 @@ test "what is after a block may change without it" {
 }
 test "a run with no text may stand inside a character" {
     let node = shrike.blocks.Node.Para { runs: [shrike.blocks.Run { text: "", src: md.Span { start: 1, end: 1 }, style: shrike.blocks.RunStyle {} }] }
-    assert shrike.blocks.Block.new("é", 0, 2, node, mut std.bytes.Bytes.new()).node("é") == node
+    let p = shrike.blocks.Packer { start: 0, end: 2 }
+    pack(mut p, "é", node)
+    assert p.finish().node("é") == node
+}
+test "lines in a quote keep their places where the marks look like the text" {
+    for (text, lines) in [("> <div>\n> >", [2u64, 10]), ("> ```\n> a\n> > >\n> ```\n", [8u64, 12])] {
+        assert shrike.blocks.parse_blocks(text)[0].node(text) is .Quote { children } && children.len() == 1
+            && (children[0] is .Raw { lines: found, .. } | .Code { lines: found, .. }) && found == lines
+    }
 }

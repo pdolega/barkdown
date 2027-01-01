@@ -23,10 +23,16 @@ static NSString *ns_str(const uint8_t *text, size_t len) {
     return [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding];
 }
 
-size_t shrike_build_info(uint8_t *out, size_t len) {
-    size_t n = MIN(strlen(SHRIKE_BUILD), len);
-    memcpy(out, SHRIKE_BUILD, n);
+// Writes as much of `text` as there is room for. Gives how long that is.
+static size_t give(NSString *text, uint8_t *out, size_t cap) {
+    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+    size_t n = MIN(data.length, cap);
+    [data getBytes:out length:n];
     return n;
+}
+
+size_t shrike_build_info(uint8_t *out, size_t len) {
+    @autoreleasepool { return give(@SHRIKE_BUILD, out, len); }
 }
 
 // Started from a terminal, the app goes on in a process of its own, so the
@@ -35,36 +41,29 @@ size_t shrike_build_info(uint8_t *out, size_t len) {
 // and folder. True when that worked and this process should end.
 bool shrike_detach(void) {
     if (!isatty(STDIN_FILENO) && !isatty(STDOUT_FILENO) && !isatty(STDERR_FILENO)) return false;
-    char path[4096];
+    char path[4096], real[PATH_MAX];
     uint32_t size = sizeof path;
     if (_NSGetExecutablePath(path, &size) != 0) return false;
     // macOS names a program without a bundle by its file: the Dock and the app
     // switcher as it is on disk, which is why it is built as "Shrike", others
     // as it was started, which users type in lowercase or through a link. Disks
     // normally do not tell the cases apart; on one that does the name stays.
-    char real[PATH_MAX];
-    if (realpath(path, real)) {
-        char *name = strrchr(real, '/') + 1;
-        if (strcmp(name, "shrike") == 0) {
-            name[0] = 'S';
-            if (access(real, X_OK) != 0) name[0] = 's';
-        }
-        strlcpy(path, real, sizeof path);
+    char *file = realpath(path, real) ?: path;
+    char *name = strrchr(file, '/');
+    if (file == real && strcmp(name, "/shrike") == 0) {
+        name[1] = 'S';
+        if (access(file, X_OK) != 0) name[1] = 's';
     }
-    posix_spawn_file_actions_t files;
-    posix_spawnattr_t attr;
-    if (posix_spawn_file_actions_init(&files) != 0) return false;
-    if (posix_spawnattr_init(&attr) != 0) {
-        posix_spawn_file_actions_destroy(&files);
-        return false;
-    }
+    // One that cannot be made stays NULL, which the other calls take for an error.
+    posix_spawn_file_actions_t files = NULL;
+    posix_spawnattr_t attr = NULL;
+    int bad = posix_spawn_file_actions_init(&files);
+    bad |= posix_spawnattr_init(&attr);
     // Without a terminal on any of these the new process does not do this again.
-    int bad = posix_spawn_file_actions_addopen(&files, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-    bad |= posix_spawn_file_actions_addopen(&files, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
-    bad |= posix_spawn_file_actions_addopen(&files, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    for (int fd = STDIN_FILENO; fd <= STDERR_FILENO; fd++) bad |= posix_spawn_file_actions_addopen(&files, fd, "/dev/null", O_RDWR, 0);
     bad |= posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID);
     pid_t pid = 0;
-    bool ok = bad == 0 && posix_spawn(&pid, path, &files, &attr, *_NSGetArgv(), *_NSGetEnviron()) == 0;
+    bool ok = bad == 0 && posix_spawn(&pid, file, &files, &attr, *_NSGetArgv(), *_NSGetEnviron()) == 0;
     posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&files);
     return ok;
@@ -87,10 +86,14 @@ void shrike_find_assets(void) {
 
 // --- One window for all files -------------------------------------------------
 
+// What the loop is asked for until it looks: the items of ours in the menu bar, by
+// their `tag`, and that someone has called. `Mac.asked` has the same numbers.
+enum { ABOUT = 1, SETTINGS = 2, RELOAD = 4, HEADINGS = 8, SHORTCUTS = 16, CALLED = 32 };
+static uint32_t asked;
+
 // Paths given to later launches or by Finder, NUL after each, until the loop
-// takes them.
+// takes them. There is something, though maybe nothing in it, once one has called.
 static NSMutableData *handed;
-static bool was_called;
 
 // The loop sleeps until something happens in the window.
 static void wake_loop(void) {
@@ -101,7 +104,7 @@ static void wake_loop(void) {
 static void take_in(NSData *paths) {
     if (!handed) handed = [NSMutableData data];
     if (paths) [handed appendData:paths];
-    was_called = true;
+    asked |= CALLED;
     wake_loop();
 }
 
@@ -125,7 +128,7 @@ static CFDataRef on_handed(CFMessagePortRef port, SInt32 kind, CFDataRef data, v
 @interface ShrikeFinder : NSObject
 @end
 @implementation ShrikeFinder
-- (void)open:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
++ (void)open:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
     (void)reply;
     NSAppleEventDescriptor *files = [event paramDescriptorForKeyword:keyDirectObject];
     NSMutableArray<NSURL *> *urls = [NSMutableArray array];
@@ -139,11 +142,9 @@ static CFDataRef on_handed(CFMessagePortRef port, SInt32 kind, CFDataRef data, v
 
 // AppKit sets a handler of its own while it starts, so this one comes after.
 static void listen_to_finder(void) {
-    static ShrikeFinder *finder;
-    finder = [ShrikeFinder new];
     [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationWillFinishLaunchingNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
         (void)n;
-        [NSAppleEventManager.sharedAppleEventManager setEventHandler:finder andSelector:@selector(open:reply:) forEventClass:kCoreEventClass andEventID:kAEOpenDocuments];
+        [NSAppleEventManager.sharedAppleEventManager setEventHandler:ShrikeFinder.class andSelector:@selector(open:reply:) forEventClass:kCoreEventClass andEventID:kAEOpenDocuments];
     }];
 }
 
@@ -205,30 +206,19 @@ bool shrike_listen(const uint8_t *name, size_t name_len) {
 }
 @end
 
-// Whether another launch called since the last time, and how long its paths are.
-bool shrike_was_called(uint64_t *len) {
-    bool called = was_called;
-    was_called = false;
-    *len = handed.length;
-    return called;
-}
+size_t shrike_handed_len(void) { return handed.length; }
 
-void shrike_take_handed(uint8_t *out, size_t len) {
+size_t shrike_take_handed(uint8_t *out, size_t len) {
     [handed getBytes:out length:len];
-    [handed replaceBytesInRange:NSMakeRange(0, MIN(len, handed.length)) withBytes:NULL length:0];
+    handed = nil;
+    return len;
 }
 
-// The one that `ui` opened; dialogs are windows too.
+// The one that `ui` opened, known once it is set up; dialogs are windows too.
 static __weak NSWindow *app_window;
-static NSWindow *main_window(void) {
-    NSWindow *known = app_window;
-    if (known) return known;
-    for (NSWindow *w in NSApp.windows) if (w.titlebarAppearsTransparent) return w;
-    return nil;
-}
 
 static void show_window(void) {
-    NSWindow *win = main_window();
+    NSWindow *win = app_window;
     if (win.miniaturized) [win deminiaturize:nil];
     [win makeKeyAndOrderFront:nil];
 }
@@ -239,52 +229,36 @@ void shrike_come_forward(void) {
     [NSApp activateIgnoringOtherApps:YES];
 }
 
-@protocol ShrikeKeyWindow <NSObject>
-- (void)makeKeyAndOrderFront:(id)sender;
-@end
-@interface NSWindow (ShrikeKeyWindow) <ShrikeKeyWindow>
-@end
-
 // A file dialog is a window of its own, and it had the keyboard. AppKit is not run
 // by `[NSApp run]` here and does not always give that back to the window behind:
 // typing would go nowhere until a click.
 static _Thread_local uint32_t keyboard_asked;
-static _Thread_local uint32_t keyboard_taken;
-static void give_keyboard(id<ShrikeKeyWindow> win) {
-    if (!win) return;
-    keyboard_taken++;
-    [win makeKeyAndOrderFront:nil];
-}
+static void give_keyboard(NSWindow *win) { [win makeKeyAndOrderFront:nil]; }
 
 void shrike_take_keyboard(void) {
     keyboard_asked++;
-    void (^restore)(void) = ^{
-        @autoreleasepool { give_keyboard(main_window()); }
-    };
-    if (NSThread.isMainThread) restore();
-    else dispatch_async(dispatch_get_main_queue(), restore);
+    // The window belongs to the main thread, and there the loop is.
+    @autoreleasepool { if (NSThread.isMainThread) give_keyboard(app_window); }
 }
 
 // For the tests: how often the dialog layer asked to restore the keyboard, and
-// whether a real target is told so while nil is ignored. A real NSWindow can only
+// whether a target is told so, once, while nil is ignored. A real NSWindow can only
 // be made on the main thread.
 uint32_t shrike_keyboard_taken(void) { return keyboard_asked; }
 
-@interface ShrikeTryWindow : NSObject <ShrikeKeyWindow>
-@property bool isKey;
+@interface ShrikeTryWindow : NSObject
+@property uint32_t told;
 @end
 @implementation ShrikeTryWindow
-- (void)makeKeyAndOrderFront:(id)sender { (void)sender; self.isKey = true; }
+- (void)makeKeyAndOrderFront:(id)sender { (void)sender; self.told++; }
 @end
 
 bool shrike_try_keyboard(void) {
     @autoreleasepool {
-        uint32_t before = keyboard_taken;
-        give_keyboard(nil);
-        if (keyboard_taken != before) return false;
         ShrikeTryWindow *win = [ShrikeTryWindow new];
-        give_keyboard(win);
-        return win.isKey && keyboard_taken == before + 1;
+        give_keyboard(nil);
+        give_keyboard((id)win);
+        return win.told == 1;
     }
 }
 
@@ -329,10 +303,6 @@ uint32_t shrike_scrollbar_wish(void) {
 
 // --- The menu bar -------------------------------------------------------------
 
-// The items of ours, by their `tag`; `Mac.menu_chosen` has the same numbers.
-enum { ABOUT = 1, SETTINGS = 2, RELOAD = 4, HEADINGS = 8, SHORTCUTS = 16 };
-static uint32_t menu_chosen;
-
 // The window as `ui` knows it.
 static uint64_t ui_window;
 // Of `ui`: puts an event where the window's own go.
@@ -342,7 +312,7 @@ extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods,
 // window now. There they come in their turn: the next ones may be there already.
 static bool pass_on_keys(NSMenuItem *item) {
     NSEvent *e = NSApp.currentEvent;
-    if (e.type != NSEventTypeKeyDown || !(e.modifierFlags & NSEventModifierFlagCommand) || e.window != main_window() || !item.keyEquivalent.length) return false;
+    if (e.type != NSEventTypeKeyDown || !(e.modifierFlags & NSEventModifierFlagCommand) || e.window != app_window || !item.keyEquivalent.length) return false;
     NSEventModifierFlags m = item.keyEquivalentModifierMask;
     uint64_t mods = (m & NSEventModifierFlagCommand ? 1 : 0) | (m & NSEventModifierFlagShift ? 2 : 0) | (m & NSEventModifierFlagOption ? 4 : 0) | (m & NSEventModifierFlagControl ? 8 : 0);
     unichar c = [item.keyEquivalent characterAtIndex:0];
@@ -350,25 +320,23 @@ static bool pass_on_keys(NSMenuItem *item) {
     return blood_ui_post_event(ui_window, KEY, mods, c == NSBackspaceCharacter ? NSDeleteCharacter : c, 0) != 0;
 }
 
-@interface ShrikeMenu : NSObject <NSMenuItemValidation>
+@interface ShrikeMenu : NSObject
 @end
 @implementation ShrikeMenu
-- (void)choose:(NSMenuItem *)item {
++ (void)choose:(NSMenuItem *)item {
     if (item.tag == SHORTCUTS && pass_on_keys(item)) return;
-    menu_chosen |= (uint32_t)item.tag;
+    asked |= (uint32_t)item.tag;
     // What these open is in the window, which may be in the Dock.
     if (item.tag & (ABOUT | HEADINGS | SHORTCUTS)) show_window();
     wake_loop();
 }
 // While a file dialog is open the loop waits for that.
-- (BOOL)validateMenuItem:(NSMenuItem *)item { return item.tag == ABOUT || !NSApp.modalWindow; }
++ (BOOL)validateMenuItem:(NSMenuItem *)item { return item.tag == ABOUT || !NSApp.modalWindow; }
 @end
 
 static NSMenuItem *add_item(NSMenu *menu, NSInteger at, NSString *title, NSString *key, NSInteger tag) {
-    static ShrikeMenu *target;
-    if (!target) target = [ShrikeMenu new];
     NSMenuItem *item = [menu insertItemWithTitle:title action:@selector(choose:) keyEquivalent:key atIndex:at];
-    item.target = target;
+    item.target = ShrikeMenu.class;
     item.tag = tag;
     return item;
 }
@@ -422,10 +390,10 @@ void shrike_set_menu_keys(uint32_t tag, const uint8_t *keys, size_t len) {
     @autoreleasepool { if (item) set_keys(item, ns_str(keys, len)); }
 }
 
-uint32_t shrike_menu_chosen(void) {
-    uint32_t chosen = menu_chosen;
-    menu_chosen = 0;
-    return chosen;
+uint32_t shrike_asked(void) {
+    uint32_t now = asked;
+    asked = 0;
+    return now;
 }
 
 // The keys that `item` shows, a sign that cannot be typed as its number.
@@ -433,13 +401,6 @@ static NSString *keys_of(NSMenuItem *item) {
     NSEventModifierFlags m = item.keyEquivalentModifierMask;
     unichar c = item.keyEquivalent.length ? [item.keyEquivalent characterAtIndex:0] : 0;
     return [NSString stringWithFormat:@"%@%@%@%@%@", m & NSEventModifierFlagControl ? @"ctrl+" : @"", m & NSEventModifierFlagCommand ? @"cmd+" : @"", m & NSEventModifierFlagOption ? @"opt+" : @"", m & NSEventModifierFlagShift ? @"shift+" : @"", c && (c < 0x20 || c > 0x7E) ? [NSString stringWithFormat:@"%04X", c] : item.keyEquivalent];
-}
-
-static size_t give(NSString *text, uint8_t *out, size_t cap) {
-    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
-    size_t n = MIN(data.length, cap);
-    [data getBytes:out length:n];
-    return n;
 }
 
 // For the tests: the keys that both items from the config show now.
@@ -552,7 +513,8 @@ void shrike_setup_window(uint64_t window, const uint8_t *name, size_t len) {
         NSImage *icon = NSBundle.mainBundle.bundleIdentifier ? nil : [[NSImage alloc] initWithContentsOfFile:@"assets/Shrike.icns"];
         if (icon) NSApp.applicationIconImage = icon;
 
-        NSWindow *win = main_window();
+        NSWindow *win = nil;
+        for (NSWindow *w in NSApp.windows) if (!win && w.titlebarAppearsTransparent) win = w;
         if (!win) return;
         app_window = win;
         place_window(win, ns_str(name, len));
@@ -579,10 +541,8 @@ uint64_t shrike_format_count(uint64_t n, const uint8_t *locale, size_t locale_le
         NSNumberFormatter *format = [NSNumberFormatter new];
         format.numberStyle = NSNumberFormatterDecimalStyle;
         if (locale_len) format.locale = [NSLocale localeWithLocaleIdentifier:ns_str(locale, locale_len)];
-        NSData *text = [[format stringFromNumber:@(n)] dataUsingEncoding:NSUTF8StringEncoding];
-        if (text.length > cap) return 0;
-        [text getBytes:out length:text.length];
-        return text.length;
+        NSString *text = [format stringFromNumber:@(n)];
+        return [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > cap ? 0 : give(text, out, cap);
     }
 }
 

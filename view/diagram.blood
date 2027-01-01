@@ -60,7 +60,7 @@ fn diagram_scene(text: str, style: mermaid.Style) -> mermaid.Scene fails { merma
     for s in scene.subgraphs { keep_readable(mut scene.labels, s.title_rect, s.style) }
     // Lifelines are to stay behind the messages, as the frames do.
     if scene.kind is .Sequence { for s in mut scene.strokes { if s.layer == 0 { s.color = style.cluster_border } } }
-    scene.fills.sort_by_key({ f => layer_of(f) })
+    scene.fills.sort_by_key({ f => match f { .Rect { layer, .. } | .Tris { layer, .. } => layer } })
     scene.strokes.sort_by_key({ s => s.layer })
     scene
 }
@@ -111,7 +111,7 @@ priv fn draw_diagram_scene(app: shrike.state.App, block: u64, scene: mermaid.Sce
     let zoom = std.num.min(look.scale, at.width / scene.width)
     let size = ui.Size { w: scene.width * zoom, h: scene.height * zoom }
     let inset = (at.width - size.w) / 2.0
-    v.col("diagram", ui.Box { w: .Fixed(at.width), h: .Fixed(size.h), pad: top_left(inset, 0.0) }) { mut v =>
+    v.col("diagram", ui.Box { w: .Fixed(at.width), h: .Fixed(size.h), pad: ui.Insets { left: inset } }) { mut v =>
         v.stack("scene", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
             paint_fills(scene, zoom, mut v)
             paint_strokes(scene, zoom, size, mut v)
@@ -121,31 +121,21 @@ priv fn draw_diagram_scene(app: shrike.state.App, block: u64, scene: mermaid.Sce
             }
         }
     }
-    let body = text.trim_end()
+    let body = text.trim_end_view()
     let span = Pen { app, block }.diagram_span(body, lines)
-    (size.h, shrike.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h: size.h, inset, pieces: [shrike.layout.Piece { text: body.clone(), src: span, w: size.w, whole: true }] })
+    (size.h, shrike.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h: size.h, inset, pieces: [shrike.layout.Piece { text: body.to_owned(), src: span, w: size.w, whole: true }] })
 }
 
 /// Where the source `body` of a diagram is in the document.
 fn Pen.diagram_span(p: Pen, body: str, lines: Vec<u64>) -> md.Span {
-    let b: [u8] = body
-    let last: u64 = 0
-    let last_start: u64 = 0
-    let i: u64 = 0
-    while i < b.len() {
-        let nl = std.bytes.find_byte(b, i, b.len(), '\n')
-        if nl >= b.len() { break }
-        last += 1
-        last_start = nl + 1
-        i = nl + 1
-    }
+    // Its last line, and where that starts in `body`.
+    let last = std.bytes.count_byte(body, '\n')
+    let last_start = shrike.source.line_start(body, body.len())
     let start = p.line_at(lines, 0)
-    md.Span { start, end: (if last < lines.len() { p.line_at(lines, last) } else { start }) + (b.len() - last_start) }
+    md.Span { start, end: (if last < lines.len() { p.line_at(lines, last) } else { start }) + (body.len() - last_start) }
 }
 
 priv fn ink_of(c: color.Rgba) -> ui.Color { ui.Color { r: c.r, g: c.g, b: c.b, a: c.a } }
-
-priv fn layer_of(f: mermaid.Fill) -> u8 { match f { .Rect { layer, .. } | .Tris { layer, .. } => layer } }
 
 priv fn paint_fills(scene: mermaid.Scene, zoom: f32, mut v: ui.View<Msg>) {
     let tris: Vec<ui.engine.TriInst> = []
@@ -208,12 +198,7 @@ priv fn paint_labels(labels: Vec<mermaid.Label>, zoom: f32, look: shrike.state.L
     for l in labels {
         let font = mono_font(shrike.blocks.RunStyle { bold: l.font.weight >= 600, italic: l.font.italic }, look, l.font.size_pt * zoom)
         let at = ui.Rect.new(l.x * zoom, l.y * zoom, l.w * zoom, l.h * zoom)
-        if !shrike.layout.may_hold_emoji(l.text) {
-            let align: ui.TextAlign = match l.align { .Left => .Left, .Center => .Center, .Right => .Right }
-            let _ = v.paint_text(l.text, ui.PaintText { at, color: ink_of(l.color), font: ui.Font { align, ..font } })
-            continue
-        }
-        let pieces = shrike.layout.run_pieces([shrike.blocks.Run { text: l.text.clone() }])
+        let pieces = if shrike.layout.may_hold_emoji(l.text) { shrike.layout.run_pieces([shrike.blocks.Run { text: l.text.clone() }]) } else { [] }
         if !pieces.any({ piece => piece.ink is .Emoji }) {
             let align: ui.TextAlign = match l.align { .Left => .Left, .Center => .Center, .Right => .Right }
             let _ = v.paint_text(l.text, ui.PaintText { at, color: ink_of(l.color), font: ui.Font { align, ..font } })

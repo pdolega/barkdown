@@ -3,10 +3,8 @@ namespace shrike.document
 
 /// The selection as document offsets (anchor, caret).
 pub fn Document.selection(d: Document) -> Option<(u64, u64)> {
-    match d.editor {
-        .Some(e) => .Some((e.start + e.sel.anchor, e.start + e.sel.caret))
-        .None => .None
-    }
+    let e = d.editor?
+    .Some((e.start + e.sel.anchor, e.start + e.sel.caret))
 }
 
 /// Selects from `anchor` to `caret`, in one editor over every block between.
@@ -21,43 +19,33 @@ pub fn Document.select(mut d: Document, anchor: u64, caret: u64) {
 }
 
 /// Moves the caret to document offset `to` and selects from where the selection
-/// began, in an editor over just the blocks between the two.
-pub fn Document.select_to(mut d: Document, to: u64) {
-    if reach(mut d, to) is .Some(at) {
-        d.history.streak = .None
-        place(mut d, at)
-    }
-}
-
-/// `select_to` for looking only: like `point_at` it never touches the text.
-pub fn Document.look_to(mut d: Document, to: u64) { if reach(mut d, to) is .Some(at) { d.point_at(at) } }
-
-/// Does that when there is something between the two, else answers where both are.
-priv fn reach(mut d: Document, to: u64) -> Option<u64> {
-    let .Some((anchor, _)) = d.selection() else { return .None }
-    if d.blocks.is_empty() { return .None }
+/// began, in an editor over just the blocks between the two. When only `looking`, it
+/// never touches the text, like `point_at`.
+pub fn Document.select_to(mut d: Document, to: u64, looking: bool = false) {
+    let .Some((anchor, _)) = d.selection() else { return }
+    if d.blocks.is_empty() { return }
     // The fresh line at the end is not in the text yet.
     let from = std.num.min(anchor, d.text.len())
     let caret = std.num.min(to, d.text.len())
     let home = block_at(d, from)
     let (a, b) = edit_range(d, home)
-    let is_inside = from >= a && from <= b
     // From code to code of the same block: without its fences, or the next edit
     // would break it.
-    if is_inside && home == block_at(d, caret) && is_closed_fence(d, home) { caret = std.num.clamp(caret, a, b) }
-    if from == caret { return .Some(caret) }
-    let hi = std.num.max(from, caret)
-    let first = block_at(d, std.num.min(from, caret))
-    let last = block_at(d, hi)
-    let is_one = first == last && is_inside && caret >= a && caret <= b
-    // From a blank line before the first block, when it began on one, and up to one
-    // after the last block, when it ends there.
-    select_in(mut d, if is_one { editor_on(d, first, 0) } else { editor_over(d, first, last, std.num.min(d.blocks[first].start, from), std.num.max(content_end(d, last), hi)) }, from, caret)
-    .None
+    if from >= a && from <= b && home == block_at(d, caret) && is_closed_fence(d, home) { caret = std.num.clamp(caret, a, b) }
+    if from != caret {
+        // From a blank line before the first block only when it began on one: the caret
+        // does not go up to there.
+        select_exactly(mut d, from, std.num.max(caret, std.num.min(d.blocks[0].start, from)))
+    } else if looking {
+        d.point_at(caret)
+    } else {
+        d.history.streak = .None
+        place(mut d, caret)
+    }
 }
 
-/// Selects from `anchor` to `caret`, which are apart, and nothing but that: blank
-/// lines and the fences of code, too, unless it is all inside one block's text.
+/// Selects from `anchor` to `caret` and nothing but that: blank lines and the fences
+/// of code, too, unless it is all inside one block's text.
 priv fn select_exactly(mut d: Document, anchor: u64, caret: u64) {
     let (lo, hi) = (std.num.min(anchor, caret), std.num.max(anchor, caret))
     let first = block_at(d, lo)
@@ -76,7 +64,7 @@ pub fn Document.extend_into(mut d: Document, block: u64, to: u64) {
         return
     }
     d.select_to(std.num.max(to, d.source_start(block)))
-    on_editor(mut d) { mut e => if !e.is_gap() && block >= e.block && block <= e.last_block() { e.home = block } }
+    with(mut d.editor) { mut e => if !e.is_gap() && block >= e.block && block <= e.last_block() { e.home = block } }
 }
 
 /// Shift+click below the text: selects from where the selection began to its end,
@@ -89,16 +77,12 @@ pub fn Document.extend_to_end(mut d: Document, looking: bool) {
     let last = d.blocks.len() - 1
     if e.is_gap() && e.block == last { return }
     let anchor = e.start + e.sel.anchor
-    let content = content_end(d, last)
     let (a, b) = edit_range(d, last)
     let is_inside = anchor >= a && anchor <= b
-    let (from, end) = if is_inside { (a, b) } else { (d.blocks[last].start, content) }
+    let (from, end) = if is_inside { (a, b) } else { (d.blocks[last].start, content_end(d, last)) }
     // Half a line end is none.
     if end > from && d.text.byte(end - 1) == '\r' { end -= 1 }
-    if anchor < end {
-        if looking { d.look_to(end) } else { d.select_to(end) }
-        return
-    }
+    if anchor < end { return d.select_to(end, looking) }
     if is_inside { return d.point_at(anchor) }
     d.history.streak = .None
     // The fresh line counts as the end of the text.
@@ -172,17 +156,16 @@ priv fn has_line_end(d: Document, from: u64, to: u64) -> bool { from < to && std
 /// block, or the last one of the block before.
 pub fn Document.line_beside(d: Document, down: bool) -> Option<(u64, u64)> {
     let .Some(e) = d.editor else { return .None }
-    if down {
-        let next = e.last_block() + 1
-        return if next < d.blocks.len() { .Some(edge_line(d, next, true)) } else { .None }
-    }
-    if d.blocks.is_empty() { return .None }
-    let .Some(ix) = block_above(e) else { return .None }
-    .Some(edge_line(d, ix, false))
+    let .Some(ix) = block_beside(d, e, down) else { return .None }
+    .Some(edge_line(d, ix, down))
 }
 
-/// The block above the editor. A gap comes after its block.
-priv fn block_above(e: Editor) -> Option<u64> { if e.is_gap() { .Some(e.block) } else if e.block > 0 { .Some(e.block - 1) } else { .None } }
+/// The block below or above the editor, if there is one. A gap comes after its block.
+priv fn block_beside(d: Document, e: Editor, down: bool) -> Option<u64> {
+    let next = e.last_block() + 1
+    if down { return if next < d.blocks.len() { .Some(next) } else { .None } }
+    if e.is_gap() { .Some(e.block) } else if e.block > 0 { .Some(e.block - 1) } else { .None }
+}
 
 /// The first or last line of block `ix`.
 priv fn edge_line(d: Document, ix: u64, first: bool) -> (u64, u64) {
@@ -228,7 +211,7 @@ pub fn Document.make_typable(mut d: Document) {
 }
 
 /// Selects nothing any more; the caret stays.
-pub fn Document.unselect(mut d: Document) { on_editor(mut d) { mut e => e.set_caret(e.sel.caret, false) } }
+pub fn Document.unselect(mut d: Document) { with(mut d.editor) { mut e => e.set_caret(e.sel.caret, false) } }
 
 /// Selects everything, front matter to the last block.
 pub fn Document.select_all(mut d: Document) {
@@ -236,15 +219,19 @@ pub fn Document.select_all(mut d: Document) {
     select_in(mut d, editor_over(d, 0, d.blocks.len() - 1, 0, d.text.len()), 0, d.text.len())
 }
 
-/// Double-click: the word at editor offset `at`.
+/// Double-click: the word at editor offset `at`; on a space or punctuation the caret
+/// just moves there.
 pub fn Document.select_word(mut d: Document, at: u64) {
-    on_editor(mut d) { mut e => e.select_word(at) }
+    with(mut d.editor) { mut e =>
+        let (lo, hi) = word_around(e.text, std.num.min(at, e.text.len()))
+        e.select(lo, hi)
+    }
     d.history.streak = .None
 }
 
 /// Triple-click: the whole block.
 pub fn Document.select_block(mut d: Document) {
-    on_editor(mut d) { mut e => e.select_all() }
+    with(mut d.editor) { mut e => e.select(0, e.text.len()) }
     d.history.streak = .None
 }
 
@@ -253,16 +240,15 @@ pub fn Document.select_block(mut d: Document) {
 /// again under the pointer.
 pub fn Document.extend_block(mut d: Document, down: bool) {
     let .Some(e) = d.editor else { return }
-    if e.is_gap() || d.blocks.is_empty() || (if down { e.last_block() + 1 >= d.blocks.len() } else { e.block == 0 }) {
-        // Nothing further that way: select to this editor's far edge.
-        d.set_caret(if down { e.text.len() } else { 0 }, true)
-    } else {
-        let first = if down { e.block } else { e.block - 1 }
-        let last = if down { e.last_block() + 1 } else { e.last_block() }
+    if !e.is_gap() && block_beside(d, e, down) is .Some(ix) {
+        let (first, last) = (std.num.min(e.block, ix), std.num.max(e.last_block(), ix))
         let (upper, lower) = (d.blocks[first].start, content_end(d, last))
         let (from, to) = (std.num.min(e.start, upper), std.num.max(e.start + e.text.len(), lower))
         let (anchor, home) = (e.start + e.sel.anchor, e.home)
         select_in(mut d, Editor { home, ..editor_over(d, first, last, from, to) }, anchor, if down { lower } else { upper })
+    } else {
+        // Nothing further that way: select to this editor's far edge.
+        d.set_caret(if down { e.text.len() } else { 0 }, true)
     }
 }
 
@@ -270,10 +256,9 @@ pub fn Document.extend_block(mut d: Document, down: bool) {
 pub fn Document.step_block(mut d: Document, down: bool) {
     let .Some(e) = d.editor else { return }
     if down {
-        let next = e.last_block() + 1
         // Past the last block: a fresh line after it, so the keyboard can
         // always leave a code block or list.
-        if next >= d.blocks.len() { d.enter_end() } else { let _ = d.enter(next, 0) }
+        if !d.enter(e.last_block() + 1, 0) { d.enter_end() }
     } else if e.block == 0 {
         d.set_caret(0, false)
     } else {
@@ -281,18 +266,11 @@ pub fn Document.step_block(mut d: Document, down: bool) {
     }
 }
 
-/// Puts the caret on the heading that the link fragment `slug` names.
-pub fn Document.enter_heading(mut d: Document, slug: str) -> bool {
-    match shrike.blocks.find_heading(d.blocks, d.text, slug) {
-        .Some(ix) => d.enter(ix, 0)
-        .None => false
-    }
-}
+/// Puts the caret on the heading that the link fragment `slug` names, if there is one.
+pub fn Document.enter_heading(mut d: Document, slug: str) -> bool { shrike.blocks.find_heading(d.blocks, d.text, slug) is .Some(ix) && d.enter(ix, 0) }
 
-priv fn enter_from_below(mut d: Document, ix: u64) {
-    let (a, b) = edit_range(d, ix)
-    let _ = d.enter(ix, b - a)
-}
+/// Puts the caret at the end of block `ix`.
+priv fn enter_from_below(mut d: Document, ix: u64) { let _ = d.enter(ix, std.u64.MAX) }
 
 /// Cmd+Up / Cmd+Down: the start or end of the document, selecting on the way
 /// with `extend`.
@@ -300,8 +278,7 @@ priv fn go_edge(mut d: Document, down: bool, extend: bool) {
     if d.blocks.is_empty() { return }
     let last = d.blocks.len() - 1
     if extend {
-        let (_, end) = edit_range(d, last)
-        d.select_to(if down { end } else { 0 })
+        d.select_to(if down { edit_range(d, last).1 } else { 0 })
     } else if down {
         enter_from_below(mut d, last)
     } else {
@@ -316,11 +293,10 @@ priv fn extend_by(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> bool {
     let before = e.start + e.sel.caret
     let down = key is .Down | .Right
     let vertical = key is .Up | .Down
-    let edge = if down { e.text.len() } else { 0 }
     let to = before
     if vertical && mods.opt {
         to = paragraph_edge(d, e.start + e.sel.anchor, before, down)
-    } else if d.line_beside(down) is .Some(line) && (e.is_gap() || (if vertical { is_on_edge_line(e, down) } else { e.sel.caret == edge })) {
+    } else if is_at_edge(e, vertical, down) && d.line_beside(down) is .Some(line) {
         to = land(d, e, key, line)
     } else {
         let moved = e.clone()
@@ -364,32 +340,24 @@ priv fn paragraph_edge(d: Document, anchor: u64, at: u64, down: bool) -> u64 {
     if ix > 0 { d.blocks[ix - 1].start } else { at }
 }
 
-priv fn is_on_edge_line(e: Editor, down: bool) -> bool {
-    if down { shrike.source.line_end(e.text, e.sel.caret) == e.text.len() } else { shrike.source.line_start(e.text, e.sel.caret) == 0 }
+/// Whether an arrow from the caret leaves the editor: always the gap, which is one stop
+/// between two blocks, sideways the end of its text, up and down its first or last line.
+priv fn is_at_edge(e: Editor, vertical: bool, down: bool) -> bool {
+    let at = e.sel.caret
+    if vertical { at = if down { shrike.source.line_end(e.text, at) } else { shrike.source.line_start(e.text, at) } }
+    e.is_gap() || at == if down { e.text.len() } else { 0 }
 }
 
-/// Up and Down that leave the editor: at its first or last line they step to
-/// the neighbour block. False when the caret stays inside.
-priv fn leave_vertically(mut d: Document, down: bool) -> bool {
+/// An arrow at the editor's edge goes on into the neighbour block, like in any text
+/// editor. False when the caret stays inside.
+priv fn leave(mut d: Document, vertical: bool, down: bool) -> bool {
     let .Some(e) = d.editor else { return false }
-    if e.is_gap() {
-        // The gap is one stop between two blocks.
-        if down { d.step_block(true) } else { enter_from_below(mut d, e.block) }
+    if !is_at_edge(e, vertical, down) || !vertical && e.has_selection() { return false }
+    // Up from the gap is into its own block, which `step_block` would pass by.
+    if vertical && (down || !e.is_gap()) {
+        d.step_block(down)
         return true
     }
-    if !is_on_edge_line(e, down) { return false }
-    d.step_block(down)
-    true
-}
-
-/// Left at an editor's start and Right at its end go on into the neighbour
-/// block, like in any text editor. False when the caret stays inside.
-priv fn leave_sideways(mut d: Document, right: bool) -> bool {
-    let .Some(e) = d.editor else { return false }
-    if e.has_selection() || d.blocks.is_empty() { return false }
-    if !e.is_gap() && e.sel.caret != (if right { e.text.len() } else { 0 }) { return false }
-    if right { return d.enter(e.last_block() + 1, 0) }
-    let .Some(ix) = block_above(e) else { return false }
-    enter_from_below(mut d, ix)
-    true
+    let .Some(ix) = block_beside(d, e, down) else { return false }
+    d.enter(ix, if down { 0 } else { std.u64.MAX })
 }

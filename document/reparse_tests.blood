@@ -190,6 +190,10 @@ test "edits that random ones rarely make" {
         ("~*[]~*\n- a\n\n ", 12, 12, "[s]:u"), ("[r]:o\n~\n\n~* [~\n", 15, 15, "*")
         // A definition that only the list above it would take in.
         ("* ]:\n  <pre\n```\n```\n>\n  - b\n[r]:e", 0, 0, ""), ("\n\u{feff}[r]:o\n\n [r]:>", 17, 17, "")
+        // What looks like one is the title or the address of the one above it.
+        ("[c]: /u \"t\n[d]: /v\"\n\nb\n\n[x][d]", 7, 10, ""), ("[c]: /u\n[d]: /v\"\n\nb\n\n[x][d]", 7, 7, " \"t"), ("[c]:\n[d]:/v\n\nb\n\n[x][c]", 9, 11, "/w")
+        // The first of two names is in a quote, and in use only once more is read.
+        ("> [a]: /1\n\n[a]: /2\n\nc\n\nd\n\nm [u]\n\n  b\n\n  [a]\n\nc", 26, 26, "- ")
     ] {
         let blocks = shrike.blocks.parse_blocks(text)
         assert update_fault(mut blocks, text, from, to, new) == ""
@@ -403,6 +407,14 @@ test "definitions of one name in and below what is read, for several places" {
         let text = "${part}${filler}${part}${filler}${below}"
         let _ = update_all(text, "mark", new)
     } } }
+}
+test "what defines a link until more is read, where it heads a table" {
+    // Also when others are defined elsewhere.
+    for (use, below) in [("[u][n]", ""), ("[n]", "[m]: /else"), ("![n]\n\n[m]", "> [m]: /else"), ("[n]", "[u]: /u\n\n[n]: /late")] {
+        let text = "# mark\n    [n]: /a|b\n---|---\n\n${use}\n\n${lines(9)}# mark\n\n${below}\n"
+        let _ = update_all(text, "# mark", "[m]: /y")
+        let _ = update_all(text.replace("# mark", "# [m]: /y"), "# [", " [")
+    }
 }
 test "a source with more than one name does not bring another one in front" {
     let text = "\n- [r]\n\n[r]:>\n>[s]:u\n[r]:o\n#\n[s]:\""

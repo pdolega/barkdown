@@ -3,20 +3,14 @@
 namespace shrike.state
 
 pub struct Headings {
-    pub query: str = ""
     /// Every heading of the file, and which of them have the query in them.
     pub all: Vec<shrike.blocks.Heading> = []
-    pub hits: Vec<u64> = []
-    /// The chosen one of `hits`.
-    pub at: u64 = 0
+    pub list: List<u64> = List {}
     /// The one of `all` that the user is at; none above the first.
     pub current: Option<u64> = .None
-    /// How many of `hits` are above the visible part of the list, once that was
-    /// scrolled; until then it goes along with the choice.
-    pub top: Option<f32> = .None
-    /// The text they are from, and how many blocks that had.
+    /// The text they are from, and its blocks once that took the place of another.
     version: u64
-    blocks: u64
+    blocks: Vec<BlockStamp> = []
 }
 
 /// What a heading without a text is called.
@@ -49,7 +43,7 @@ pub fn OpenFile.note_whereabouts(mut f: OpenFile, view: Visible, covered: f32, b
     let caret = f.caret()
     let w = f.whereabouts
     let at_caret = caret != w.caret || w.at_caret && (by_app || view.offset == w.view.offset)
-    f.whereabouts = Whereabouts { at_caret, caret, view, covered, sees_caret: w.sees_caret, is_caret_covered: w.is_caret_covered }
+    f.whereabouts = Whereabouts { at_caret, caret, view, covered, ..w }
 }
 
 /// The page went from offset `from` to `to` without anything on screen moving.
@@ -72,80 +66,44 @@ priv fn OpenFile.block_here(f: OpenFile) -> Option<u64> {
     .Some(f.page.find(w.view.top, f.page.drawn_editor(), { _, end => end > line }).0)
 }
 
-/// Which of `all` the user is at: the last that starts there or above.
-priv fn OpenFile.heading_here(f: OpenFile, all: Vec<shrike.blocks.Heading>) -> Option<u64> {
-    let here = f.block_here()?
-    let below = all.find_index({ h => h.block > here }) ?? all.len()
-    if below == 0 { .None } else { .Some(below - 1) }
-}
+/// How many of `all` come before block `b`.
+fn before(all: Vec<shrike.blocks.Heading>, b: u64) -> u64 { std.slice.partition_point(all) { h => h.block < b } }
 
 // --- The box ------------------------------------------------------------------
+
+fn Headings.of(doc: shrike.document.Document) -> Headings { Headings { all: shrike.blocks.headings(doc.blocks, doc.text), version: doc.version } }
 
 /// Opens the box with every heading in it, the one that the user is at chosen.
 pub fn App.open_headings(mut app: App) {
     app.close_boxes()
     let ix = app.active
     app.box_caret = FieldCaret {}
-    app.files[ix].dragging = false
-    app.files[ix].pressed = .None
-    app.files[ix].doc.compose("", 0)
-    let all = shrike.blocks.headings(app.files[ix].doc.blocks, app.files[ix].doc.text)
-    let current = app.files[ix].heading_here(all)
-    app.headings = .Some(Headings { hits: [i for i in 0..all.len()], at: current ?? 0, current, version: app.files[ix].doc.version, blocks: app.files[ix].doc.blocks.len(), all })
-}
-
-/// Closes it and changes nothing; the keyboard goes back to where it was.
-pub fn App.close_headings(mut app: App) {
-    app.headings = .None
-    app.back_to_find = .Due
-    app.files[app.active].scroll.wait_for_focus()
+    app.files[ix].let_go()
+    app.files[ix].doc.compose("")
+    app.files[ix].scroll.wait_for_focus()
+    app.headings = .Some(Headings.of(app.files[ix].doc))
+    app.search_headings("")
 }
 
 /// Leaves the headings with `query` in them.
 pub fn App.search_headings(mut app: App, query: str) {
     app.refresh_headings()
-    let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
-    h.query = query.clone()
-    h.filter()
-    h.at = if query.is_empty() { h.current ?? 0 } else { 0 }
-    h.top = .None
-    app.headings = .Some(move h)
+    shrike.document.with(mut app.headings) { mut h =>
+        h.list = List { query: query.clone(), hits: h.matching(query), at: if query.is_empty() { h.current ?? 0 } else { 0 } }
+    }
 }
 
-priv fn Headings.filter(mut h: Headings) {
-    h.hits = [i for i in 0..h.all.len() if h.query.is_empty() || !shrike.document.matches(h.all[i].title, h.query, 1).is_empty()]
-}
-
-/// Moves the choice, around the ends. The page stays.
-pub fn App.step_headings(mut app: App, down: bool) {
-    app.refresh_headings()
-    let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
-    let n = h.hits.len()
-    if n > 0 { h.at = (h.at + (if down { 1 } else { n - 1 })) % n }
-    h.top = .None
-    app.headings = .Some(move h)
-}
-
-/// Scrolls the list so that `top` of them are above its visible part. The choice
-/// stays.
-pub fn App.roll_headings(mut app: App, top: f32) {
-    let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
-    h.top = .Some(top)
-    app.headings = .Some(move h)
-}
+priv fn Headings.matching(h: Headings, query: str) -> Vec<u64> { [i for i in 0..h.all.len() if is_in(h.all[i].title, query)] }
 
 /// Goes to the chosen heading, or number `at` in the list, and closes the box.
 /// Without any it stays open.
 pub fn App.go_to_choice(mut app: App, at: Option<u64>) {
-    if at is .Some(k) && std.mem.replace(mut app.headings, .None) is .Some(h) {
-        // As it was in the list that was clicked: the text may be another by now.
-        h.at = k
-        app.headings = .Some(move h)
-    }
+    // As it was in the list that was clicked: the text may be another by now.
+    if at is .Some(k) { shrike.document.with(mut app.headings) { mut h => h.list.at = k } }
     app.refresh_headings()
     let .Some(h) = app.headings else { return }
-    if h.at >= h.hits.len() { return }
-    let block = h.all[h.hits[h.at]].block
+    if h.list.at >= h.list.hits.len() { return }
+    let block = h.all[h.list.hits[h.list.at]].block
     app.headings = .None
     app.files[app.active].jump_to(block)
 }
@@ -167,8 +125,8 @@ priv fn OpenFile.jump_to(mut f: OpenFile, block: u64) {
 
 /// What a screen reader says about number `i` of the list.
 pub fn Headings.spoken(h: Headings, i: u64) -> str {
-    let heading = h.all[h.hits[i]]
-    "${if heading.title.is_empty() { NO_TITLE } else { heading.title }}, level ${heading.level}${if h.current == .Some(h.hits[i]) { ", current heading" } else { "" }}"
+    let heading = h.all[h.list.hits[i]]
+    "${if heading.title.is_empty() { NO_TITLE } else { heading.title }}, level ${heading.level}${if h.current == .Some(h.list.hits[i]) { ", current heading" } else { "" }}"
 }
 
 /// What there is instead of a list.
@@ -178,7 +136,7 @@ pub fn Headings.empty_text(h: Headings) -> str { if h.all.is_empty() { "No headi
 /// stays in the field; "" while the box is closed.
 pub fn App.headings_told(app: App) -> str {
     let .Some(h) = app.headings else { return "" }
-    if h.hits.is_empty() { h.empty_text() } else { "${h.spoken(h.at)}, ${h.at + 1} of ${h.hits.len()}" }
+    if h.list.hits.is_empty() { h.empty_text() } else { "${h.spoken(h.list.at)}, ${h.list.at + 1} of ${h.list.hits.len()}" }
 }
 
 // --- When the text changes meanwhile ------------------------------------------
@@ -188,29 +146,24 @@ pub fn App.headings_told(app: App) -> str {
 /// the one before.
 pub fn App.refresh_headings(mut app: App) {
     let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
-    let ix = app.active
-    if h.version != app.files[ix].doc.version {
-        h.take(app.files[ix])
-        h.version = app.files[ix].doc.version
-        h.blocks = app.files[ix].doc.blocks.len()
-    }
-    h.current = app.files[ix].heading_here(h.all)
+    if h.version != app.file().doc.version { h.take(app.file()) }
+    let count = if app.file().block_here() is .Some(b) { before(h.all, b + 1) } else { 0 }
+    h.current = if count > 0 { .Some(count - 1) } else { .None }
     app.headings = .Some(move h)
 }
 
 /// Goes on with the headings that `f` has now.
 priv fn Headings.take(mut h: Headings, f: OpenFile) {
-    let (hits, at) = (std.mem.take(mut h.hits), h.at)
-    let old = std.mem.replace(mut h.all, shrike.blocks.headings(f.doc.blocks, f.doc.text))
-    let to = f.follow(h.version, h.blocks, old, h.all)
-    h.filter()
-    h.at = 0
-    if at >= hits.len() || h.hits.is_empty() { return }
+    let old = std.mem.replace(mut h, Headings.of(f.doc))
+    if old.blocks.is_empty() && f.page.version == old.version { old.blocks = f.page.stamps.clone() }
+    let (n, m) = (old.blocks.len(), f.doc.blocks.len())
+    let kept = if n == 0 { shrike.blocks.Kept { head: 0, tail: 0 } } else { f.doc.kept_since(old.version) }
+    h.blocks = [if i < kept.head { old.blocks[i] } else if i + kept.tail >= m { old.blocks[i + n - m] } else { BlockStamp.of(f.doc.blocks[i], f.doc.text) } for i in 0..m]
+    let to = follow(old, h)
+    let hits = h.matching(old.list.query)
     let is_hit = [false for _ in h.all]
-    for k in h.hits { is_hit[k] = true }
-    let goal = nearest(old, to, hits, at, is_hit)
-    let place = if goal is .Some(k) { h.hits.find_index({ i => i == k }) ?? 0 } else { std.num.min(at, h.hits.len() - 1) }
-    h.at = place
-    // A scrolled list goes along, so a choice in sight stays there.
-    if h.top is .Some(top) { h.top = .Some(std.num.max(top + place.to_f32() - at.to_f32(), 0.0)) }
+    for k in hits { is_hit[k] = true }
+    let goal: Option<u64> = if old.list.at < old.list.hits.len() { nearest(old.all, to, old.list.hits, old.list.at, is_hit) } else { .None }
+    h.list = old.list
+    h.list.renew(move hits, goal)
 }

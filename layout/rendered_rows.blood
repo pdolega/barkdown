@@ -32,8 +32,7 @@ pub fn link_at_point(rows: Vec<RenderedRow>, x: f32, y: f32) -> Option<str> {
 /// The document offset of the character drawn at a point; `.None` for blocks
 /// without text.
 pub fn source_at_point(rows: Vec<RenderedRow>, x: f32, y: f32) -> Option<u64> {
-    if rows.is_empty() { return .None }
-    let r = rows[nearest(rows, x, y)]
+    let r = nearest(rows, x, y)?
     let left = r.x + r.inset
     let at = r.at
     for p in r.pieces {
@@ -46,7 +45,7 @@ pub fn source_at_point(rows: Vec<RenderedRow>, x: f32, y: f32) -> Option<u64> {
 }
 
 /// Whether a point means a drawing, which has no text to put a caret in.
-pub fn is_drawing_at(rows: Vec<RenderedRow>, x: f32, y: f32) -> bool { !rows.is_empty() && rows[nearest(rows, x, y)].pieces.any({ p => p.whole }) }
+pub fn is_drawing_at(rows: Vec<RenderedRow>, x: f32, y: f32) -> bool { nearest(rows, x, y) is .Some(r) && r.pieces.any({ p => p.whole }) }
 
 /// Where the source `lo..hi` is drawn: one box for each stretch of a row. With
 /// `or_near`, what is not drawn, like the address of a link, is where the word
@@ -73,17 +72,16 @@ pub fn marked(rows: Vec<RenderedRow>, lo: u64, hi: u64, or_near: bool = false) -
 }
 
 /// The row closest to a point: first by height, then by side (table cells).
-priv fn nearest(rows: Vec<RenderedRow>, x: f32, y: f32) -> u64 {
-    let pick: u64 = 0
+priv fn nearest(rows: Vec<RenderedRow>, x: f32, y: f32) -> Option<view RenderedRow> from { rows } {
+    let pick: Option<view RenderedRow> = .None
     let best = std.f32.MAX
-    for i in 0..rows.len() {
-        let r = rows[i]
+    for r in rows {
         let dy: f32 = if y < r.y { r.y - y } else if y >= r.y + r.h { y - r.y - r.h + 0.5 } else { 0.0 }
         let dx: f32 = if x < r.x { r.x - x } else if x > r.x + r.w { x - r.x - r.w } else { 0.0 }
         let far = dy * 10000.0 + dx
         if far < best {
             best = far
-            pick = i
+            pick = .Some(r)
         }
     }
     pick

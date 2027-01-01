@@ -239,14 +239,14 @@ test "palette snapshots stay bound to their own Open request and handle errors a
         cancel_open(mut h, "x")
         assert h.app.palette is .Some(p) && p.query == "zox" && h.app.status.contains("Could not open")
         // Two queued Open jobs with distinct nonzero tokens consumed in both orders, plus token-zero isolation.
-        let p_one = shrike.state.Palette { query: "one" }
-        let p_two = shrike.state.Palette { query: "two" }
+        let p_one: shrike.state.List<shrike.state.Target> = shrike.state.List { query: "one" }
+        let p_two: shrike.state.List<shrike.state.Target> = shrike.state.List { query: "two" }
         let foreign = shrike.state.FieldCaret { of: shrike.view.headings_field(), caret: h.app.box_caret.caret, selection: h.app.box_caret.selection }
         assert foreign.fits("one")
         let a = showing("ant bee")
         a.queue(.Open(0))
-        a.queue_open(.Some(shrike.state.PaletteBehind { palette: p_one.clone(), caret: foreign }))
-        a.queue_open(.Some(shrike.state.PaletteBehind { palette: p_two.clone(), caret: shrike.state.FieldCaret {} }))
+        a.queue_open(shrike.state.PaletteBehind { palette: p_one.clone(), caret: foreign })
+        a.queue_open(shrike.state.PaletteBehind { palette: p_two.clone(), caret: shrike.state.FieldCaret {} })
         let zero = a.work[0].clone()
         let first = a.work[1].clone()
         let second = a.work[2].clone()
@@ -257,7 +257,7 @@ test "palette snapshots stay bound to their own Open request and handle errors a
         assert a.palette is .None && a.palettes_behind.len() == 2
         shrike.app.perform(mut a, second)
         assert a.palette is .Some(r2) && r2.query == "two" && a.palettes_behind.len() == 1
-        a.close_palette()
+        a.close_list()
         // A language picker opened meanwhile is closed, and a foreign non-empty caret is dropped.
         let _ = a.files[0].doc.enter(0, 0)
         let _ = a.files[0].doc.type_text("```")
@@ -266,20 +266,20 @@ test "palette snapshots stay bound to their own Open request and handle errors a
         shrike.app.perform(mut a, first)
         assert a.palette is .Some(r1) && r1.query == "one" && a.file().language_field() is .None && a.box_caret.of.is_none() && a.palettes_behind.is_empty()
         // Also verify forward-order consumption with distinct nonzero tokens.
-        a.close_palette()
-        a.queue_open(.Some(shrike.state.PaletteBehind { palette: p_one, caret: shrike.state.FieldCaret {} }))
-        a.queue_open(.Some(shrike.state.PaletteBehind { palette: p_two, caret: shrike.state.FieldCaret {} }))
+        a.close_list()
+        a.queue_open(shrike.state.PaletteBehind { palette: p_one, caret: shrike.state.FieldCaret {} })
+        a.queue_open(shrike.state.PaletteBehind { palette: p_two, caret: shrike.state.FieldCaret {} })
         let fwd1 = a.work[0].clone()
         let fwd2 = a.work[1].clone()
         a.work.clear()
         shrike.app.perform(mut a, fwd1)
         assert a.palette is .Some(f1) && f1.query == "one" && a.palettes_behind.len() == 1
-        a.close_palette()
+        a.close_list()
         shrike.app.perform(mut a, fwd2)
         assert a.palette is .Some(f2) && f2.query == "two" && a.palettes_behind.is_empty()
         // Opening Keyboard Shortcuts invalidates any pending saved palette.
-        a.close_palette()
-        a.queue_open(.Some(shrike.state.PaletteBehind { palette: shrike.state.Palette { query: "stale" }, caret: shrike.state.FieldCaret {} }))
+        a.close_list()
+        a.queue_open(shrike.state.PaletteBehind { palette: shrike.state.List { query: "stale" }, caret: shrike.state.FieldCaret {} })
         let stale = a.work[0].clone()
         a.work.clear()
         a.show_shortcuts(true)
@@ -371,7 +371,7 @@ test "Open establishes destination focus before buffered keys across files, pale
         std.test.assert_eq("M4 first char", m4.app.file().doc.text, "ant xbee")
         type_in(mut m4, "y")
         std.test.assert_eq("M4 second char", m4.app.file().doc.text, "ant xybee")
-        // M5: [Cmd+O, Left] and [Cmd+O, Shift+Left] cancelled do not let retry_focus rewind caret or selection.
+        // M5: [Cmd+O, Left] and [Cmd+O, Shift+Left] cancelled do not let hand_focus rewind caret or selection.
         let m5 = held("ant bee")
         defer m5.r.close()
         key_in(mut m5, 107, WITH_CMD)
@@ -402,5 +402,28 @@ test "Open establishes destination focus before buffered keys across files, pale
         assert ui.desktop.MemoryDesktopCtrl.open_calls().len() == d5s + 1
         let q5s = if m5.app.palette is .Some(p) { p.query.clone() } else { "closed" }
         std.test.assert_eq("M5 selection not rewound", q5s, "adc")
+    }
+}
+test "after an Open dialog the page has the keyboard, also without a caret" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee")
+        defer h.r.close()
+        assert h.app.file().doc.focus() is .None && focused_in(mut h).is_none()
+        // The dialog is left again without a file.
+        key_in(mut h, 111, WITH_CMD)
+        assert focused_in(mut h) == shrike.view.block_id(0)
+    }
+}
+test "a control clicked right behind Cmd+O keeps the keyboard, also without a caret" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held("ant bee")
+        defer h.r.close()
+        let theme = ui.key("root").child("footer").child("theme")
+        let at = seen_at(mut h, theme).0
+        let (x, y) = ((at.x * 16.0).to_i32() + 80, (at.y * 16.0).to_i32() + 80)
+        // The dialog is left again without a file.
+        batch(mut h, [(ui.engine.EV_KEY, WITH_CMD, 111, 0), (ui.engine.EV_DOWN, 0, x, y), (ui.engine.EV_UP, 0, x, y)])
+        run_turns(mut h)
+        assert h.app.file().doc.focus() is .None && focused_in(mut h) == theme
     }
 }

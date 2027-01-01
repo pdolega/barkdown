@@ -33,8 +33,9 @@ priv fn follow_thumb(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App
     // Without a move the page stays, though the guesses about it get better.
     if held.y != held.followed {
         let top = range.within(held.y - held.grip, thumb)
-        let offset = if held.anchor is .Some(anchor) { range.offset_from(anchor, top, thumb) } else { range.offset_at(top, thumb) }
-        let anchor = held.anchor ?? shrike.state.Anchor { top, offset, most: range.most }
+        // Without one, the ends of the track are the ends of the page.
+        let anchor = held.anchor ?? shrike.state.Anchor { top: shrike.state.THUMB_INSET, offset: 0.0, most: range.most }
+        let offset = range.offset_from(anchor, top, thumb)
         app.scrollbar.held = .Some(shrike.state.Held { followed: held.y, anchor: .Some(anchor), offset, ..held })
         scroll_to(mut w, shrike.view.scroll_id(), offset)
         // The end may turn out to be elsewhere once it is drawn.

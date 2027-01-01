@@ -3,8 +3,8 @@
 /// The parser remembers nothing across a blank line between two blocks. So it can
 /// start at one above the edit, and once it comes to one below that is still the same,
 /// so is all that follows, only further on or back. Definitions of links alone reach
-/// further: those that a part may use are read before it, and when some change, so are
-/// the blocks that may use them.
+/// further: those that a part may use are read before it, and when some change, the
+/// blocks that may use those are read again.
 ///
 /// Whatever is unclear here is left to `parse_blocks`: that is slower, never wrong.
 namespace shrike.blocks
@@ -37,87 +37,80 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
 /// The last block starting at or before `at`, the first one if none does.
 pub fn block_at(blocks: Vec<Block>, at: u64) -> u64 { std.num.max(std.slice.partition_point(blocks) { b => b.start <= at }, 1) - 1 }
 
-/// Whether it is as well to read all of `text` as parts of it that come to `bytes`.
-/// Each part once takes no longer than all, but there are definitions to read for each.
+/// Whether to read all of `text` rather than parts of it that come to `bytes`. They may come
+/// to more than all, as one that grows is read again.
 priv fn is_long(bytes: u64, text: str) -> bool { bytes > text.len() / 2 * 3 + 4000 }
 
 /// Parses `new` around `places`. Along with it come the definitions that are other
 /// ones now, as they were and as they are. None when all is to be parsed.
 priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Option<(Vec<Piece>, str)> {
     let head = front_matter_end(new)
-    let pieces: Vec<Piece> = []
-    // Places before this are in the last piece, with all that they can change.
-    let until: u64 = 0
+    let parts: Vec<Piece> = []
+    let (done, until) = (0u64, 0u64)
     for place in places {
-        let last = pieces.len()
-        if std.num.min(place.old_to + std.num.max(head, place.new_to) - place.new_to, old.len()) < until {
-            let above = pieces[last - 1].place
-            pieces[last - 1].place = Place { from: above.from, new_from: above.new_from, ..place }
-            continue
-        }
-        let (first, next) = around(blocks, old, place, head, if last > 0 { pieces[last - 1].next } else { 0 })
-        // Block `next` is read along, so it cannot begin another piece.
-        if last > 0 && first <= pieces[last - 1].next {
-            let above = pieces[last - 1].place
-            pieces[last - 1].place = Place { from: above.from, new_from: above.new_from, ..place }
-            pieces[last - 1].next = next
-        } else { pieces.push(Piece { place, first, next }) }
-        until = if next == blocks.len() { old.len() + 1 } else { starts_anew(blocks, next, old) ?? 0 }
+        let (first, next, limit) = around(blocks, old, place, head, done, until)
+        // Block `done` is read along, so it cannot begin another one.
+        if parts.is_empty() || first > done { parts.push(Piece { place, first, next }) } else { parts[parts.len() - 1].go_on(place, next) }
+        done = next
+        until = limit
     }
-    let bytes: u64 = 0
-    let wanted = Names {}
-    for p in pieces {
+    let (used, bytes) = (Set.new<u64>(), 0u64)
+    for p in parts {
         let at = reach(blocks, old, p)
+        add_names(new[at.start..at.end], "]", mut used)
         bytes += at.len()
-        if is_long(bytes, new) { return .None }
-        wanted.add(new[at.start..at.end], "]")
     }
-    let defs: Option<Defs> = .None
+    // What is defined elsewhere may take long to read, so only what these may use.
+    let defs = if used.is_empty() { "" } else { definitions(blocks, old, .Some(used))? }
+    if is_long(bytes + defs.len(), new) { return .None }
+    let reader = Reader.new()
+    reader.learn(defs)
     let changed = ""
-    // From the last on, so that one that goes takes no others along.
-    pieces.reverse()
-    let out: Vec<Piece> = []
-    while move pieces.try_pop() is .Some(piece) {
+    let pieces: Vec<Piece> = []
+    let k: u64 = 0
+    while k < parts.len() {
+        let piece = Piece { fresh: [], ..parts[k] }
+        k += 1
+        let at = reach(blocks, old, piece)
         loop {
-            let at = reach(blocks, old, piece)
-            let part = new[at.start..at.end]
-            if part.contains("[") && defs is .None { defs = .Some(definitions(blocks, old, wanted)?) }
-            let known = if defs is .Some(d) { d.lead(part) } else { "" }
-            bytes += known.len()
-            // A byte order mark means something else behind other text.
-            if is_long(bytes, new) || !known.is_empty() && part.contains(BYTE_ORDER_MARK) { return .None }
-            let fresh = parse_from(part, if piece.first == 0 { head } else { 0 }, known)
-            for b in mut fresh {
-                b.start += at.start
-                b.end += at.start
-            }
+            let fresh = reader.blocks_in(new, at)
             let next = piece.next
             let met: Option<u64> = if next == blocks.len() { .Some(fresh.len()) } else { meeting(blocks[next], piece.place, fresh) }
-            if met is .Some(k) {
-                fresh.truncate(k)
+            if met is .Some(n) {
+                fresh.truncate(n)
                 piece.fresh = move fresh
                 break
             }
+            // What this took for definitions may be none, but the parser keeps them.
+            if reader.knows { changed.push(definitions(fresh, new, .None)?) }
             // What is below is other blocks now, too: a code fence was opened, say.
-            piece.next = next_anew(blocks, old, next + 1, blocks[next].end + 4 * at.len())
-            while !pieces.is_empty() && piece.next >= pieces[pieces.len() - 1].first {
-                let p = pieces.try_pop()?
-                piece.place = Place { from: piece.place.from, new_from: piece.place.new_from, ..p.place }
-                piece.next = std.num.max(piece.next, p.next)
+            piece.next = next_anew(blocks, old, next + 1, blocks[next].end + 4 * at.len()).0
+            while k < parts.len() && parts[k].first <= piece.next {
+                piece.go_on(parts[k].place, std.num.max(piece.next, parts[k].next))
+                k += 1
             }
-            bytes += reach(blocks, old, piece).len()
-            // It may use other definitions. Looking for them takes all blocks, so not
-            // again for each piece that goes on.
-            if !wanted.is_any {
-                wanted.is_any = true
-                defs = .None
+            at = reach(blocks, old, piece)
+            bytes += at.len()
+            if is_long(bytes, new) { return .None }
+            // All others only once, however many go on.
+            if !used.contains(ANY) && any_name(new[at.start..at.end], "]", { name => !used.contains(name) }) {
+                let _ = used.insert(ANY)
+                reader = Reader.new()
+                reader.learn(definitions(blocks, old, .None)?)
             }
         }
         // Of two with one name the first counts, so one that only moves matters too.
-        changed.push(changed_sources(old, sources(blocks[piece.first..piece.next], old)?, new, sources(piece.fresh, new)?))
-        out.push(move piece)
+        let (was, is_now) = (definitions(blocks[piece.first..piece.next], old, .None)?, definitions(piece.fresh, new, .None)?)
+        if was != is_now { changed.push(differing(was, is_now)) }
+        pieces.push(move piece)
     }
-    .Some((out, changed))
+    .Some((pieces, changed))
+}
+
+/// Goes on to `place`, up to block `next`.
+priv fn Piece.go_on(mut p: Piece, place: Place, next: u64) {
+    p.place = Place { from: p.place.from, new_from: p.place.new_from, ..place }
+    p.next = next
 }
 
 /// The part of the new text to parse for `p`.
@@ -136,24 +129,29 @@ priv fn meeting(b: Block, place: Place, fresh: Vec<Block>) -> Option<u64> {
 }
 
 /// The blocks `first..next` that an edit in `place` can change: from one that
-/// starts anew to the next such one. Front matter goes up to `head` now. Those before
-/// `done` are parsed for a place above, so nothing is looked for there.
-priv fn around(blocks: Vec<Block>, old: str, place: Place, head: u64, done: u64) -> (u64, u64) {
+/// starts anew to the next such one, and what `next_anew` says of that. Front matter goes
+/// up to `head` now. Those before `done` are parsed for a place above, and with it all that
+/// an edit before `until` can change.
+priv fn around(blocks: Vec<Block>, old: str, place: Place, head: u64, done: u64, until: u64) -> (u64, u64, u64) {
+    let end = std.num.min(place.old_to + std.num.max(head, place.new_to) - place.new_to, old.len())
+    if end < until { return (done, done, until) }
     // The line of the edit may belong to the block above it now.
     let line = shrike.source.line_start(old, place.from)
-    let first = if blocks.is_empty() || place.new_from <= head { 0 } else { block_at(blocks, line) }
+    let first = if place.new_from <= head { 0 } else { block_at(blocks, line) }
     // Definitions above would be one hidden block with any that come right below them.
     while first > done && (blocks[first].start >= line || blocks[first - 1].hidden || starts_anew(blocks, first, old) is .None) { first -= 1 }
     // The edit may fill the blank line it is on.
-    let below = shrike.source.line_end(old, place.old_to + std.num.max(head, place.new_to) - place.new_to)
-    (first, next_anew(blocks, old, std.num.max(first, done), below))
+    let (next, limit) = next_anew(blocks, old, std.num.max(first, done), shrike.source.line_end(old, end))
+    (first, next, limit)
 }
 
-/// The first block from `i` on that starts anew after `below`, or the end.
-priv fn next_anew(blocks: Vec<Block>, text: str, i: u64, below: u64) -> u64 {
-    let next = std.num.min(i, blocks.len())
-    while next < blocks.len() && !(blocks[next].start > below && starts_anew(blocks, next, text) is .Some(at) && at > below) { next += 1 }
-    next
+/// The first block from `i` on that starts anew, or the end, and from where on the text has to
+/// be the same for that: after `below`.
+priv fn next_anew(blocks: Vec<Block>, text: str, i: u64, below: u64) -> (u64, u64) {
+    for next in i..blocks.len() {
+        if blocks[next].start > below && starts_anew(blocks, next, text) is .Some(at) && at > below { return (next, at) }
+    }
+    (blocks.len(), text.len() + 1)
 }
 
 /// From where on the text has to be the same for block `i` to start there: its line, or the
@@ -165,7 +163,7 @@ priv fn starts_anew(blocks: Vec<Block>, i: u64, text: str) -> Option<u64> {
     if i > 0 && b.start > 0 && !text[text.floor_char_boundary(std.num.max(blocks[i - 1].end, 1) - 1)..b.start].contains("\n") { return .None }
     let line = shrike.source.line_start(text, b.start)
     // A byte order mark means something only where the parser starts.
-    if line == 0 || b.hidden || text[b.start..].starts_with(BYTE_ORDER_MARK) || !shrike.source.is_only(text[line..b.start], " \t") { return .None }
+    if line == 0 || b.hidden || text[b.start..].starts_with("\u{feff}") || !shrike.source.is_only(text[line..b.start], " \t") { return .None }
     // What starts a table right below text would be a list or code without that.
     if !(b.kind is .Table) { return .Some(line) }
     let blank = shrike.source.line_start(text, line - 1)
@@ -174,16 +172,22 @@ priv fn starts_anew(blocks: Vec<Block>, i: u64, text: str) -> Option<u64> {
 
 /// Puts what is fresh in place and moves the blocks after each piece along.
 priv fn put_in(mut blocks: Vec<Block>, move pieces: Vec<Piece>) {
+    for k in 0..pieces.len() {
+        let place = pieces[k].place
+        if place.new_to == place.old_to { continue }
+        for i in pieces[k].next..(if k + 1 < pieces.len() { pieces[k + 1].first } else { blocks.len() }) {
+            blocks[i].start = blocks[i].start + place.new_to - place.old_to
+            blocks[i].end = blocks[i].end + place.new_to - place.old_to
+        }
+    }
     // What most edits do. Moving every block to a new list takes six times as long.
     if !(pieces.any { p => p.fresh.len() != p.next - p.first }) {
-        for k in 0..pieces.len() {
-            let i = pieces[k].first
-            for b in move std.mem.take(mut pieces[k].fresh) {
+        for p in move pieces {
+            let i = p.first
+            for b in move p.fresh {
                 blocks[i] = move b
                 i += 1
             }
-            if pieces[k].place.new_to == pieces[k].place.old_to { continue }
-            for j in i..(if k + 1 < pieces.len() { pieces[k + 1].first } else { blocks.len() }) { move_on(mut blocks[j], pieces[k].place) }
         }
         return
     }
@@ -196,197 +200,121 @@ priv fn put_in(mut blocks: Vec<Block>, move pieces: Vec<Piece>) {
             all.append_move(std.mem.take(mut pieces[k].fresh))
             k += 1
         }
-        if k == pieces.len() || i < pieces[k].first {
-            if k > 0 { move_on(mut b, pieces[k - 1].place) }
-            all.push(move b)
-        }
+        if k == pieces.len() || i < pieces[k].first { all.push(move b) }
         i += 1
     }
     if k < pieces.len() { all.append_move(std.mem.take(mut pieces[k].fresh)) }
     blocks = without_room(move all)
 }
 
-/// Moves `b` along with the text behind `place`.
-priv fn move_on(mut b: Block, place: Place) {
-    b.start = b.start + place.new_to - place.old_to
-    b.end = b.end + place.new_to - place.old_to
-}
-
 // --- Definitions of links ------------------------------------------------------
 
-/// Ends any list or quote, so that what follows is no part of it.
-priv const APART: str = "\n\n<!-- -->\n\n"
-
-/// Where `blocks` may define links, line by line if each line is a definition for
-/// certain. None when one may mean something else behind other text.
-priv fn sources(blocks: [Block], text: str) -> Option<Vec<(u64, u64)>> {
-    let out: Vec<(u64, u64)> = []
-    for b in blocks {
-        if !b.defines { continue }
-        let line = shrike.source.line_start(text, b.start)
-        let at = std.text.skip_bytes(text, line) { c => c == ' ' }
-        // Further in it is code, or belongs to the list above.
-        if at < b.start || at > line + 3 || b.hidden && text.byte(at) != '[' { return .None }
-        if !is_plain_list(text[line..b.end]) {
-            out.push((line, b.end))
-            continue
-        }
-        while line < b.end {
-            let end = std.num.min(shrike.source.line_end(text, line), b.end)
-            if end > line { out.push((line, end)) }
-            line = end + 1
-        }
-    }
-    .Some(out)
-}
-
-/// The definitions of links that some parts of the text may use.
-priv struct Defs {
-    sources: Vec<str> = []
-    /// Which of them may define a name.
-    named: Map<str, Vec<u64>> = Map.new<str, Vec<u64>>()
-    /// Those that may define any.
-    others: Vec<u64> = []
-}
-
-/// Those in `blocks` for the names in `wanted`.
-priv fn definitions(blocks: Vec<Block>, text: str, wanted: Names) -> Option<Defs> {
-    let out = Defs {}
-    for (from, to) in sources(blocks, text)? {
-        if !wanted.are_in(text[from..to], "]:") { continue }
-        let i = out.sources.len()
-        out.sources.push(text[from..to].clone())
-        each_name(text[from..to], "]:") { name =>
-            if name is .Some(s) { out.named.push_entry(s.clone(), i) } else { out.others.push(i) }
-        }
-    }
-    .Some(out)
-}
-
-/// The source to read before `part`, for its links.
-priv fn Defs.lead(d: Defs, part: str) -> str {
-    let of: Vec<u64> = d.others.clone()
-    let is_any = false
-    // A name may be there often, and have many definitions.
-    let known = Set.new<str>()
-    each_name(part, "]") { name => if name is .Some(s) { if known.insert(s.clone()) { for i in d.named.get(s) ?? [] { of.push(i) } } } else { is_any = true } }
-    if is_any { of = [i for i in 0..d.sources.len()] }
-    of.sort()
-    of.dedup()
-    std.text.join(["${d.sources[i]}${APART}" for i in of], "")
-}
-
-/// The definitions of `was`, in `old`, and `is_now`, in `new`, but for those that both
-/// begin and end with.
-priv fn changed_sources(old: str, was: Vec<(u64, u64)>, new: str, is_now: Vec<(u64, u64)>) -> str {
-    let most = std.num.min(was.len(), is_now.len())
-    let head: u64 = 0
-    while head < most && old[was[head].0..was[head].1] == new[is_now[head].0..is_now[head].1] { head += 1 }
-    let tail: u64 = 0
-    while tail < most - head {
-        let (a, b) = (was[was.len() - 1 - tail], is_now[is_now.len() - 1 - tail])
-        if old[a.0..a.1] != new[b.0..b.1] { break }
-        tail += 1
-    }
+/// The source of those `blocks` that may define links, to read before a part of the text.
+/// Only what may define one of `used`, if that is known: a list may be long, and so may be
+/// a picture in an address. None when one may mean something else behind other text.
+priv fn definitions(blocks: [Block], text: str, used: Option<view Set<u64>>) -> Option<str> {
     let out = ""
-    for a in was[head..was.len() - tail] { out.push("${old[a.0..a.1]}\n") }
-    for b in is_now[head..is_now.len() - tail] { out.push("${new[b.0..b.1]}\n") }
-    out
+    for b in blocks {
+        if !b.defines || used is .Some(all) && !has_name(text[b.start..b.end], "]:", all) { continue }
+        let at = shrike.source.line_start(text, b.start)
+        while at < b.end {
+            let from = at
+            // In hidden source a `[` below begins the next one, but in a title or as the address.
+            at = if b.hidden { text[..b.end].find_from("\n[", from) ?? b.end } else { b.end }
+            if b.hidden && (std.bytes.find_byte3(text, from, at, '"', '\'', '(') < at || text[from..at].trim_view().ends_with(":")) { at = b.end }
+            let part = text[from..at]
+            at += 1
+            if used is .Some(all) && !has_name(part, "]:", all) { continue }
+            let depth = std.text.skip_bytes(part, 0) { c => c == ' ' }
+            // Further in it is code, or belongs to the list above.
+            if from + depth < b.start || depth > 3 || b.hidden && part.byte(depth) != '[' { return .None }
+            out.push(part)
+            // A rule ends any list or quote, so that what follows is no part of it.
+            out.push(if b.hidden { "\n\n" } else { "\n\n***\n\n" })
+        }
+    }
+    .Some(out)
 }
 
-/// Whether every line is `[name]: target` or `[name]: target "title"`, or blank.
-priv fn is_plain_list(text: str) -> bool {
-    let at: u64 = 0
-    while at < text.len() {
-        let end = shrike.source.line_end(text, at)
-        if at < end {
-            if text.byte(at) != '[' { return false }
-            let i = std.text.skip_bytes(text, at + 1) { c => c > ' ' && c != '[' && c != ']' && c != '\\' || c == ' ' }
-            if i == at + 1 || !text[i..end].starts_with("]: ") { return false }
-            let target = i + 3
-            i = std.text.skip_bytes(text, target) { c => c > ' ' && c != '<' && c != '"' && c != '\'' && c != '(' && c != ')' && c != '\\' }
-            if i == target { return false }
-            if i < end {
-                if !text[i..end].starts_with(" \"") { return false }
-                i = std.text.skip_bytes(text, i + 2) { c => c >= ' ' && c != '"' && c != '\\' }
-                if i + 1 != end || text.byte(i) != '"' { return false }
-            }
-        }
-        at = end + 1
-    }
-    true
+/// The definitions in `was` and `is_now`, less those that both begin and end with. All of
+/// them if one goes on across the cut, but a title may do so at the end: it does in both.
+priv fn differing(was: str, is_now: str) -> str {
+    let head = shrike.source.line_start(was, std.bytes.common_prefix_len(was, is_now))
+    let alike = shrike.source.alike_at_end(was, is_now, std.num.min(was.len(), is_now.len()) - head)
+    let end = std.num.min(shrike.source.line_end(was, was.len() - alike) + 1, was.len())
+    let x = was[head..end]
+    let y = is_now[head..is_now.len() - (was.len() - end)]
+    if is_hidden(x) && is_hidden(y) && is_hidden(was[..head]) { "${x}\n${y}\n" } else { "${was}${is_now}" }
 }
+
+priv fn is_hidden(text: str) -> bool { parse_blocks(text).all({ b => b.hidden }) }
 
 /// Reads the blocks again that may use what `changed` defines. False when that takes
 /// all of the text.
 priv fn redefine(mut blocks: Vec<Block>, text: str, changed: str) -> bool {
-    let names = Names {}
-    names.add(changed, "]:")
-    let part = ""
-    let users: Vec<(u64, u64)> = []
+    let known = Set.new<u64>()
+    add_names(changed, "]:", mut known)
+    let users: Vec<u64> = []
+    let used = Set.new<u64>()
+    let bytes: u64 = 0
     for i in 0..blocks.len() {
-        if !blocks[i].refers || !names.are_in(text[blocks[i].start..blocks[i].end], "]") { continue }
+        if !blocks[i].refers || !has_name(text[blocks[i].start..blocks[i].end], "]", known) { continue }
         // A list may go on in hidden source, which can make it a loose one.
         if blocks[i].kind is .List && i + 1 < blocks.len() && blocks[i + 1].hidden { return false }
-        let line = shrike.source.line_start(text, blocks[i].start)
-        users.push((i, part.len() + blocks[i].start - line))
-        part.push(text[line..blocks[i].end])
-        part.push(APART)
-        if is_long(part.len(), text) { return false }
+        // To start on each takes time, too.
+        bytes += blocks[i].end - blocks[i].start + 12
+        if is_long(bytes, text) { return false }
+        add_names(text[blocks[i].start..blocks[i].end], "]", mut used)
+        users.push(i)
     }
     if users.is_empty() { return true }
-    let wanted = Names {}
-    wanted.add(part, "]")
-    let .Some(defs) = definitions(blocks, text, wanted) else { return false }
-    // Each has to be the block it was, and followed by the comment.
-    let fresh = parse_from(part, 0, defs.lead(part))
-    if fresh.len() != 2 * users.len() { return false }
-    for k in 0..users.len() {
-        let (i, at) = users[k]
-        let (b, start, end) = (fresh[2 * k].clone(), blocks[i].start, blocks[i].end)
-        if b.start != at || b.end - at != end - start || b.hidden || b.kind != blocks[i].kind { return false }
-        blocks[i] = Block { start, end, ..b }
+    let .Some(defs) = definitions(blocks, text, .Some(used)) else { return false }
+    let reader = Reader.new()
+    reader.learn(defs)
+    for i in users {
+        let (start, end) = (blocks[i].start, blocks[i].end)
+        let fresh = reader.blocks_in(text, md.Span { start: shrike.source.line_start(text, start), end })
+        // It has to be the block that it was.
+        let b = fresh.pop() ?? return false
+        if !fresh.is_empty() || b.start != start || b.end != end || b.hidden || b.kind != blocks[i].kind { return false }
+        blocks[i] = move b
     }
     true
 }
 
-/// Names of links, less their case, blanks and marks: two that are one name to the
-/// parser always come out alike.
-priv struct Names {
-    known: Set<str> = Set.new<str>()
-    /// One of them may be spelled in another way, so it may be any.
-    is_any: bool = false
-}
+/// Stands for a name that has a letter which is the same as several others, so it may be
+/// any.
+priv const ANY: u64 = 0
 
-/// Adds the names in `text` that `end` closes.
-priv fn Names.add(mut n: Names, text: str, end: str) {
-    each_name(text, end) { name => if name is .Some(s) { let _ = n.known.insert(s.clone()) } else { n.is_any = true } }
-}
-
-/// Whether `end` closes one of them in `text`, too, or may do so.
-priv fn Names.are_in(n: Names, text: str, end: str) -> bool {
-    let out = n.is_any
-    if !out { each_name(text, end) { name => out = out || (if name is .Some(s) { n.known.contains(s) } else { true }) } }
-    out
-}
-
-/// Calls `take` with each name in `text` that `end` closes.
-priv fn each_name(text: str, end: str, take: |Option<str>| -> ()) {
-    let at = text.find(end) ?? text.len()
-    while at < text.len() {
-        take(folded(text[std.text.rskip_bytes(text, at) { c => c != '[' && c != ']' }..at]))
-        at = text.find_from(end, at + 1) ?? text.len()
+/// Adds the names of links in `text` that `end` closes, as numbers.
+priv fn add_names(text: str, end: str, mut out: Set<u64>) {
+    let _ = any_name(text, end) { name =>
+        let _ = out.insert(name)
+        false
     }
 }
 
-/// None when it has a letter that is the same as several others.
-priv fn folded(name: str) -> Option<str> {
-    let out = ""
+/// Whether one of them may be in `others`.
+priv fn has_name(text: str, end: str, others: Set<u64>) -> bool { !others.is_empty() && any_name(text, end) { name => name == ANY || others.contains(name) || others.contains(ANY) } }
+
+priv fn any_name(text: str, end: str, is_it: (u64) -> bool) -> bool {
+    let at = text.find(end) ?? text.len()
+    while at < text.len() {
+        if is_it(folded(text[std.text.rskip_bytes(text, at) { c => c != '[' && c != ']' }..at])) { return true }
+        at = text.find_from(end, at + 1) ?? text.len()
+    }
+    false
+}
+
+/// `name` less its case, blanks and marks: two that are one to the parser always come out
+/// alike, others hardly ever.
+priv fn folded(name: str) -> u64 {
+    let out: u64 = 1
     for ch in name.chars() {
         let c = ch.to_u64()
         if c < 128 && !std.text.is_ascii_alnum(c.to_u8()) { continue }
-        if c == 0xdf || c == 0x130 || c == 0x149 || c == 0x1f0 || c == 0x390 || c == 0x3b0 || c == 0x587 || c >= 0x1e96 && c <= 0x1e9e || c >= 0x1f50 && c <= 0x1ffc || c >= 0xfb00 && c <= 0xfb17 { return .None }
-        out.push_char(std.text.fold_char(ch))
+        if c == 0xdf || c == 0x130 || c == 0x149 || c == 0x1f0 || c == 0x390 || c == 0x3b0 || c == 0x587 || c >= 0x1e96 && c <= 0x1e9e || c >= 0x1f50 && c <= 0x1ffc || c >= 0xfb00 && c <= 0xfb17 { return ANY }
+        out = std.hash.mix64(out ^ std.text.fold_char(ch).to_u64())
     }
-    .Some(out)
+    out
 }

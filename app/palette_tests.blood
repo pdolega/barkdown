@@ -300,7 +300,7 @@ test "a screen reader is told what Enter does" {
             turns(mut h, mut t, 1)
             assert t.told == says
         }
-        h.app.close_palette()
+        h.app.close_list()
         turns(mut h, mut t, 1)
         assert t.told == ""
     }
@@ -566,7 +566,7 @@ test "a choice in sight stays there in a scrolled list when a file is closed" {
         let d = with_texts([("group${i}.md", "x") for i in 0..16u64])?
         call_for(mut d, "group")
         for _ in 0..4 { hit(mut d, .Down, PLAIN) }
-        d.app.roll_palette(4.0)
+        d.app.roll_list(4.0)
         settle(mut d)
         assert offered(d).starts_with("[«group»4.md")
         d.app.remove(1)

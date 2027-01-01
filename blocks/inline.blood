@@ -2,59 +2,57 @@
 /// text in order but not its place, so it is followed through the source.
 namespace shrike.blocks
 
-/// What the parser reads, and where in it the top-level block starts that is
-/// being built.
+/// The text of one paragraph, heading, cell or code block in what the parser reads, and
+/// where in it the top-level block starts that is being built.
 @derive(Copy)
-struct Source { batch: view md.Batch, block: u64 }
+struct Source { batch: view md.Batch, block: u64, span: md.Span }
 
-/// Where the parsed text `span` is in the block.
-fn Source.place(s: Source, span: md.Span) -> md.Span {
-    let at = s.batch.source_span(span)
+/// Where `from..to` of the text is in the block. Never past the end of the text: what
+/// the parser read next is not told.
+fn Source.place(s: Source, from: u64, to: u64) -> md.Span {
+    let len = s.span.len()
+    if from >= len && len > 0 {
+        let last = s.place(len - 1, len).end
+        return md.Span { start: last, end: last }
+    }
+    let at = s.batch.source_span(md.Span { start: s.span.start + from, end: s.span.start + std.num.min(to, len) })
     md.Span { start: std.num.max(at.start, s.block) - s.block, end: std.num.max(at.end, s.block) - s.block }
 }
 
-/// Where each line of the parsed text `span` starts in the block.
-fn Source.lines_into(s: Source, span: md.Span, mut out: Vec<u64>) {
+/// Where each line of the text starts in the block, and whether each does so right behind
+/// the one above it.
+fn Source.lines(s: Source, mut out: Vec<u64>) -> bool {
+    let text = s.span.slice(s.batch.text)
+    let (at, are_even) = (0u64, true)
     out.clear()
-    let at = span.start
-    while at < span.end {
-        let next = std.num.min(std.bytes.find_byte(s.batch.text, at, span.end, '\n') + 1, span.end)
-        out.push(s.place(md.Span { start: at, end: next }).start)
-        at = next
+    while at < text.len() {
+        out.push(s.place(at, at + 1).start)
+        are_even = are_even && out[out.len() - 1] == out[0] + at
+        at = std.num.min(std.bytes.find_byte(text, at, text.len(), '\n') + 1, text.len())
     }
-}
-
-fn Source.lines(s: Source, span: md.Span) -> Vec<u64> {
-    let out: Vec<u64> = []
-    s.lines_into(span, mut out)
-    out
+    are_even
 }
 
 /// `len` bytes of parsed text, written as `from..to`.
 @derive(Copy)
-struct Step { len: u64, from: u64, to: u64 }
+priv struct Step { len: u64, from: u64, to: u64 }
 
 /// Goes through the source of one paragraph, heading or cell along with the
 /// parser's events.
-@derive(Copy)
-priv struct Follower {
-    /// Where `text` starts in the parsed text.
-    base: u64
+struct Follower {
+    runs: Vec<Run> = []
     /// Everything before this has been told.
     at: u64 = 0
+    /// Text that came in pieces, and what `follow` found last.
+    told: std.bytes.Bytes = std.bytes.Bytes.new()
+    steps: Vec<Step> = []
 }
 
-/// `told` and `steps` are scratch buffers, always empty in between.
-priv fn inline_runs(mut inlines: md.Inlines, mut told: std.bytes.Bytes, mut steps: Vec<Step>, source: Source, span: md.Span) -> Vec<Run> {
-    let out: Vec<Run> = []
-    inline_runs_into(mut inlines, mut told, mut steps, mut out, source, span)
-    out
-}
-
-priv fn inline_runs_into(mut inlines: md.Inlines, mut told: std.bytes.Bytes, mut steps: Vec<Step>, mut runs: Vec<Run>, source: Source, span: md.Span) {
-    runs.clear()
-    let slice = span.slice(source.batch.text)
-    let f = Follower { base: span.start }
+/// Puts the runs of the text of `source` into `runs`.
+fn Follower.read(mut f: Follower, mut inlines: md.Inlines, source: Source) {
+    f.runs.clear()
+    f.at = 0
+    let text = source.span.slice(source.batch.text)
     let bold: u64 = 0
     let italic: u64 = 0
     let strike: u64 = 0
@@ -63,81 +61,60 @@ priv fn inline_runs_into(mut inlines: md.Inlines, mut told: std.bytes.Bytes, mut
     // `runs` and the source were when it began.
     let picture: Option<(str, u64, u64)> = .None
     // Text comes in pieces. With a `[`, which ones depends on link definitions elsewhere.
-    let is_sure = std.bytes.find_byte(source.batch.text, span.start, span.end, '[') >= span.end
-    inlines.parse(slice) { ev =>
+    let is_sure = std.bytes.find_byte(text, 0, text.len(), '[') >= text.len()
+    inlines.parse(text) { ev =>
         let style = RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }
-        if !(ev is .Text { .. }) && told.len() > 0 {
-            f.push(source, slice, told.view_of(), style, link, .Prose, mut steps, mut runs)
-            told.clear()
-        }
+        if !(ev is .Text { .. }) { f.push_told(source, style, link) }
         match ev {
-            .Text { text } => { if is_sure { f.push(source, slice, text, style, link, .Prose, mut steps, mut runs) } else { told.push_bytes(text) } }
-            .Code { text } => {
-                let ticks = run_len_bytes(slice, f.at, slice.len(), '`')
+            .Text { text: body } => if is_sure { f.push(source, body, style, link, .Prose) } else { f.told.push_bytes(body) }
+            .Code { text: body } => {
+                let ticks = shrike.source.run_len(text, f.at, text.len(), '`')
                 f.at += ticks
-                f.push(source, slice, text, RunStyle { code: true }, .None, .Exact, mut steps, mut runs)
-                let close = std.bytes.find_byte(slice, f.at, slice.len(), '`')
-                f.at = (if close < slice.len() { close } else { f.at }) + ticks
+                f.push(source, body, RunStyle { code: true }, .None, .Exact)
+                let close = std.bytes.find_byte(text, f.at, text.len(), '`')
+                f.at = std.num.min((if close < text.len() { close } else { f.at }) + ticks, text.len())
             }
-            .Html { text } => f.push(source, slice, text, RunStyle { code: true }, .None, .Exact, mut steps, mut runs)
-            .Autolink { kind, text, safe } => {
-                let label = std.text.from_utf8_slice(text) ?? ""
+            .Html { text: body } => f.push(source, body, RunStyle { code: true }, .None, .Exact)
+            .Autolink { kind, text: body, safe } => {
+                let label = std.text.from_utf8_slice(body) ?? ""
                 let dest = match kind { .Email => "mailto:${label}", .Www => "http://${label}", _ => label }
-                let spelling: Spelling = if kind is .Uri { .Address } else { .Exact }
-                if safe { f.push(source, slice, text, RunStyle { link: true }, .Some(dest), spelling, mut steps, mut runs) } else { f.push(source, slice, text, RunStyle {}, .None, spelling, mut steps, mut runs) }
-                f.skip(slice, ">", 1)
+                f.push(source, body, RunStyle { link: safe }, if safe { .Some(dest) } else { .None }, if kind is .Uri { .Address } else { .Exact })
+                f.skip(text, ">", 1)
             }
             .Open { tag } => {
                 match tag { .Em => italic += 1, .Strong => bold += 1, .Del => strike += 1 }
-                f.skip_mark(slice, tag)
+                f.skip_mark(text, tag)
             }
             .Close { tag } => {
                 match tag { .Em => italic -= 1, .Strong => bold -= 1, .Del => strike -= 1 }
-                f.skip_mark(slice, tag)
+                f.skip_mark(text, tag)
             }
             .Link { dest, .. } => {
                 link = .Some(std.text.from_utf8_slice(dest) ?? "")
-                f.skip(slice, "[", 1)
+                f.skip(text, "[", 1)
             }
             .EndLink => {
                 link = .None
-                f.skip_target(slice)
+                f.skip_target(text)
             }
             .Image { dest, .. } => {
-                picture = .Some((std.text.from_utf8_slice(dest) ?? "", runs.len(), f.at))
-                f.skip(slice, "![", 2)
+                picture = .Some((std.text.from_utf8_slice(dest) ?? "", f.runs.len(), f.at))
+                f.skip(text, "![", 2)
             }
             .EndImage => {
-                f.skip_target(slice)
-                if std.mem.replace(mut picture, .None) is .Some((target, first, from)) { f.close_picture(source, slice.len(), target, first, from, style, link, mut runs) }
+                f.skip_target(text)
+                if std.mem.replace(mut picture, .None) is .Some((target, first, from)) { f.close_picture(source, target, first, from, style, link) }
             }
             .Break { kind } => {
-                let nl = std.bytes.find_byte(slice, f.at, slice.len(), '\n')
-                let at = if nl < slice.len() { nl } else { f.at }
-                f.at = at + 1
-                runs.push(if kind is .Hard { Run { text: "\n", src: f.place(source, slice.len(), at, at + 1), hard: true } } else { Run { text: " ", src: f.place(source, slice.len(), at, at + 1) } })
+                let nl = std.bytes.find_byte(text, f.at, text.len(), '\n')
+                let at = if nl < text.len() { nl } else { f.at }
+                f.at = std.num.min(at + 1, text.len())
+                let hard = kind is .Hard
+                f.runs.push(Run { text: if hard { "\n" } else { " " }, src: source.place(at, at + 1), hard })
             }
         }
     }
-    if told.len() > 0 {
-        f.push(source, slice, told.view_of(), RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }, link, .Prose, mut steps, mut runs)
-        told.clear()
-    }
-}
-
-priv fn run_len_bytes(text: [u8], at: u64, end: u64, b: u8) -> u64 {
-    let n: u64 = 0
-    while at + n < end && text[at + n] == b { n += 1 }
-    n
-}
-
-/// Never past the end of the text: what the parser read next is not told.
-priv fn Follower.place(f: Follower, source: Source, end: u64, from: u64, to: u64) -> md.Span {
-    if from >= end && end > 0 {
-        let last = source.place(md.Span { start: f.base + end - 1, end: f.base + end }).end
-        return md.Span { start: last, end: last }
-    }
-    source.place(md.Span { start: f.base + from, end: f.base + std.num.min(to, end) })
+    f.push_told(source, RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }, link)
 }
 
 /// Past up to `most` bytes of Markdown out of `marks`.
@@ -153,46 +130,22 @@ priv fn Follower.skip_target(mut f: Follower, text: [u8]) {
     f.skip(text, "]", 1)
     if f.at >= text.len() { return }
     if text[f.at] == '(' {
-        let rest = std.text.from_utf8_slice(text[f.at..]) ?? ""
-        if shrike.source.target_span(rest, 0, rest.len()) is .Some((_, _, end)) { f.at += end }
+        if shrike.source.target_span(text, f.at, text.len()) is .Some((_, _, end)) { f.at = end }
     } else if text[f.at] == '[' {
-        f.at = label_end_bytes(text, f.at)
+        f.at = label_end(text, f.at)
     }
 }
 
 /// Behind the `[label]` or `[]` at `at`; `at` when it is none.
-priv fn label_end_bytes(text: [u8], at: u64) -> u64 {
-    let end = closing_bracket_bytes(text, at, text.len())
-    if end >= text.len() { return at }
-    if end > at + 1 {
-        let s = at + 1
-        while s < end && (text[s] == ' ' || text[s] == '\t' || text[s] == '\n' || text[s] == '\r') { s += 1 }
-        if s >= end { return at }
+priv fn label_end(text: [u8], at: u64) -> u64 {
+    let end = at + 1
+    let is_blank = true
+    while end < text.len() && text[end] != '[' && text[end] != ']' {
+        is_blank = is_blank && shrike.source.is_blank(text[end])
+        end += if text[end] == '\\' { 2 } else { 1 }
     }
     // Another bracket in it would have to be escaped.
-    let i = at + 1
-    while i < end {
-        if text[i] == '[' { return at }
-        i += if text[i] == '\\' { 2 } else { 1 }
-    }
-    end + 1
-}
-
-priv fn closing_bracket_bytes(text: [u8], at: u64, to: u64) -> u64 {
-    let open = text[at]
-    let close: u8 = if open == '[' { ']' } else { ')' }
-    let depth: u64 = 0
-    let i = at
-    while i < to {
-        let b = text[i]
-        if b == open { depth += 1 }
-        if b == close {
-            depth -= 1
-            if depth == 0 { return i }
-        }
-        i += if b == '\\' { 2 } else { 1 }
-    }
-    to
+    if end >= text.len() || text[end] == '[' || is_blank && end > at + 1 { at } else { end + 1 }
 }
 
 /// How far on the next text is looked for, at the most. It is right there, or
@@ -207,53 +160,52 @@ priv enum Spelling { Exact, Address, Prose }
 /// The rest of an address of more steps is one run: each has all of the target with it.
 priv const MOST_STEPS: u64 = 64
 
+/// Adds the text that came in pieces.
+priv fn Follower.push_told(mut f: Follower, source: Source, style: RunStyle, dest: Option<str>) {
+    if f.told.is_empty() { return }
+    let told = std.mem.take(mut f.told)
+    f.push(source, told.view_of(), style, dest, .Prose)
+    told.clear()
+    f.told = move told
+}
+
 /// Adds `body`, the next text the parser found. In `.Prose` characters may be
 /// escaped in the source; those and entities become runs of their own.
-priv fn Follower.push(mut f: Follower, source: Source, text: [u8], body: [u8], style: RunStyle, dest: Option<str>, spelling: Spelling, mut steps: Vec<Step>, mut runs: Vec<Run>) {
-    // Fast path: body matches the source verbatim right at `f.at` with no
-    // line breaks, escapes or entities that could split steps.
-    let blen = body.len()
-    if blen == 0 { return }
-    if f.at + blen <= text.len() && text[f.at..f.at + blen] == body {
-        let is_plain_run = match spelling {
-            .Exact => std.bytes.find_byte(body, 0, blen, '\n') >= blen
-            .Prose => std.bytes.find_byte3(body, 0, blen, '\n', '\\', '&') >= blen
-            .Address => !(f.at > 0 && text[f.at - 1] == '<') && std.bytes.find_byte2(body, 0, blen, '\n', '&') >= blen
-        }
-        if is_plain_run {
-            let src = f.place(source, text.len(), f.at, f.at + blen)
-            f.at += blen
-            add_run(mut runs, Run { text: std.text.from_utf8_slice(body) ?? "", src, style, dest: dest.clone() })
-            return
-        }
-    }
+priv fn Follower.push(mut f: Follower, source: Source, body: [u8], style: RunStyle, dest: Option<str>, spelling: Spelling) {
+    if body.is_empty() { return }
+    let text = source.span.slice(source.batch.text)
     let start = f.at
     let end = std.num.min(f.at + FAR, text.len())
-    while start < end && !(if spelling is .Address { follow_address(text, start, body, mut steps) } else { follow(text, start, body, spelling, mut steps) }) { start += 1 }
+    // Most of it is right there as it reads.
+    if start + body.len() <= text.len() && text[start..start + body.len()] == body && std.bytes.find_byte3(body, 0, body.len(), '\n', '\\', '&') == body.len() {
+        f.at = start + body.len()
+        return add_run(mut f.runs, Run { text: std.text.from_utf8_slice(body) ?? "", src: source.place(start, f.at), style, dest: dest.clone() })
+    }
+    while start < end && !(if spelling is .Address { follow_address(text, start, body, mut f.steps) } else { follow(text, start, body, spelling, mut f.steps) }) { start += 1 }
     if start >= end {
         // Then word by word, so that not all of it is lost for one mark.
-        if spelling is .Prose && std.bytes.find_byte(body, 0, blen, ' ') + 1 < blen {
+        if spelling is .Prose && std.bytes.find_byte(body, 0, body.len(), ' ') + 1 < body.len() {
             let from: u64 = 0
-            while from < blen {
-                let to = std.num.min(std.bytes.find_byte(body, from, blen, ' ') + 1, blen)
-                f.push(source, text, body[from..to], style, dest, .Prose, mut steps, mut runs)
+            while from < body.len() {
+                let to = std.num.min(std.bytes.find_byte(body, from, body.len(), ' ') + 1, body.len())
+                f.push(source, body[from..to], style, dest, .Prose)
                 from = to
             }
             return
         }
         // Never so, as far as is known. Somewhere in the rest is good enough.
-        return runs.push(Run { text: std.text.from_utf8_slice(body) ?? "", src: f.place(source, text.len(), std.num.min(f.at, text.len()), text.len()), style, dest: dest.clone() })
+        return f.runs.push(Run { text: std.text.from_utf8_slice(body) ?? "", src: source.place(std.num.min(f.at, text.len()), text.len()), style, dest: dest.clone() })
     }
-    if spelling is .Address && steps.len() > MOST_STEPS {
+    if spelling is .Address && f.steps.len() > MOST_STEPS {
         let rest: u64 = 0
-        for s in steps[MOST_STEPS..] { rest += s.len }
-        let (from, to) = (steps[MOST_STEPS].from, steps[steps.len() - 1].to)
-        steps.truncate(MOST_STEPS)
-        steps.push(Step { len: rest, from, to })
+        for s in f.steps[MOST_STEPS..] { rest += s.len }
+        let (from, to) = (f.steps[MOST_STEPS].from, f.steps[f.steps.len() - 1].to)
+        f.steps.truncate(MOST_STEPS)
+        f.steps.push(Step { len: rest, from, to })
     }
     let at: u64 = 0
-    for s in steps {
-        add_run(mut runs, Run { text: std.text.from_utf8_slice(body[at..at + s.len]) ?? "", src: f.place(source, text.len(), s.from, s.to), style, dest: dest.clone() })
+    for s in f.steps {
+        add_run(mut f.runs, Run { text: std.text.from_utf8_slice(body[at..at + s.len]) ?? "", src: source.place(s.from, s.to), style, dest: dest.clone() })
         at += s.len
         f.at = s.to
     }
@@ -273,18 +225,18 @@ priv fn add_run(mut runs: Vec<Run>, move run: Run) {
 }
 
 /// Makes the runs that came in since `first` the alt text of one picture.
-priv fn Follower.close_picture(mut f: Follower, source: Source, text_len: u64, target: str, first: u64, from: u64, style: RunStyle, link: Option<str>, mut runs: Vec<Run>) {
+priv fn Follower.close_picture(mut f: Follower, source: Source, target: str, first: u64, from: u64, style: RunStyle, link: Option<str>) {
     let dest = if link is .Some(_) { link.clone() } else { Option.Some(target.clone()) }
-    let alt = [Run { text: if r.hard { " " } else { r.text.clone() }, src: r.src, style, dest: dest.clone() } for r in runs.slice(first, runs.len())]
-    runs.truncate(first)
+    let alt = [Run { text: if r.hard { " " } else { r.text.clone() }, src: r.src, style, dest: dest.clone() } for r in f.runs[first..]]
+    f.runs.truncate(first)
     let text = std.text.join([r.text.clone() for r in alt], "")
     // Without its picture this is ordinary text, so it needs some.
     if text.trim().is_empty() {
         text = "image"
-        alt = [Run { text: text.clone(), src: f.place(source, text_len, from, f.at), style, dest: dest.clone() }]
+        alt = [Run { text: text.clone(), src: source.place(from, f.at), style, dest: dest.clone() }]
     }
     let src = md.Span { start: alt[0].src.start, end: alt[alt.len() - 1].src.end }
-    runs.push(Run { text, src, style, dest, image: .Some(target.clone()), alt })
+    f.runs.push(Run { text, src, style, dest, image: .Some(target.clone()), alt })
 }
 
 /// The same as `follow` for an address, in `<...>` or bare.
@@ -294,13 +246,6 @@ priv fn follow_address(text: [u8], at: u64, body: [u8], mut steps: Vec<Step>) ->
         if end < text.len() && text[end] == '>' { return true }
     }
     follow(text, at, body, .Exact, mut steps)
-}
-
-priv fn entity_end_bytes(text: [u8], at: u64, to: u64) -> u64 {
-    if text[at] != '&' { return at }
-    let k = at + 1
-    while k < to && (std.text.is_ascii_alnum(text[k]) || text[k] == '#') { k += 1 }
-    if k > at + 1 && k < to && text[k] == ';' { k + 1 } else { at }
 }
 
 /// Whether `body` is written at `at` of `text`, and in which steps: as it is, a
@@ -314,28 +259,15 @@ priv fn follow(text: [u8], at: u64, body: [u8], spelling: Spelling, mut steps: V
     while k < body.len() {
         if i >= text.len() { return false }
         let b = text[i]
-        let (len, size): (u64, u64) = if spelling is .Prose && b == '\\' && i + 1 < text.len() && text[i + 1] == body[k] {
-            (1u64, 2u64)
-        } else if !(spelling is .Exact) && b == '&' {
-            let entity = entity_end_bytes(text, i, text.len())
-            if entity > i {
-                let spelled = shrike.source.meaning(std.text.from_utf8_slice(text[i..entity]) ?? "")
-                let sb: [u8] = spelled
-                if k + sb.len() <= body.len() && body[k..k + sb.len()] == sb {
-                    (sb.len(), entity - i)
-                } else if b == body[k] {
-                    (1u64, 1u64)
-                } else {
-                    return false
-                }
-            } else if b == body[k] {
-                (1u64, 1u64)
-            } else {
-                return false
-            }
-        } else if b == body[k] || b == '\n' && body[k] == ' ' {
-            (1u64, 1u64)
-        } else {
+        let entity = if b == '&' && !(spelling is .Exact) { shrike.source.entity_end(text, i, text.len()) } else { i }
+        let spelled = if entity > i { shrike.source.meaning(std.text.from_utf8_slice(text[i..entity]) ?? "") } else { "" }
+        let (len, size) = (1u64, 1u64)
+        if spelling is .Prose && b == '\\' && i + 1 < text.len() && text[i + 1] == body[k] {
+            size = 2
+        } else if entity > i && std.bytes.starts_with(body[k..], spelled) {
+            len = spelled.len()
+            size = entity - i
+        } else if b != body[k] && !(b == '\n' && body[k] == ' ') {
             return false
         }
         if open && size == 1 {
@@ -366,15 +298,4 @@ priv fn table_cells(batch: md.Batch, text: md.Span, layout: md.TableLayout) -> V
         at = end + 1
     }
     out
-}
-
-priv fn table_node(mut inlines: md.Inlines, mut told: std.bytes.Bytes, mut steps: Vec<Step>, source: Source, text: md.Span, layout: md.TableLayout) -> Node {
-    let rows: Vec<Vec<Cell>> = []
-    for spans in table_cells(source.batch, text, layout) {
-        let row = Vec.with_capacity<Cell>(spans.len())
-        // An empty cell still holds its column.
-        for cell in spans { row.push(Cell { start: source.place(cell).start, runs: inline_runs(mut inlines, mut told, mut steps, source, cell) }) }
-        rows.push(move row)
-    }
-    Node.Table { rows, aligns: [c.align for c in source.batch.columns[layout.start..layout.end]] }
 }

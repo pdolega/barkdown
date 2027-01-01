@@ -1,17 +1,11 @@
 /// File paths, files on disk, and what link targets in a document mean.
 namespace shrike.paths
 
-/// The last component of `path`.
-pub fn basename(path: str) -> str {
-    path[std.text.rskip_bytes(path, path.len()) { b => b != '/' }..].clone()
-}
-
 /// The folder of `path`, with the home folder as `~`.
 pub fn short_folder(path: str, home: str) -> str {
     let dir = std.path.parent(path) ?? "/"
-    if home.is_empty() || !dir.starts_with(home) { return dir }
-    if dir.len() == home.len() { return "~" }
-    if dir.byte(home.len()) == '/' { "~${dir[home.len()..]}" } else { dir }
+    let is_home = !home.is_empty() && (dir == home || dir.starts_with("${home}/"))
+    if is_home { "~${dir[home.len()..]}" } else { dir }
 }
 
 /// The shortest end of `folder` that is not the end of any of `others` too, whole
@@ -91,10 +85,7 @@ pub fn file_target(doc_path: Option<str>, target: str) -> Option<str> {
     let path = unescaped(if target.starts_with("file://") { target[7..] } else { target })
     if path.is_empty() || path.contains("\0") { return .None }
     if path.starts_with("/") { return .Some(std.path.normalize(path)) }
-    match doc_path {
-        .Some(doc) => .Some(std.path.normalize(std.path.join(std.path.parent(doc) ?? ".", path)))
-        .None => .None
-    }
+    .Some(std.path.normalize(std.path.join(std.path.parent(doc_path?) ?? ".", path)))
 }
 
 /// Whether the app can open the file itself.

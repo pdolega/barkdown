@@ -1,27 +1,60 @@
-/// Markdown source to blocks, through one `md` parser pass.
+/// Markdown source to blocks, with the `md` parser.
 namespace shrike.blocks
 
 /// Parses `src` (GFM) into top-level blocks in source order. Front matter and
 /// source that renders to nothing (link definitions) come out as raw blocks,
 /// so every bit of the file can be seen and edited.
-pub fn parse_blocks(src: str) -> Vec<Block> { parse_from(src, front_matter_end(src), "") }
+pub fn parse_blocks(src: str) -> Vec<Block> {
+    let reader = Reader.new()
+    reader.blocks_in(src, md.Span { start: 0, end: src.len() })
+}
 
-/// Parses `src`, the first `head` bytes of which are front matter. The parser
-/// reads `lead` before the rest, for the link definitions in it. That ends with a
-/// blank line, and its blocks are left out.
-priv fn parse_from(src: str, head: u64, lead: str) -> Vec<Block> {
-    let out: Vec<Block> = []
-    let room = std.bytes.Bytes.new()
+/// The parser, for one part of a text after the other.
+struct Reader {
+    parser: md.EventStream
+    /// One that reads nothing, for the state that a text begins in.
+    unused: md.EventStream
+    /// Whether it was told of links that are defined elsewhere.
+    knows: bool = false
+}
+
+fn Reader.new() -> Reader { Reader { parser: md.EventStream.new(.Gfm), unused: md.EventStream.new(.Gfm) } }
+
+/// Has a new one take note of the links that `text` defines. Of two with one name the first
+/// counts.
+fn Reader.learn(mut r: Reader, text: str) {
+    if text.is_empty() { return }
+    let _ = r.parser.begin_index()
+    r.parser.feed(text) { _, mut _ => () }
+    r.knows = true
+}
+
+/// The blocks of the part of `src` in `at`. Once it was told of links, it also keeps those
+/// that this defines.
+fn Reader.blocks_in(mut r: Reader, src: str, at: md.Span) -> Vec<Block> {
+    let from = if at.start == 0 { front_matter_end(src) } else { at.start }
+    let b = Builder { from, end: at.end, at: from }
     // The parser never sees front matter, so nothing in it defines a link.
-    if head > 0 { out.push(Block.new_raw(0, head, false, mut room)) }
-    if lead.is_empty() {
-        read(mut out, src, head, src[head..], head, 0, mut room)
-    } else {
-        // The parser drops this mark by itself only where its text begins.
-        let from = if src[head..].starts_with(BYTE_ORDER_MARK) { head + BYTE_ORDER_MARK.len() } else { head }
-        read(mut out, src, head, "${lead}${src[from..]}", from, lead.len(), mut room)
+    if from > at.start { b.push_raw(0, from, false) }
+    // What a link leads to may come below it. The parser waits for that by itself, but
+    // then takes longer, and not once it was told of others.
+    if !r.knows { r.parser.reset() }
+    if r.knows || !may_define(src[from..at.end]) { r.parser.rewind(r.unused.begin_index()) }
+    r.parser.feed(src[from..at.end]) { batch, mut inlines => b.read(src, batch, mut inlines) }
+    r.parser.finish() { batch, mut inlines => b.read(src, batch, mut inlines) }
+    b.push_hidden(src, at.end)
+    without_room(move b.out)
+}
+
+/// Whether there is a `]:` in `text`. From one `]` to the next is the fastest way through a
+/// picture or prose, and to count through code that is full of them.
+priv fn may_define(text: str) -> bool {
+    let at: u64 = 0
+    for _ in 0..500 {
+        at = std.bytes.find_byte(text, at, text.len(), ']') + 1
+        if at >= text.len() || text.byte(at) == ':' { return at < text.len() }
     }
-    without_room(move out)
+    std.text.count(text[at..], "]:") > 0
 }
 
 /// The same blocks without the room they were given to grow into, often as much as
@@ -32,33 +65,6 @@ priv fn without_room(move blocks: Vec<Block>) -> Vec<Block> {
     // One by one: `append_move` hands over the whole buffer.
     for b in move blocks { out.push(move b) }
     out
-}
-
-const BYTE_ORDER_MARK: str = "\u{feff}"
-
-/// Adds the blocks of `text`, which from `skip` on is `src` from `from` on. What
-/// it leaves out of `src` after `head` becomes hidden blocks.
-priv fn read(mut out: Vec<Block>, src: str, head: u64, text: str, from: u64, skip: u64, mut room: std.bytes.Bytes) {
-    let b = Builder { skip, from, at: head, mark: src.find_from("[", from) ?? src.len(), room: std.mem.take(mut room) }
-    md.parse_events(text, .Gfm, |batch, mut inlines| {
-        blocks_from_batch(mut b, mut out, src, batch, mut inlines)
-    })
-    push_hidden(mut out, src, b.at, src.len(), mut b.room)
-    room = move b.room
-}
-
-/// Adds a raw block for the source in `from..to` unless it is all blank.
-priv fn push_hidden(mut out: Vec<Block>, src: str, from: u64, to: u64, mut room: std.bytes.Bytes) {
-    if from >= to { return }
-    let bytes: [u8] = src
-    let a = from
-    let b = to
-    while a < b && std.text.is_ascii_space(bytes[a]) { a += 1 }
-    while b > a && std.text.is_ascii_space(bytes[b - 1]) { b -= 1 }
-    if a == b { return }
-    a = shrike.source.line_start(src, a)
-    if a < from { a = from }
-    out.push(Block.new_raw(a, b, src[a..b].contains("]:"), mut room))
 }
 
 /// End of a YAML front matter block at the top of `src`, 0 without one. The
@@ -110,181 +116,142 @@ pub fn prose(src: str) -> Vec<md.Span> {
 
 priv fn moved(span: md.Span, by: u64) -> md.Span { md.Span { start: span.start + by, end: span.end + by } }
 
-@derive(Copy)
-priv enum FrameKind { Quote, List, Item }
-
-/// A quote, list or item whose end has not come yet.
-priv struct Frame {
-    kind: FrameKind
-    children: Vec<Node> = []
-    items: Vec<Item> = []
-    ordered: bool = false
-    /// First item number of an ordered list.
-    first: u64 = 1
-    tight: bool = true
-    task: Task = .None
-}
-
 /// The blocks being put together from the parser's events.
 priv struct Builder {
-    /// What the parser reads is the source from `from` on, after `skip` other bytes.
-    skip: u64
-    from: u64
-    /// Where hidden blocks were checked up to in `src`.
-    at: u64
-    /// Next `[` in `src` from the current block on.
-    mark: u64
-    room: std.bytes.Bytes = std.bytes.Bytes.new()
-    told: std.bytes.Bytes = std.bytes.Bytes.new()
-    steps: Vec<Step> = []
-    runs: Vec<Run> = []
+    out: Vec<Block> = []
+    packer: Packer = Packer {}
+    follower: Follower = Follower {}
     lines: Vec<u64> = []
-    open: Vec<Frame> = []
-    /// Where the outermost open one starts.
+    /// The parser reads the source from here up to `end`.
+    from: u64
+    end: u64
+    /// Where hidden blocks were checked up to in the source.
+    at: u64
+    /// The next `[` in the source from the current block on.
+    mark: u64 = 0
+    /// How many quotes, lists and items are open, and where the outermost starts.
+    open: u64 = 0
     start: u64 = 0
 }
 
-priv fn Builder.begin(mut b: Builder, move frame: Frame, start: u64) {
-    if b.open.is_empty() { b.start = start }
-    b.open.push(move frame)
+/// Adds the blocks that `batch` tells of.
+priv fn Builder.read(mut b: Builder, src: str, batch: md.Batch, mut inlines: md.Inlines) {
+    for i in 0..batch.events.len() {
+        if b.open == 0 { b.start = batch.sources[i].start }
+        b.packer.start = b.from + b.start
+        b.packer.end = b.from + batch.sources[i].end
+        b.pack(src, batch, mut inlines, batch.events[i])
+        if b.open == 0 { b.emit(src) }
+    }
 }
 
-/// Emits one finished top-level block into `out`, with hidden source before it.
-priv fn Builder.emit(mut b: Builder, mut out: Vec<Block>, src: str, move block: Block) {
-    if b.mark < block.start { b.mark = src.find_from("[", block.start) ?? src.len() }
+/// Packs what `event` tells, just as it comes.
+priv fn Builder.pack(mut b: Builder, src: str, batch: md.Batch, mut inlines: md.Inlines, event: md.Block) {
+    match event {
+        .Quote { count } => {
+            for _ in 0..count { b.packer.put_kind(.Quote) }
+            b.open += count
+        }
+        .Item { kind, position, task } => {
+            if position is .First { fit } {
+                b.packer.put_kind(.List)
+                b.packer.put_flags([kind is .Ordered { .. }, fit is .Tight])
+                b.packer.put(match kind { .Ordered { start } => start, .Bullet => 1 })
+                b.open += 1
+            }
+            b.packer.put_task(task)
+            b.open += 1
+        }
+        .EndQuote { count } => b.close(count)
+        .EndItem => b.close(1)
+        // Each with its last item.
+        .EndList { count, .. } => b.close(2 * count)
+        .Heading { level, text } => {
+            b.packer.put_kind(.Heading { level: level.to_u8() })
+            b.pack_runs(src, batch, mut inlines, text)
+        }
+        .Para { text, .. } => {
+            b.packer.put_kind(.Para)
+            b.pack_runs(src, batch, mut inlines, text)
+        }
+        .Rule => b.packer.put_kind(.Rule)
+        .Code { text, info } => {
+            let after = std.text.from_utf8_slice(info.slice(batch.text)) ?? ""
+            // More words may come after the language.
+            let words = after.trim_view()
+            let language = words[..words.find(" ") ?? words.len()]
+            b.packer.put_kind(if is_mermaid(language) { .Diagram } else { .Code })
+            b.pack_lines(src, batch, text)
+            b.packer.put_text(language)
+        }
+        .Raw { text } => {
+            b.packer.put_kind(.Raw)
+            b.pack_lines(src, batch, text)
+        }
+        .Table { text, layout } => {
+            b.packer.put_kind(.Table)
+            let rows = table_cells(batch, text, layout)
+            b.packer.put(rows.len())
+            for row in rows {
+                b.packer.put(row.len())
+                // An empty cell still holds its column.
+                for cell in row {
+                    b.packer.put(Source { batch, block: b.start, span: cell }.place(0, cell.len()).start)
+                    b.pack_runs(src, batch, mut inlines, cell)
+                }
+            }
+            b.packer.put(layout.end - layout.start)
+            for column in batch.columns[layout.start..layout.end] { b.packer.put_align(column.align) }
+        }
+    }
+}
+
+priv fn Builder.close(mut b: Builder, count: u64) {
+    for _ in 0..count { b.packer.put(0) }
+    b.open -= count
+}
+
+priv fn Builder.pack_runs(mut b: Builder, src: str, batch: md.Batch, mut inlines: md.Inlines, span: md.Span) {
+    b.follower.read(mut inlines, Source { batch, block: b.start, span })
+    b.packer.put_runs(src, b.follower.runs)
+}
+
+priv fn Builder.pack_lines(mut b: Builder, src: str, batch: md.Batch, span: md.Span) {
+    let are_even = Source { batch, block: b.start, span }.lines(mut b.lines)
+    b.packer.put_source(src, span.slice(batch.text), b.lines, are_even)
+}
+
+/// Adds the finished block, with hidden source before it.
+priv fn Builder.emit(mut b: Builder, src: str) {
+    let block = b.packer.finish()
+    if b.mark <= block.start { b.mark = std.bytes.find_byte(src, block.start, b.end, '[') }
     if b.mark < block.end {
         let holds = block.kind is .Quote | .List
         block.refers = holds || block.kind is .Heading { .. } | .Para | .Table
-        block.defines = holds && src[block.start..block.end].contains("]:")
+        block.defines = holds && may_define(src[block.start..block.end])
         block.pictures = block.refers && src[block.start..block.end].contains("![")
     }
-    push_hidden(mut out, src, b.at, block.start, mut b.room)
+    b.push_hidden(src, block.start)
     b.at = block.end
-    out.push(move block)
+    b.out.push(move block)
 }
 
-/// Puts a finished node into what is open around it, or out as a block of `src`.
-priv fn Builder.add(mut b: Builder, mut out: Vec<Block>, src: str, move node: Node, start: u64, end: u64) {
-    if !b.open.is_empty() { return b.open[b.open.len() - 1].children.push(move node) }
-    if start >= b.skip { b.emit(mut out, src, Block.new(src, start - b.skip + b.from, end - b.skip + b.from, node, mut b.room)) }
+/// Adds a raw block for the source up to `to` that the parser said nothing about, unless it
+/// is all blank.
+priv fn Builder.push_hidden(mut b: Builder, src: str, to: u64) {
+    let first = b.at
+    while first < to && std.text.is_ascii_space(src.byte(first)) { first += 1 }
+    if first >= to { return }
+    let end = std.text.rskip_bytes(src, to) { c => std.text.is_ascii_space(c) }
+    let start = std.num.max(shrike.source.line_start(src, first), b.at)
+    b.push_raw(start, end, may_define(src[start..end]))
 }
 
-/// Finishes the innermost open one.
-priv fn Builder.finish(mut b: Builder, mut out: Vec<Block>, src: str, end: u64) {
-    let f = b.open.pop() ?? Frame { kind: .Item }
-    let start = b.start
-    match f.kind {
-        .Quote => b.add(mut out, src, .Quote { children: f.children }, start, end)
-        .List => b.add(mut out, src, .List { ordered: f.ordered, start: f.first, items: f.items, tight: f.tight }, start, end)
-        .Item => if !b.open.is_empty() { b.open[b.open.len() - 1].items.push(Item { task: f.task, children: f.children }) }
-    }
-}
-
-/// Finishes `count` quotes or lists, a list with its last item.
-priv fn Builder.finish_all(mut b: Builder, mut out: Vec<Block>, src: str, count: u64, end: u64) {
-    for _ in 0..count {
-        if !b.open.is_empty() && b.open[b.open.len() - 1].kind is .Item { b.finish(mut out, src, end) }
-        if !b.open.is_empty() { b.finish(mut out, src, end) }
-    }
-}
-
-/// Extracts the first word of a code block's info string without allocating when ASCII.
-priv fn first_word_bytes(info: [u8]) -> [u8] {
-    let a: u64 = 0
-    let b = info.len()
-    while a < b && std.text.is_ascii_space(info[a]) { a += 1 }
-    while b > a && std.text.is_ascii_space(info[b - 1]) { b -= 1 }
-    let end = std.bytes.find_byte(info, a, b, ' ')
-    info[a..end]
-}
-
-priv fn is_mermaid_bytes(lang: [u8]) -> bool {
-    if lang.len() != 7 { return false }
-    let want: [u8] = "mermaid"
-    for i in 0..7u64 {
-        let c = lang[i]
-        let lower = if c >= 'A' && c <= 'Z' { c + 32 } else { c }
-        if lower != want[i] { return false }
-    }
-    true
-}
-
-/// The blocks of `src` in `batch`. For `skip` and `from` see `Builder`.
-priv fn blocks_from_batch(mut b: Builder, mut out: Vec<Block>, src: str, batch: md.Batch, mut inlines: md.Inlines) {
-    let text = batch.text
-    let last_end: u64 = 0
-    for i in 0..batch.events.len() {
-        let (start, end) = (batch.sources[i].start, batch.sources[i].end)
-        last_end = end
-        let source = Source { batch, block: if b.open.is_empty() { start } else { b.start } }
-        match batch.events[i] {
-            .Quote { count } => { for _ in 0..count { b.begin(Frame { kind: .Quote }, start) } }
-            .EndQuote { count } | .EndList { count, .. } => b.finish_all(mut out, src, count, end)
-            .Item { kind, position, task } => {
-                if position is .First { fit } {
-                    let first = match kind { .Ordered { start: n } => n, .Bullet => 1 }
-                    b.begin(Frame { kind: .List, ordered: kind is .Ordered { .. }, first, tight: fit is .Tight }, start)
-                }
-                b.begin(Frame { kind: .Item, task: match task { .None => .None, .Unchecked => .Unchecked, .Checked => .Checked } }, start)
-            }
-            .EndItem => b.finish(mut out, src, end)
-            .Heading { level, text: span } => {
-                if b.open.is_empty() {
-                    if start >= b.skip {
-                        inline_runs_into(mut inlines, mut b.told, mut b.steps, mut b.runs, source, span)
-                        let block = Block.new_runs(src, start - b.skip + b.from, end - b.skip + b.from, .Heading { level: level.to_u8() }, b.runs, mut b.room)
-                        b.emit(mut out, src, move block)
-                    }
-                } else {
-                    let runs = inline_runs(mut inlines, mut b.told, mut b.steps, source, span)
-                    b.add(mut out, src, .Heading { level, runs }, start, end)
-                }
-            }
-            .Para { text: span, .. } => {
-                if b.open.is_empty() {
-                    if start >= b.skip {
-                        inline_runs_into(mut inlines, mut b.told, mut b.steps, mut b.runs, source, span)
-                        let block = Block.new_runs(src, start - b.skip + b.from, end - b.skip + b.from, .Para, b.runs, mut b.room)
-                        b.emit(mut out, src, move block)
-                    }
-                } else {
-                    let runs = inline_runs(mut inlines, mut b.told, mut b.steps, source, span)
-                    b.add(mut out, src, .Para { runs }, start, end)
-                }
-            }
-            .Rule => b.add(mut out, src, .Rule, start, end)
-            .Code { text: span, info } => {
-                let info_slice = info.slice(text)
-                let ascii_edges = info_slice.is_empty() || (info_slice[0] < 128 && info_slice[info_slice.len() - 1] < 128)
-                if b.open.is_empty() && ascii_edges {
-                    if start >= b.skip {
-                        let lang = first_word_bytes(info_slice)
-                        source.lines_into(span, mut b.lines)
-                        let block = Block.new_code(src, start - b.skip + b.from, end - b.skip + b.from, is_mermaid_bytes(lang), span.slice(text), b.lines, lang, mut b.room)
-                        b.emit(mut out, src, move block)
-                    }
-                } else {
-                    let body = std.text.from_utf8_slice(span.slice(text)) ?? ""
-                    // More words may come after the language.
-                    let language = if ascii_edges { std.text.from_utf8_slice(first_word_bytes(info_slice)) ?? "" } else { (std.text.from_utf8_slice(info_slice) ?? "").trim().split(" ")[0].clone() }
-                    let lines = source.lines(span)
-                    b.add(mut out, src, if is_mermaid(language) { .Diagram { text: body, lines, language } } else { .Code { text: body, lines, language } }, start, end)
-                }
-            }
-            .Raw { text: span } => {
-                if b.open.is_empty() {
-                    if start >= b.skip {
-                        source.lines_into(span, mut b.lines)
-                        let block = Block.new_raw_slice(src, start - b.skip + b.from, end - b.skip + b.from, span.slice(text), b.lines, mut b.room)
-                        b.emit(mut out, src, move block)
-                    }
-                } else {
-                    b.add(mut out, src, .Raw { text: std.text.from_utf8_slice(span.slice(text)) ?? "", lines: source.lines(span) }, start, end)
-                }
-            }
-            .Table { text: span, layout } => b.add(mut out, src, table_node(mut inlines, mut b.told, mut b.steps, source, span, layout), start, end)
-        }
-    }
-    // What is still open at the end of the text ends there.
-    b.finish_all(mut out, src, b.open.len(), last_end)
+/// Adds `start..end` of the source as it is.
+priv fn Builder.push_raw(mut b: Builder, start: u64, end: u64, defines: bool) {
+    b.packer.start = start
+    b.packer.end = end
+    b.packer.put_kind(.Raw)
+    b.packer.put_written(0, end - start, false)
+    b.out.push(Block { hidden: true, defines, ..b.packer.finish() })
 }

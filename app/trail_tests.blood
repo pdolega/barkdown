@@ -216,7 +216,7 @@ test "a jump to where the caret still is counts once the user has scrolled away"
         let far = sight(d)
         let n = trail(d).0
         call_headings(mut d)
-        for _ in 0..60 { if d.app.headings is .Some(h) && h.at != 3 { hit(mut d, .Up, PLAIN) } }
+        for _ in 0..60 { if d.app.headings is .Some(h) && h.list.at != 3 { hit(mut d, .Up, PLAIN) } }
         hit(mut d, .Enter, PLAIN)
         assert is_at_top(d, 30) && trail(d) == (n + 1, 0)
         go_back(mut d)
@@ -353,6 +353,24 @@ test "a file that is gone is left out, both ways" {
         go_back(mut e)
         go_forward(mut e)
         assert title(e) == "y.md" && e.app.files.len() == 1 && trail(e) == (0, 0)
+    }
+}
+test "a closed file is forgotten once no place is in it" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md", "c.md", "e.md"])?
+        next(mut d)
+        // The way back leads to a.md alone.
+        for (ix, left) in [(2u64, 0u64), (0, 1), (1, 1)] {
+            d.app.work.push(shrike.state.Job { file: d.app.files[ix].id, work: .Close })
+            work(mut d)
+            assert d.app.trail.closed.len() == left
+        }
+        // Those with no place left go once there are many.
+        d.app.trail.back.clear()
+        for id in 1000..1000 + 4 * shrike.state.MOST_STOPS { d.app.trail.closed.insert(id, "/d/gone.md") }
+        d.app.work.push(shrike.state.Job { file: d.app.file().id, work: .Close })
+        work(mut d)
+        assert d.app.trail.closed.is_empty()
     }
 }
 test "a deleted file that is still open is a place like any other" {
@@ -820,6 +838,29 @@ test "a file opened again through a link has its places" {
         assert d.app.files.len() == 2 && d.app.file().doc.selection() == .Some((caret + 5, caret + 5))
     }
 }
+test "a file opened again through Back has the places that Forward leads to as well" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        put_caret_in(mut d, 3, 2)
+        next(mut d)
+        next(mut d)
+        put_caret_in(mut d, 20, 2)
+        next(mut d)
+        let first = d.app.files[0].id
+        go_back(mut d)
+        let (_, caret) = d.app.file().doc.selection() ?? (0, 0)
+        go_back(mut d)
+        assert title(d) == "b.md" && trail(d) == (1, 2)
+        d.app.work.push(shrike.state.Job { file: first, work: .Close })
+        work(mut d)
+        go_back(mut d)
+        assert title(d) == "a.md" && d.app.file().id != first
+        d.app.files[d.app.active].doc.replace([(0, 0)], "new\n\n")
+        go_forward(mut d)
+        go_forward(mut d)
+        assert title(d) == "a.md" && d.app.file().doc.selection() == .Some((caret + 5, caret + 5))
+    }
+}
 test "a place that Forward leads to follows edits, and its file opens again" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = with_files(["a.md", "b.md"])?
@@ -1008,7 +1049,7 @@ test "in the window loop keys right after Cmd+[ do what they do a moment later" 
                 batch(mut h, [BACK, (ui.engine.EV_KEY, mods, key, 0), TEXT_X])
                 for _ in 0..3 { run_turns(mut h) }
                 assert h.app.file().doc.text == "one two\n\nalpha\n\nend" && read("/d/b.md") == "bravo\n\ndelta"
-                assert if key == 102 { h.app.file().find is .Some(f) && f.query == "x" } else if key == 112 { h.app.switcher is .Some(s) && s.query == "x" } else { h.app.headings is .Some(l) && l.query == "x" }
+                assert if key == 102 { h.app.file().find is .Some(f) && f.query == "x" } else if key == 112 { h.app.switcher is .Some(s) && s.query == "x" } else { h.app.headings is .Some(l) && l.list.query == "x" }
             }
         }
     }

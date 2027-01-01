@@ -46,6 +46,16 @@ test "source that renders to nothing still shows as a block" {
     assert outline("---\ntitle: x\n---\n\na") == "raw<---\ntitle: x\n---> p<a>"
     assert outline("---\n\na\n\n---") == "rule<---> p<a> rule<--->"
 }
+test "a block says whether it may use links, define them or have pictures" {
+    for (text, flags) in [("plain", "---"), ("[x] here", "r--"), ("![p](q)", "r-p"), ("~~~\n![x]: y\n~~~", "---"), ("- one", "---"), ("- [x]: /y", "rd-"), ("[x]: /z", "-d-")] {
+        // As the first of a text, and further down.
+        for before in ["", "***\n\n"] {
+            let blocks = shrike.blocks.parse_blocks("${before}${text}\n\nplain ![z](a)")
+            let b = blocks[blocks.len() - 2]
+            std.test.assert_eq(text, "${if b.refers { "r" } else { "-" }}${if b.defines { "d" } else { "-" }}${if b.pictures { "p" } else { "-" }}", flags)
+        }
+    }
+}
 test "inline styles, breaks and pictures become runs" {
     assert runs_of("a **b** `c` *d* ~~e~~ [f](https://x.y)") == "a |b/b| |c/c| |d/i| |e/s| |f/l"
     assert runs_of("one  \ntwo\nthree") == "one|\n|two three"
@@ -56,4 +66,8 @@ test "a table cell keeps its styles and its column" {
     let .Table { rows, aligns } = shrike.blocks.parse_blocks(src)[0].node(src) else { assert false; return }
     assert aligns == [md.Align.Left, md.Align.Center, md.Align.Right]
     assert rows[1].len() == 3 && rows[1][0].runs.len() == 2 && rows[1][0].runs[0].style.code && rows[1][1].runs.is_empty()
+}
+test "marks that are not where they are looked for take nothing past the end" {
+    // The `>` behind the address is text, and found again only in the last line.
+    assert outline("e@e.m>\n\\\n*>\n- ") == "h2<e@e.m>\n\\\n*>\n- >"
 }

@@ -52,7 +52,7 @@ pub fn note_shown(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bo
     let is_off = false
     if w.rect_of(shrike.view.scroll_id()) is .Some(area) {
         app.page_h = .Some(area.h)
-        is_off = (area.h - app.file().page.planned_h()).abs() >= 1.0
+        is_off = (area.h - app.file().page.seen.height).abs() >= 1.0
     }
     note_place(w, mut app, w.vp())
     note_field(w, mut app) || is_off
@@ -138,16 +138,12 @@ pub fn has_run_out(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool 
     let offset = w.scroll_of(shrike.view.scroll_id())
     let view_h = view_height(w, app, w.vp().h)
     let around = if !app.is_reading() && app.file().doc.editor is .Some(e) { shrike.view.editor_id(e) } else { ui.Id.none() }
-    for is_inside in [false, true] {
-        for k in 0..shrike.view.MAX_GAPS {
-            let .Some(gap) = w.rect_of(if is_inside { shrike.view.editor_gap_id(around, k) } else { shrike.view.gap_id(k) }) else { break }
-            if is_close(gap.y - column.y - offset, gap.h, view_h) { return true }
-        }
+    let gaps: Vec<ui.Id> = [shrike.view.row_gap_id(around, false), shrike.view.row_gap_id(around, true)]
+    for k in 0..shrike.view.MAX_GAPS {
+        gaps.push(shrike.view.gap_id(k))
+        gaps.push(shrike.view.editor_gap_id(around, k))
     }
-    for below in [false, true] {
-        if w.rect_of(shrike.view.row_gap_id(around, below)) is .Some(gap) && is_close(gap.y - column.y - offset, gap.h, view_h) { return true }
-    }
-    false
+    gaps.any { id => w.rect_of(id) is .Some(gap) && is_close(gap.y - column.y - offset, gap.h, view_h) }
 }
 
 /// Whether what is at `y` of the visible part, and `h` tall, comes into sight soon.
@@ -204,7 +200,11 @@ pub fn after_input(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) 
     // A wheel step does nothing once the text fits the window, so after the
     // text got shorter (or changed) the offset itself goes back to the top.
     if column.y + column.h < view.y { scroll_to(mut w, page, 0.0) }
-    retry_focus(mut w, mut app, view)
+    // What should have the keyboard gets a few turns to be drawn.
+    if app.file().scroll.focus_turns > 0 {
+        app.files[app.active].scroll.focus_turns -= 1
+        hand_focus(mut w, mut app)
+    }
     // The box lies over the top of the page.
     let clear = covered(w)
     let free = ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear)
@@ -286,63 +286,53 @@ priv fn follow_drag(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App,
     w.input_with(mut app, ui.Input.Move { x, y }, shrike.view.draw, on_cmd)
 }
 
-/// Waits for what should have the keyboard to be drawn, a few turns at most, and
-/// hands it over.
-priv fn retry_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, view: ui.Rect) {
-    if app.file().scroll.focus_turns == 0 { return }
-    app.files[app.active].scroll.focus_turns -= 1
+/// Hands the keyboard over to what should have it, if that is drawn by now. Then
+/// nothing waits for it any more. `after_open` a dialog the page takes it back even
+/// without a caret, when nothing has it.
+priv fn hand_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, after_open: bool = false) {
     let id = shrike.view.focus_target(app)
-    let settled = w.focused() == id
+    let settled = w.focused() == id && !(after_open && id.is_none())
     // Where the caret is by now is right.
     if settled && app.back_to_find == .Done { app.back_to_find = .No }
     if settled || !id.is_none() && w.control(id) is .Some(_) {
         app.files[app.active].scroll.focus_turns = 0
-    } else if app.has_box() || app.file().in_find && app.file().find is .Some(_) {
-        // Never fall back to an editor while a Find field or overlay owns the keyboard.
+    } else if is_for_box(app) {
+        // Never fall back to an editor then.
         return
     } else {
         // No caret, or its block is out of sight, maybe for good. Any block in
         // sight passes typing on to the caret, and that brings the caret back;
         // it also takes the keyboard from the button that was clicked.
-        id = block_in_sight(w, view, app.file()) ?? ui.Id.none()
+        id = block_in_sight(w, app.file()) ?? ui.Id.none()
         settled = id.is_none() || w.focused() == id
-        // Without a caret there is nothing more to wait for.
-        if settled && !id.is_none() && shrike.view.focus_target(app).is_none() { app.files[app.active].scroll.focus_turns = 0 }
+        // Without a caret there is nothing more to wait for. Behind a dialog that is so at
+        // once: what is clicked in the same turn keeps the keyboard.
+        if (settled || after_open) && !id.is_none() && shrike.view.focus_target(app).is_none() { app.files[app.active].scroll.focus_turns = 0 }
     }
     if !settled { w.input_with(mut app, ui.Input.Focus { id }, shrike.view.draw, on_cmd) }
     put_caret(mut w, mut app)
 }
 
-/// Gives the keyboard to the box, the page over the text, or what an Open dialog just
-/// left behind once that is drawn, and stops pending retries once it is settled.
+/// The same before the keys that wait: for a box, the page over the text, or what an Open
+/// dialog just left behind.
 fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
-    let target = shrike.view.focus_target(app)
-    let id = target
-    let is_fallback = false
-    if id.is_none() || w.control(id) is .None {
-        if !app.after_open { return }
-        app.after_open = false
-        // Never fall back to an editor when a Find field or overlay owns the keyboard:
-        // drop stale focus from any shared block id so buffered keys cannot edit the doc.
-        if app.has_box() || app.file().in_find && app.file().find is .Some(_) {
-            w.eph.focus = ui.Id.none()
-            w.eph.focus_owner = .None
-            return
-        }
-        let .Some(view) = w.rect_of(shrike.view.scroll_id()) else { return }
-        let .Some(seen) = block_in_sight(w, view, app.file()) else { return }
-        id = seen
-        is_fallback = true
+    let after_open = std.mem.replace(mut app.after_open, false)
+    if after_open && is_for_box(app) && w.control(shrike.view.focus_target(app)) is .None {
+        // Drop stale focus from any shared block id so buffered keys cannot edit the doc.
+        w.eph.focus = ui.Id.none()
+        w.eph.focus_owner = .None
+        return
     }
-    if !is_fallback || target.is_none() { app.files[app.active].scroll.focus_turns = 0 }
-    app.after_open = false
-    if w.focused() != id { w.input_with(mut app, ui.Input.Focus { id }, shrike.view.draw, on_cmd) }
-    put_caret(mut w, mut app)
+    hand_focus(mut w, mut app, after_open)
 }
 
-/// Gives the keyboard back to what the page of shortcuts covered, before the next key,
-/// which may be there already.
+/// Whether a Find field or overlay owns the keyboard.
+priv fn is_for_box(app: shrike.state.App) -> bool { app.has_box() || app.file().in_find && app.file().find is .Some(_) }
+
+/// Gives the keyboard back to what the page of shortcuts covered, if that was just closed,
+/// before the next key, which may be there already.
 fn go_on_typing(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    if app.shortcuts { return }
     w.eph.focus = shrike.view.focus_target(app)
     w.eph.focus_owner = .None
     app.back_to_find = .No
@@ -362,8 +352,12 @@ priv fn put_caret(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     w.eph.selection = was.selection
 }
 
-/// Whether the find box is to get the keyboard back, in the field that had it.
-fn is_find_next(app: shrike.state.App) -> bool { app.waits_for_find() && app.find_caret.of == shrike.view.focus_target(app) }
+/// Whether the find box is to get the keyboard back, in the field that had it, now that
+/// nothing lies over it.
+fn is_find_next(app: shrike.state.App) -> bool {
+    let f = app.file()
+    app.back_to_find == .Due && f.scroll.focus_turns > 0 && !app.has_box() && f.in_find && app.is_find_caret_valid() && app.find_caret.of == shrike.view.focus_target(app)
+}
 
 /// Gives the find box the keyboard and its caret back in the draw after what lay over it
 /// is gone. That is before `ui` sends on the keys that waited, so they find both.
@@ -405,7 +399,8 @@ fn note_find_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     app.find_caret = shrike.state.FieldCaret { of: w.focused(), caret: w.eph.caret, selection: w.eph.selection, file: app.on_page }
 }
 
-priv fn block_in_sight(w: ui.Scene<shrike.view.Msg>, view: ui.Rect, f: shrike.state.OpenFile) -> Option<ui.Id> {
+priv fn block_in_sight(w: ui.Scene<shrike.view.Msg>, f: shrike.state.OpenFile) -> Option<ui.Id> {
+    let view = w.rect_of(shrike.view.scroll_id())?
     // An empty page draws its hint as block 0.
     let ix: Option<u64> = if f.doc.blocks.is_empty() { .Some(0) } else { f.page.drawn_one { ix => is_in_sight(w, view, ix) } }
     if ix is .Some(i) && is_in_sight(w, view, i) { .Some(shrike.view.block_id(i)) } else { .None }

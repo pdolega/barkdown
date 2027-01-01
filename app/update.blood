@@ -23,19 +23,16 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
 /// files and following links do, too, see `perform`.
 priv fn may_jump(app: shrike.state.App, msg: shrike.view.Msg) -> bool {
     match msg {
-        .SwitchTo { .. } | .SwitcherGo { .. } | .HeadingsGo { .. } => true
+        .SwitchTo { .. } => true
         .Do(command) => is_jump_command(command)
-        .PaletteGo { at } => match app.palette {
-            .Some(p) => {
-                let k = at ?? p.at
-                if k >= p.hits.len() { false } else {
-                    match p.hits[k] {
-                        .File(_) => true
-                        .Run(command) => is_jump_command(command)
-                    }
-                }
+        .ListGo { at } => match app.palette {
+            .Some(p) => match p.hits.get_cloned(at ?? p.at) {
+                .Some(.File(_)) => true
+                .Some(.Run(command)) => is_jump_command(command)
+                .None => false
             }
-            .None => false
+            // To a heading or a search result.
+            .None => true
         }
         .Find(.Query { .. } | .Step { .. }) => true
         // It only goes to the next match when none is shown; else it is an edit.
@@ -57,47 +54,33 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
     if msg is .Find(_) | .Queue(.Quit) && app.shortcuts { app.show_shortcuts(false) }
     // It covers the text, which may only just lose the keyboard: nothing goes in there.
     if msg is .Edit(_) && app.shortcuts { return }
-    if msg is .Find(_) | .Queue(.Quit) && app.switcher is .Some(_) { app.close_switcher() }
-    if msg is .Find(_) | .Queue(.Quit) && app.headings is .Some(_) { app.close_headings() }
-    if msg is .Find(_) | .Queue(_) && app.palette is .Some(_) { app.close_palette() }
+    if msg is .Find(_) | .Queue(.Quit) && (app.switcher is .Some(_) || app.headings is .Some(_)) { app.close_list() }
+    if msg is .Find(_) | .Queue(_) && app.palette is .Some(_) { app.close_list() }
     // So does what a shortcut or a button does while the commands are listed. But a file
     // dialog may be cancelled.
-    if msg is .Do(command) && !(command is .CommandPalette) && app.palette is .Some(p) {
-        if command is .OpenFile {
-            let palette = p.clone()
-            let caret = if app.box_caret.of == shrike.view.palette_field() { app.box_caret } else { shrike.state.FieldCaret {} }
-            app.close_palette()
-            app.queue_open(.Some(shrike.state.PaletteBehind { palette, caret }))
-            return
-        }
-        app.close_palette()
+    if msg is .Do(command) && !(command is .CommandPalette) && std.mem.replace(mut app.palette, .None) is .Some(palette) {
+        app.close_list()
+        if command is .OpenFile { return app.queue_open(shrike.state.PaletteBehind { palette, caret: app.box_caret }) }
     }
-    if app.headings is .Some(h) && msg is .Edit(edit) {
-        // The box is up and its field may only just get the keyboard: nothing goes
-        // into the text behind it.
-        if edit is .Typed { text } {
-            app.search_headings("${h.query}${text}")
-            app.box_caret = shrike.state.FieldCaret {}
-        }
-        return
-    }
-    if app.palette is .Some(p) && msg is .Edit(edit) {
-        if edit is .Typed { text } {
-            app.search_palette("${p.query}${text}")
-            app.box_caret = shrike.state.FieldCaret {}
-        }
+    // The box is up and its field may only just get the keyboard: nothing goes into the
+    // text behind it.
+    if shrike.view.list_field(app) is .Some(_) && msg is .Edit(edit) {
+        if edit is .Typed { text } { app.type_in_list(text) }
         return
     }
     match move msg {
         .Do(command) => run_command(mut app, command, mut cmds)
         .Queue(work) => {
             // The press that asked for it is over.
-            let_go(mut app.files[app.active])
+            app.files[app.active].let_go()
             app.queue(move work)
         }
         .Language(language) => if !app.is_reading() { on_language(mut app.files[app.active], language, mut cmds) }
         .Edit(edit) => if app.is_reading() {
-            if edit is .Typed { .. } { app.status = reading_hint(app) }
+            if edit is .Typed { .. } {
+                let keys = app.config.keys_text(.ToggleReading)
+                app.status = if keys.is_empty() { "Reading mode, click \"read\" to edit" } else { "Reading mode, ${keys} to edit" }
+            }
         } else if on_edit(mut app.files[app.active], move edit, mut cmds) is .Some(work) { app.queue(move work) }
         .Read(read) => on_read(mut app.files[app.active], read)
         .Write { block, at } => if app.is_reading() {
@@ -117,38 +100,25 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
             // Blocks that turned into source under a Shift+click may have moved the
             // caret out of sight. While it was held, the text had to stay.
             if !app.is_reading() && app.file().pressed is .Some(_) { app.files[app.active].scroll.reveal_caret() }
-            let_go(mut app.files[app.active])
+            app.files[app.active].let_go()
         }
         .Hover { target } => app.hover = move target
         .SwitchTo { file } => if app.find_file(file) is .Some(ix) { app.switch_to(ix) }
         .CloseFile { file } => app.work.push(shrike.state.Job { file, work: .Close })
         .ResizeSidebar { width } => app.config.widen_sidebar(width)
-        .SwitcherQuery { text } => app.search_files(text)
-        .SwitcherStep { down } => app.step_switcher(down)
-        .SwitcherGo { at } => app.go_to_hit(at)
-        .HeadingsQuery { text } => app.search_headings(text)
-        .HeadingsStep { down } => app.step_headings(down)
-        .HeadingsGo { at } => app.go_to_choice(at)
-        .HeadingsRoll { top } => app.roll_headings(top)
-        .PaletteQuery { text } => app.search_palette(text)
-        .PaletteStep { down } => app.step_palette(down)
-        .PaletteGo { at } => if app.take_choice(at) is .Some(command) { run_command(mut app, command, mut cmds) }
-        .PaletteRoll { top } => app.roll_palette(top)
+        .ListQuery { text } => app.search_list(text)
+        .ListStep { down } => app.step_list(down)
+        .ListGo { at } => {
+            // Only what is for the open box does anything.
+            app.go_to_hit(at)
+            app.go_to_choice(at)
+            if app.take_choice(at) is .Some(command) { run_command(mut app, command, mut cmds) }
+        }
+        .ListRoll { top } => app.roll_list(top)
         .StayInField => app.files[app.active].scroll.wait_for_focus()
         .StayOpen => app.leaving = .None
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
     }
-}
-
-/// The press that was held is over.
-priv fn let_go(mut f: shrike.state.OpenFile) {
-    f.dragging = false
-    f.pressed = .None
-}
-
-priv fn reading_hint(app: shrike.state.App) -> str {
-    for s in app.config.shortcuts { if s.command == .ToggleReading && s.keys is .Some(keys) { return "Reading mode, ${keys.text()} to edit" } }
-    "Reading mode, click \"read\" to edit"
 }
 
 /// Selecting on a page that is only read. The text stays as it is.
@@ -163,7 +133,7 @@ priv fn on_read(mut f: shrike.state.OpenFile, msg: shrike.view.ReadMsg) {
             f.pressed = .Some((x, y))
         }
         .To { at, x, y } => {
-            if f.doc.editor is .Some(_) { f.doc.look_to(at) } else { f.doc.point_at(at) }
+            if f.doc.editor is .Some(_) { f.doc.select_to(at, true) } else { f.doc.point_at(at) }
             f.dragging = true
             f.scroll.drag = .Some((x, y))
         }
@@ -185,28 +155,29 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
     f.close_language()
     let home = f.doc.home()
     let is_press = msg is .Focus { .. } | .Extend { .. }
-    let takes_keys = is_press || msg is .Open { .. } | .ExtendEnd | .FocusEnd | .NextBlock | .PrevBlock
+    let goes_on = msg is .Open { .. } | .ExtendEnd | .FocusEnd | .NextBlock | .PrevBlock
+    // What the pointer is on is in sight already.
+    if goes_on || msg is .Typed { .. } | .Key { .. } | .SelectTo { .. } { f.scroll.to_caret = true }
+    // A press also starts a possible drag-selection.
+    if is_press { f.dragging = true }
+    if msg is .Open { .. } | .ExtendEnd | .FocusEnd | .Blur | .SelectWord { .. } | .SelectBlock { f.dragging = false }
     f.pressed = .None
     f.goal_x = .None
     match move msg {
         .Typed { text } => {
             let begins_code = f.doc.type_text(text)
-            f.doc.compose("", 0)
+            f.doc.compose("")
             // Its language comes next. Inside HTML the backticks are only text.
             if begins_code && is_in_code(f.doc) { f.open_language(true) }
-            f.scroll.to_caret = true
         }
-        .Key { key, mods } => {
-            match move f.doc.key(key, mods) {
-                .Paste => work = .Some(.ReadClipboard)
-                .Copied(text) => work = .Some(.WriteClipboard(move text))
-                .None | .Changed => ()
-            }
-            f.scroll.to_caret = true
+        .Key { key, mods } => match move f.doc.key(key, mods) {
+            .Paste => work = .Some(.ReadClipboard)
+            .Copied(text) => work = .Some(.WriteClipboard(move text))
+            .None | .Changed => ()
         }
-        .Compose { text, caret } => f.doc.compose(text, caret)
-        .Focus { block, at } => {
-            if f.doc.editor is .Some(e) && e.block == block && !e.is_gap() && !f.doc.blocks.is_empty() {
+        .Compose { text } => f.doc.compose(text)
+        .Focus { block, at } | .Open { block, at } => {
+            if is_press && f.doc.editor is .Some(e) && e.block == block && !e.is_gap() && !f.doc.blocks.is_empty() {
                 // A press in the block being edited just moves the caret. After selecting,
                 // the editor may start with the fence of a code block.
                 f.doc.set_caret(std.num.max(at, e.start) - e.start, false)
@@ -214,37 +185,17 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
                 let start = f.doc.source_start(block)
                 let _ = f.doc.enter(block, std.num.max(at, start) - start)
             }
-            // It also starts a possible drag-selection.
-            f.dragging = true
         }
         .Extend { block, at, x, y } => {
             f.doc.extend_into(block, at)
-            f.dragging = true
             f.pressed = .Some((x, y))
         }
-        .Open { block, at } => {
-            let start = f.doc.source_start(block)
-            let _ = f.doc.enter(block, std.num.max(at, start) - start)
-            f.dragging = false
-            f.scroll.to_caret = true
-        }
         .Stay => f.scroll.wait_for_focus()
-        .ExtendEnd => {
-            f.doc.extend_to_end(false)
-            f.dragging = false
-            f.scroll.to_caret = true
-        }
-        .FocusEnd => {
-            f.doc.enter_end()
-            f.dragging = false
-            f.scroll.to_caret = true
-        }
-        .Blur => {
-            f.doc.leave()
-            f.dragging = false
-        }
-        .NextBlock => step_block(mut f, true)
-        .PrevBlock => step_block(mut f, false)
+        .ExtendEnd => f.doc.extend_to_end(false)
+        .FocusEnd => f.doc.enter_end()
+        .Blur => f.doc.leave()
+        .NextBlock => f.doc.step_block(true)
+        .PrevBlock => f.doc.step_block(false)
         .Caret { at, extend } => f.doc.set_caret(at, extend)
         .Drag { to, x, y } => {
             let before = f.doc.selection()
@@ -256,16 +207,9 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
         .SelectTo { at, goal_x } => {
             f.doc.select_to(at)
             f.goal_x = .Some(goal_x)
-            f.scroll.to_caret = true
         }
-        .SelectWord { at } => {
-            f.doc.select_word(at)
-            f.dragging = false
-        }
-        .SelectBlock => {
-            f.doc.select_block()
-            f.dragging = false
-        }
+        .SelectWord { at } => f.doc.select_word(at)
+        .SelectBlock => f.doc.select_block()
     }
     // An edit that moved the caret to another block must also move the
     // keyboard there, or later keys land on the old block and do nothing.
@@ -273,7 +217,7 @@ priv fn on_edit(mut f: shrike.state.OpenFile, move msg: shrike.view.EditMsg, mut
     // The pointer has lost its hold with that, and nobody will say that it was
     // released.
     if has_moved && !is_press { f.dragging = false }
-    if has_moved || takes_keys { focus_doc(mut f, mut cmds) }
+    if has_moved || is_press || goes_on { focus_doc(mut f, mut cmds) }
     work
 }
 
@@ -315,7 +259,7 @@ priv fn on_language(mut f: shrike.state.OpenFile, msg: shrike.view.LanguageMsg, 
             if !f.doc.takes_language(block) { return }
             if f.doc.focus() != .Some(block) || !is_in_code(f.doc) { let _ = f.doc.enter(block, 0) }
             f.dragging = false
-            f.doc.compose("", 0)
+            f.doc.compose("")
             f.open_language(false)
         }
         .Pick { at } => f.pick_language(.Some(at))
@@ -328,7 +272,7 @@ priv fn on_language(mut f: shrike.state.OpenFile, msg: shrike.view.LanguageMsg, 
 /// The box keeps the keyboard while matches are walked through or replaced.
 priv fn on_find(mut f: shrike.state.OpenFile, move msg: shrike.view.FindMsg, mut cmds: ui.Cmds<shrike.view.Msg>) {
     f.close_language()
-    let_go(mut f)
+    f.let_go()
     let .Some(find) = std.mem.replace(mut f.find, .None) else { return }
     match move msg {
         .Query { text } => {
@@ -361,11 +305,8 @@ priv fn on_find(mut f: shrike.state.OpenFile, move msg: shrike.view.FindMsg, mut
 /// An open search goes on, unless other text was selected meanwhile.
 priv fn open_find(mut f: shrike.state.OpenFile, replacing: bool, mut cmds: ui.Cmds<shrike.view.Msg>) {
     f.close_language()
-    let old = std.mem.replace(mut f.find, .None)
-    let with = if old is .Some(o) { o.with.clone() } else { "" }
-    let goes_on = if old is .Some(o) { o.is_showing(f.doc) || !f.doc.has_selected_line() } else { false }
-    let find = if goes_on { old ?? shrike.document.Find {} } else { shrike.document.Find.open(mut f.doc) }
-    find.with = with
+    let find = std.mem.replace(mut f.find, .None) ?? shrike.document.Find.open(mut f.doc)
+    if !find.is_showing(f.doc) && f.doc.has_selected_line() { find = shrike.document.Find { with: find.with, ..shrike.document.Find.open(mut f.doc) } }
     find.replacing = replacing
     // With something to look for already, what is missing is its replacement.
     find.in_with = replacing && !find.query.is_empty()
@@ -378,11 +319,6 @@ priv fn focus_find(mut f: shrike.state.OpenFile, mut cmds: ui.Cmds<shrike.view.M
     f.scroll.focus_turns = 0
     f.in_find = true
     if f.find is .Some(find) { cmds.focus(shrike.view.find_field(find)) }
-}
-
-priv fn step_block(mut f: shrike.state.OpenFile, down: bool) {
-    f.doc.step_block(down)
-    f.scroll.to_caret = true
 }
 
 /// Gives the keyboard to the block with the caret. ui drops the request for a

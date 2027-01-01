@@ -12,16 +12,16 @@ pub struct File {
     /// The file uses Windows line ends; the document's text never does.
     crlf: bool = false
     /// The file's content as last read or written here: anything else found
-    /// there came from another program. Stored without duplicating the text when
-    /// it still matches `Document.text`, else as a dual-seed wyhash digest and length.
-    known: Known = .None
+    /// there came from another program. `.None` while that is `Document.text`,
+    /// which is neither kept twice nor hashed then.
+    known: Option<Digest> = .None
     /// Which text of the document that is, see `Document.text_id`.
     pub text_id: u64 = 1
-    /// Which version of the file the text, and the file itself, descend from.
-    /// They differ after undoing a reload.
+    /// Which version of the file the text, and the file itself, descend from: 0 for
+    /// what was opened, else the `Document.version` at which it was read again. They
+    /// differ after undoing a reload.
     epoch: u64 = 0
     disk_epoch: u64 = 0
-    reloads: u64 = 0
 }
 
 @derive(Copy, Eq, Show)
@@ -42,15 +42,9 @@ pub enum News {
     Conflict
 }
 
+/// The length of a text and two independent 64-bit wyhash digests.
 @derive(Copy, Eq)
-priv enum Known {
-    None
-    /// Matches `Document.text` verbatim (only used when `!crlf`).
-    SameAsText
-    /// Length + two independent 64-bit wyhash digests once the document text
-    /// diverges or uses CRLF.
-    Digest { len: u64, h1: u64, h2: u64 }
-}
+struct Digest { len: u64, h1: u64, h2: u64 }
 
 priv const KNOWN_SEED: u64 = 0x9e3779b97f4a7c15
 
@@ -59,18 +53,16 @@ priv enum OnDisk { Missing, Text(str), Unreadable }
 pub fn Document.load(path: str) -> Document needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let raw = std.sys.Fs.read_text(path)?
     let crlf = shrike.source.is_all_crlf(raw)
-    let known: Known = if crlf { digest_of(raw) } else { .SameAsText }
-    let text = if crlf { shrike.source.unix_lines(raw) } else { move raw }
-    let d = Document.from_owned(move text)
-    d.file = File { path: .Some(path.clone()), crlf, known }
+    let d = Document.from_owned(if crlf { shrike.source.unix_lines(raw) } else { std.mem.take(mut raw) })
+    d.file = File { path: .Some(path.clone()), crlf }
+    settle(mut d, raw)
     d
 }
 
 /// Writes the document, unless another program changed the file since. (A
 /// change in the instant between the look and the write cannot be seen.)
 pub fn Document.save(mut d: Document) -> Saved needs { std.sys.Fs } fails { std.sys.IoError } {
-    let .Some(path) = d.file.path else { return .Untitled }
-    let clash = match on_disk(path) {
+    let clash = match on_disk(d) {
         .Missing => false
         .Unreadable => true
         .Text(raw) => !matches_file_text(d, raw) && (d.file.epoch != d.file.disk_epoch || !is_known(d, raw))
@@ -86,12 +78,12 @@ pub fn Document.save(mut d: Document) -> Saved needs { std.sys.Fs } fails { std.
 pub fn Document.save_over(mut d: Document) -> Saved needs { std.sys.Fs } fails { std.sys.IoError } {
     let .Some(path) = d.file.path else { return .Untitled }
     if d.file.crlf {
-        let out = file_text(d)
+        let out = crlf_text(d)
         shrike.paths.write_text(path, out)?
         settle(mut d, out)
     } else {
         shrike.paths.write_text(path, d.text)?
-        settle_as_text(mut d)
+        settle(mut d)
     }
     .Done
 }
@@ -107,9 +99,8 @@ pub fn Document.save_as(mut d: Document, path: str) needs { std.sys.Fs } fails {
 /// Looks whether another program changed the file. Without unsaved edits the
 /// document follows it; with them the user has to choose.
 pub fn Document.check_file(mut d: Document) -> News needs { std.sys.Fs } {
-    let .Some(path) = d.file.path else { return .None }
     let was = d.file.conflict
-    match on_disk(path) {
+    match on_disk(d) {
         .Missing => return .None
         // Not text any more: nothing to follow, but nothing to overwrite.
         .Unreadable => d.file.conflict = was || d.file.dirty
@@ -134,89 +125,72 @@ pub fn Document.check_file(mut d: Document) -> News needs { std.sys.Fs } {
 /// Takes the file's version over this one; undo brings this one back. False
 /// when it cannot be read as text.
 pub fn Document.take_file(mut d: Document) -> bool needs { std.sys.Fs } {
-    let .Some(path) = d.file.path else { return false }
-    match on_disk(path) {
-        .Text(raw) => {
-            follow(mut d, raw)
-            true
-        }
-        .Missing | .Unreadable => false
-    }
+    let OnDisk.Text(raw) = on_disk(d) else { return false }
+    follow(mut d, raw)
+    true
 }
 
 /// What it does to places in the text that the edits which are not saved go.
 pub fn Document.shifts_to_file(d: Document) -> Vec<Shift> needs { std.sys.Fs } {
-    if !d.file.dirty || d.file.known is .None { return [] }
-    let .Some(path) = d.file.path else { return [] }
-    let OnDisk.Text(raw) = on_disk(path) else { return [] }
+    if !d.file.dirty { return [] }
+    let OnDisk.Text(raw) = on_disk(d) else { return [] }
     if !is_known(d, raw) { return [] }
     let patch = difference(d.text, shrike.source.unix_lines_if_all(raw), 0)
     if patch.old == patch.new { return [] }
     shifts_of(by_lines(move patch))
 }
 
-priv fn on_disk(path: str) -> OnDisk needs { std.sys.Fs } {
+/// What the document's file holds now. An untitled one has none.
+priv fn on_disk(d: Document) -> OnDisk needs { std.sys.Fs } {
+    let .Some(path) = d.file.path else { return OnDisk.Missing }
     try { OnDisk.Text(std.sys.Fs.read_text(path)?) } catch {
         std.Malformed { .. } => OnDisk.Unreadable
         std.sys.IoError { .. } => if std.sys.Fs.exists(path) ?? true { OnDisk.Unreadable } else { OnDisk.Missing }
     }
 }
 
-priv fn digest_of(s: str) -> Known {
+fn digest_of(s: str) -> Digest {
     let bytes: [u8] = s
-    Known.Digest { len: bytes.len(), h1: std.hash.wyhash(bytes, 0), h2: std.hash.wyhash(bytes, KNOWN_SEED) }
+    Digest { len: bytes.len(), h1: std.hash.wyhash(bytes, 0), h2: std.hash.wyhash(bytes, KNOWN_SEED) }
 }
 
-/// Saves the digest of `d.text` right before `d.text` is replaced, if `known`
-/// was still borrowing `d.text`.
+/// Saves the digest of `d.text` right before that is replaced, if the file holds
+/// the same.
 fn snapshot_known(mut d: Document) {
-    if d.file.known is .SameAsText { d.file.known = digest_of(d.text) }
+    if d.file.path is .Some(_) && d.file.known is .None { d.file.known = .Some(digest_of(d.text)) }
 }
 
 priv fn is_known(d: Document, raw: str) -> bool {
     match d.file.known {
-        .None => false
-        .SameAsText => raw == d.text
-        .Digest { len, h1, h2 } => {
-            let bytes: [u8] = raw
-            bytes.len() == len && std.hash.wyhash(bytes, 0) == h1 && std.hash.wyhash(bytes, KNOWN_SEED) == h2
-        }
+        .Some(known) => digest_of(raw) == known
+        .None => raw == d.text
     }
 }
 
 priv fn matches_file_text(d: Document, raw: str) -> bool {
     if !d.file.crlf { return raw == d.text }
-    raw == file_text(d)
+    raw == crlf_text(d)
 }
 
-/// The document as it goes to the file.
-priv fn file_text(d: Document) -> str { if d.file.crlf { d.text.replace("\n", "\r\n") } else { d.text.clone() } }
+/// The document as it goes to a file with Windows line ends.
+priv fn crlf_text(d: Document) -> str { d.text.replace("\n", "\r\n") }
 
 /// Replaces the text with the file's, as an edit that undo takes back.
 priv fn follow(mut d: Document, raw: str) {
     let caret = mark(d).caret
-    let crlf = shrike.source.is_all_crlf(raw)
     as_step(mut d, .None) { mut d =>
-        replace_text(mut d, 0, d.text.len(), if crlf { shrike.source.unix_lines(raw) } else { raw.clone() }, 0, MOST_LINES)
-        d.file.crlf = crlf
+        replace_text(mut d, 0, d.text.len(), shrike.source.unix_lines_if_all(raw), 0, MOST_LINES)
+        d.file.crlf = shrike.source.is_all_crlf(raw)
         if d.editor is .Some(_) { place(mut d, d.text.floor_char_boundary(caret)) }
     }
-    d.file.reloads += 1
-    d.file.epoch = d.file.reloads
+    d.file.epoch = d.version
     settle(mut d, raw)
 }
 
-/// The document and its file hold the same.
-priv fn settle(mut d: Document, raw: str) {
-    d.file.known = if d.file.crlf { digest_of(raw) } else { .SameAsText }
-    d.file.text_id = d.text_id
-    d.file.disk_epoch = d.file.epoch
-    d.file.dirty = false
-    d.file.conflict = false
-}
-
-priv fn settle_as_text(mut d: Document) {
-    d.file.known = .SameAsText
+/// The document and its file hold the same. `raw` is what the file holds, which only
+/// counts where that has other line ends than the text.
+priv fn settle(mut d: Document, raw: str = "") {
+    d.file.known = if d.file.crlf { .Some(digest_of(raw)) } else { .None }
     d.file.text_id = d.text_id
     d.file.disk_epoch = d.file.epoch
     d.file.dirty = false

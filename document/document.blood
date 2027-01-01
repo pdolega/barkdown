@@ -47,14 +47,10 @@ fn Document.from_owned(move text: str) -> Document {
 pub fn Document.node(d: Document, ix: u64) -> shrike.blocks.Node { d.blocks[ix].node(d.text) }
 
 /// The block being edited.
-pub fn Document.focus(d: Document) -> Option<u64> {
-    match d.editor { .Some(e) => .Some(e.block), .None => .None }
-}
+pub fn Document.focus(d: Document) -> Option<u64> { .Some(d.editor?.block) }
 
 /// The block that the page knows the editor by.
-pub fn Document.home(d: Document) -> Option<u64> {
-    match d.editor { .Some(e) => .Some(e.home), .None => .None }
-}
+pub fn Document.home(d: Document) -> Option<u64> { .Some(d.editor?.home) }
 
 /// How many blocks at the start and at the end are surely as they were at `version`.
 pub fn Document.kept_since(d: Document, version: u64) -> shrike.blocks.Kept {
@@ -112,10 +108,7 @@ pub fn Document.leave(mut d: Document) { d.editor = .None }
 /// Opens a fresh line after the last block. The text only changes once
 /// something is typed.
 pub fn Document.enter_end(mut d: Document) {
-    if d.blocks.is_empty() {
-        let _ = d.enter(0, 0)
-        return
-    }
+    if d.blocks.is_empty() { return place(mut d, 0) }
     let last = d.blocks.len() - 1
     let start = content_end(d, last)
     let tail = d.text[start..].clone()
@@ -126,13 +119,13 @@ pub fn Document.enter_end(mut d: Document) {
 }
 
 pub fn Document.set_caret(mut d: Document, at: u64, extend: bool) {
-    on_editor(mut d) { mut e => e.set_caret(at, extend) }
+    with(mut d.editor) { mut e => e.set_caret(at, extend) }
 }
 
 /// Shows IME text at the caret; an empty one ends the composition.
-pub fn Document.compose(mut d: Document, text: str, caret: u64) {
-    on_editor(mut d) { mut e =>
-        e.ime = if text.is_empty() { .None } else { .Some(Preedit { text: text.clone(), caret }) }
+pub fn Document.compose(mut d: Document, text: str) {
+    with(mut d.editor) { mut e =>
+        e.ime = if text.is_empty() { .None } else { .Some(text.clone()) }
     }
 }
 
@@ -144,12 +137,10 @@ pub fn Document.toggle_task(mut d: Document, block: u64, task: u64) {
     if new == d.text[start..end] { return }
     as_step(mut d, .None) { mut d => splice(mut d, start, end, new) }
     // A box keeps its length, so every offset still holds.
-    if d.editor is .Some(e) { d.editor = .Some(editor_again(d, e)) }
-}
-
-/// Editor `e` over the same stretch of the text as it is now.
-priv fn editor_again(d: Document, e: Editor) -> Editor {
-    Editor { text: if e.is_gap() { e.text.clone() } else { d.text[e.start..e.end].clone() }, ime: .None, ..e.clone() }
+    let .Some(e) = std.mem.replace(mut d.editor, .None) else { return }
+    if !e.is_gap() { e.text = d.text[e.start..e.end].clone() }
+    e.ime = .None
+    d.editor = .Some(move e)
 }
 
 // --- The text and its blocks -------------------------------------------------
@@ -245,35 +236,16 @@ priv fn add_code_line(mut d: Document, ix: u64) {
 /// Whether block `ix` is a fenced code block with its closing fence.
 priv fn is_closed_fence(d: Document, ix: u64) -> bool {
     if !d.blocks[ix].kind.is_code() { return false }
-    let b: [u8] = d.text
-    let a = d.blocks[ix].start
-    let end = content_end(d, ix)
-    while a < end && std.text.is_ascii_space(b[a]) { a += 1 }
-    while end > a && std.text.is_ascii_space(b[end - 1]) { end -= 1 }
-    if a >= end { return false }
-    if b[a] >= 128 || b[end - 1] >= 128 {
-        let src = d.text[a..end].trim()
-        if !src.contains("\n") || !src.starts_with("```") && !src.starts_with("~~~") { return false }
-        let mark = src.byte(0)
-        return is_only_marks(src, shrike.source.line_start(src, src.len()), mark) && src.ends_with(src[0..shrike.source.run_len(src, 0, src.len(), mark)])
-    }
-    if end - a < 3 { return false }
-    let mark = b[a]
-    if (mark != '`' && mark != '~') || b[a + 1] != mark || b[a + 2] != mark { return false }
-    if std.bytes.find_byte(b, a, end, '\n') >= end { return false }
-    let open_len = shrike.source.run_len(d.text, a, end, mark)
-    let last_line = shrike.source.line_start(d.text, end)
-    let close_start = shrike.source.skip_spaces(d.text, last_line, end)
-    if close_start - last_line >= 4 { return false }
-    let close_len = shrike.source.run_len(d.text, close_start, end, mark)
-    close_start + close_len == end && close_len >= open_len
-}
-
-/// Whether the last line of `src`, from `at`, is a run of `mark` and nothing else.
-/// Four spaces or a tab before it make it code.
-priv fn is_only_marks(src: str, at: u64, mark: u8) -> bool {
-    let marks = shrike.source.skip_spaces(src, at, src.len())
-    marks - at < 4 && marks + shrike.source.run_len(src, marks, src.len(), mark) == src.len()
+    let text = d.text[d.blocks[ix].start..content_end(d, ix)].trim_view()
+    let end = text.len()
+    let mark: u8 = if text.starts_with("~") { '~' } else { '`' }
+    let open_len = shrike.source.run_len(text, 0, end, mark)
+    let last_line = shrike.source.line_start(text, end)
+    if open_len < 3 || last_line == 0 { return false }
+    let close_start = shrike.source.skip_spaces(text, last_line, end)
+    let close_len = shrike.source.run_len(text, close_start, end, mark)
+    // Four spaces or a tab before the closing fence make it code.
+    close_start - last_line < 4 && close_start + close_len == end && close_len >= open_len
 }
 
 /// Blocks whose source must not be merged into.
@@ -301,11 +273,11 @@ priv fn block_at(d: Document, at: u64) -> u64 { shrike.blocks.block_at(d.blocks,
 
 // --- The editor in the document ----------------------------------------------
 
-/// Changes the editor in place, if there is one.
-priv fn on_editor(mut d: Document, change: |mut Editor| -> ()) {
-    let .Some(e) = std.mem.replace(mut d.editor, .None) else { return }
-    change(mut e)
-    d.editor = .Some(move e)
+/// Changes what `x` holds, if anything: a pattern cannot do that in place.
+pub fn with<T: std.Storable>(mut x: Option<T>, change: |mut T| -> ()) {
+    let .Some(v) = std.mem.replace(mut x, .None) else { return }
+    change(mut v)
+    x = .Some(move v)
 }
 
 /// Splices the editor's text back into the document and puts the editor where
@@ -326,41 +298,37 @@ priv fn sync(mut d: Document) {
 
 /// Puts `e`, whose text is in the document at its start, where its caret is now.
 priv fn settle_editor(mut d: Document, move e: Editor) {
-    let (start, caret) = (e.start, e.start + e.sel.caret)
-    if still_fits(d, e, caret) {
-        // It covers one block now, even if a selection spanned several.
-        let area = if e.area is .Blocks { .. } { Area.Blocks { more: 0 } } else { e.area }
-        d.editor = .Some(Editor { end: start + e.text.len(), area, home: e.block, ..e })
+    let (end, caret) = (e.start + e.text.len(), e.start + e.sel.caret)
+    // It covers one block now, even if a selection spanned several.
+    let area = if e.area is .Blocks { .. } { Area.Blocks { more: 0 } } else { e.area }
+    if !d.blocks.is_empty() && stretch_at(d, caret) == (e.block, e.start, end, area) {
+        // Still exactly what its caret edits, so it can keep its selection.
+        d.editor = .Some(Editor { end, area, home: e.block, ..e })
     } else {
         place(mut d, caret)
     }
 }
 
-/// Whether `e` still holds exactly the stretch a caret at `caret` edits, so it
-/// can keep its selection.
-priv fn still_fits(d: Document, e: Editor, caret: u64) -> bool {
-    if d.blocks.is_empty() { return false }
-    let ix = block_at(d, caret)
-    if e.block != ix { return false }
+/// What a caret at offset `at` edits: in which block, from where to where, and as what. It
+/// is the block's source, or the gap after it once a newline separates the caret from it.
+priv fn stretch_at(d: Document, at: u64) -> (u64, u64, u64, Area) {
+    let ix = block_at(d, at)
     let content = content_end(d, ix)
-    if e.is_gap() { return caret > content && e.start == content && content + e.text.len() == zone_end(d, ix) }
-    let (a, b) = edit_range(d, ix)
-    caret <= content && e.is_code() == is_closed_fence(d, ix) && e.start == a && a + e.text.len() == b
+    if at > content { return (ix, content, zone_end(d, ix), .Gap) }
+    let (start, end) = edit_range(d, ix)
+    (ix, start, end, if is_closed_fence(d, ix) { .Code } else { .Blocks { more: 0 } })
 }
 
-/// Builds a fresh editor for a caret at offset `at`: on a block's source, or in
-/// the gap after a block once a newline separates the caret from it.
+/// Builds a fresh editor for a caret at offset `at`.
 priv fn place(mut d: Document, at: u64) {
     if d.blocks.is_empty() {
         let _ = d.enter(0, 0)
         return
     }
-    let ix = block_at(d, at)
-    let content = content_end(d, ix)
-    if at > content {
-        d.editor = .Some(Editor.new(ix, content, d.text[content..zone_end(d, ix)].clone(), at - content, .Gap))
-        return
+    let (ix, start, end, area) = stretch_at(d, at)
+    if area is .Gap {
+        d.editor = .Some(Editor.new(ix, start, d.text[start..end].clone(), at - start, .Gap))
+    } else {
+        let _ = d.enter(ix, std.num.max(at, start) - start)
     }
-    let start = edit_range(d, ix).0
-    let _ = d.enter(ix, std.num.max(at, start) - start)
 }

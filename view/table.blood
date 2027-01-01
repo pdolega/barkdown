@@ -20,28 +20,20 @@ fn Pen.render_table(mut p: Pen, move rows: Vec<Vec<shrike.blocks.Cell>>, aligns:
             let tallest = line_h
             noting(v.open_row_ix(ri, ui.Box { w: .Fill, align: .Start }), mut v) { mut v =>
                 let x = at.x
-                let ci: u64 = 0
-                for cell in move row {
-                    if ci >= widths.len() { break }
-                    noting(v.open_col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: shrike.layout.CELL_PAD_Y, right: CELL_PAD_X, bottom: shrike.layout.CELL_PAD_Y, specified: true } }), mut v) { mut v =>
-                        if !cell.runs.is_empty() {
+                for ci in 0..widths.len() {
+                    // A row with fewer cells than the table has columns ends in empty ones.
+                    let runs: Vec<shrike.blocks.Run> = if ci < row.len() { std.mem.take(mut row[ci].runs) } else { [] }
+                    noting(v.open_col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: shrike.layout.CELL_PAD_Y, right: CELL_PAD_X, bottom: shrike.layout.CELL_PAD_Y } }), mut v) { mut v =>
+                        if !runs.is_empty() {
                             let spot = Spot { x: x + cell_left(ci), y: y + shrike.layout.CELL_PAD_Y, width: widths[ci] - cell_left(ci) - CELL_PAD_X, align: aligns.get(ci) ?? .None, ..at }
                             // The header row is bold.
-                            let runs = if ri == 0 { in_bold(move cell.runs) } else { move cell.runs }
+                            if ri == 0 { runs = in_bold(move runs) }
                             tallest = std.num.max(tallest, p.render_runs(move runs, shrike.layout.BODY_PT * look.scale, spot, mut v))
                         } else {
                             v.spacer("e", .Fill, .Fixed(line_h))
                         }
                     }
                     x += widths[ci]
-                    ci += 1
-                }
-                while ci < widths.len() {
-                    noting(v.open_col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: shrike.layout.CELL_PAD_Y, right: CELL_PAD_X, bottom: shrike.layout.CELL_PAD_Y, specified: true } }), mut v) { mut v =>
-                        v.spacer("e", .Fill, .Fixed(line_h))
-                    }
-                    x += widths[ci]
-                    ci += 1
                 }
             }
             y += tallest + 2.0 * shrike.layout.CELL_PAD_Y
