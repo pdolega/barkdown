@@ -61,6 +61,8 @@ pub struct App {
     /// and the number that its next request gets.
     pub ai_edit: Option<AiEdit> = .None
     pub ai_area: Option<PickedArea> = .None
+    /// The same when a turn last ended that was to bring the prompt into sight.
+    pub ai_seen: Option<PickedArea> = .None
     next_ask: u64 = 1
     /// What the footer says about it, as long as `status` is still the same.
     pub ai_note: str = ""

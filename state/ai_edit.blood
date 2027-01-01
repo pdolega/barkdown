@@ -298,6 +298,11 @@ pub fn PromptPlace.beside(at: PickedArea, prompt: ui.Size, page: ui.Size) -> Pro
     PromptPlace { x, y }
 }
 
+/// Whether that is the same place, as far as anybody can see.
+pub fn PickedArea.is_near(at: PickedArea, was: PickedArea) -> bool {
+    (at.left - was.left).abs() < 0.5 && (at.top - was.top).abs() < 0.5 && (at.bottom - was.bottom).abs() < 0.5 && (at.caret_top - was.caret_top).abs() < 0.5
+}
+
 /// How far to scroll down, or up when negative, for the row with the caret and the prompt
 /// beside it both to be in sight.
 pub fn PickedArea.way_to_show(at: PickedArea, prompt_h: f32, page_h: f32) -> f32 {

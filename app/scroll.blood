@@ -192,7 +192,7 @@ fn place_prompt(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool
     // With another note it is taller, or not any more: the caret should not be under it.
     // Who scrolled away from there stays where they are.
     if is_other && w.rect_of(shrike.view.scroll_id()) is .Some(view) && now.caret_bottom > 0.0 && now.caret_top < view.h { app.files[app.active].scroll.to_prompt = true }
-    let is_same = app.ai_area is .Some(was) && (was.left - now.left).abs() < 0.5 && (was.top - now.top).abs() < 0.5 && (was.bottom - now.bottom).abs() < 0.5 && (was.caret_top - now.caret_top).abs() < 0.5
+    let is_same = app.ai_area is .Some(was) && now.is_near(was)
     app.ai_area = .Some(now)
     !is_same || is_other
 }
@@ -260,11 +260,17 @@ pub fn after_input(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) 
     }
     if asked.to_caret && !app.file().scroll.to_caret { app.arrived() }
     if asked.to_prompt && app.ai_edit is .Some(_) {
-        if picked_area(w, app) is .Some(at) {
+        // After zooming or in a window of another size the page may be scrolled for how it was
+        // just drawn, while everything is still where it was before. Two turns agree once that
+        // is over. Who scrolls meanwhile goes where they want.
+        let now = picked_area(w, app)
+        let was = std.mem.replace(mut app.ai_seen, now)
+        let is_settled = asked.waited > 0 && now is .Some(at) && was is .Some(before) && at.is_near(before)
+        if now is .Some(at) && (is_settled || asked.waited == MAX_WAIT) {
             let tall = if w.rect_of(shrike.view.prompt_box()) is .Some(box) { box.h } else { shrike.view.PROMPT_H }
             let dy = at.way_to_show(tall, view.h)
             if dy != 0.0 { roll_page(mut w, mut app, dy) }
-        } else if asked.waited < MAX_WAIT {
+        } else if asked.waited < MAX_WAIT && asked.wheel == 0.0 {
             app.files[app.active].scroll.to_prompt = true
             app.files[app.active].scroll.waited = asked.waited + 1
         }

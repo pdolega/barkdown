@@ -314,6 +314,86 @@ test "between blocks that are only drawn in part the prompt stays by the text, a
         }
     }
 }
+test "zooming and resizing keep the selection by the prompt, however tall the blocks around are" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let code = "```\n${std.text.join(["word${i}" for i in 0..380], "\n")}\n```"
+        let between = "${code}\n\nsome words here\n\n${code}"
+        for (text, word) in [(between, "some wo"), (code, "word295")] {
+            for way in ["larger", "smaller", "twice", "narrow", "low"] {
+                let t = shrike.app.Turn {}
+                let at = text.find(word) ?? 0
+                let h = held_text(text, at, at + word.len())
+                defer h.r.close()
+                turns(mut h, mut t, 12)
+                post(mut h, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+                act(mut h, ui.engine.EV_SCROLL, 0, -235 * 16, ui.engine.WHEEL_PRECISE)
+                turns(mut h, mut t)
+                put_key(mut h, 106, 1)
+                turns(mut h, mut t, 12)
+                let what = "${word} ${way}"
+                std.test.assert_eq(what, sight_of(mut h), "seen")
+                match way {
+                    "larger" => put_key(mut h, 61, 1)
+                    "smaller" => put_key(mut h, 45, 1)
+                    "twice" => for _ in 0..2 { put_key(mut h, 61, 1) }
+                    "narrow" => put(mut h, ui.engine.EV_RESIZE, 420 * 16, 390 * 16)
+                    _ => put(mut h, ui.engine.EV_RESIZE, 820 * 16, 300 * 16)
+                }
+                turns(mut h, mut t, 14)
+                std.test.assert_eq(what, sight_of(mut h), "seen")
+                // Who looks elsewhere stays there.
+                put(mut h, ui.engine.EV_MOVE, 300 * 16, 150 * 16)
+                put(mut h, ui.engine.EV_SCROLL, 0, -900 * 16, ui.engine.WHEEL_PRECISE)
+                turns(mut h, mut t, 12)
+                std.test.assert_eq(what, sight_of(mut h) != "seen" && h.app.ai_edit is .Some(_), true)
+            }
+        }
+    }
+}
+test "who scrolls right after zooming is not taken back to the prompt" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for wait in [0u64, 1, 2] {
+            let t = shrike.app.Turn {}
+            let text = lines(200)
+            let at = text.find("line 90") ?? 0
+            let h = held_text(text, at, at + 7)
+            defer h.r.close()
+            turns(mut h, mut t, 12)
+            put_key(mut h, 106, 1)
+            turns(mut h, mut t, 12)
+            std.test.assert_eq("${wait}", sight_of(mut h), "seen")
+            put(mut h, ui.engine.EV_MOVE, 300 * 16, 150 * 16)
+            put_key(mut h, 61, 1)
+            turns(mut h, mut t, wait)
+            put(mut h, ui.engine.EV_SCROLL, 0, -1500 * 16, ui.engine.WHEEL_PRECISE)
+            turns(mut h, mut t, 14)
+            std.test.assert_eq("${wait}", sight_of(mut h) != "seen" && h.app.ai_edit is .Some(_), true)
+        }
+    }
+}
+/// A window with `text`, of which that part is selected, and a program for it.
+fn held_text(text: str, from: u64, to: u64) -> Held needs { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    AiTool.lenient(3)
+    let app = showing(text)
+    app.files[0].reading = false
+    app.home = "/h"
+    app.config.ai = shrike.config.AiSettings { provider: .Claude, claude_bin: TOOL.clone() }
+    app.files[0].doc.select(from, to)
+    app.files[0].scroll.wait_for_focus()
+    app.files[0].scroll.reveal_caret()
+    running(move app)
+}
+/// Whether the caret is "seen" on the page and not under the prompt; else where all that is.
+fn sight_of(mut h: Held) -> str {
+    let .Some(e) = h.app.file().doc.editor else { return "no editor" }
+    let (caret, up) = seen_at(mut h, shrike.view.caret_id(shrike.view.editor_id(e)))
+    let (column, _) = seen_at(mut h, shrike.view.column_id())
+    let (page, _) = seen_at(mut h, shrike.view.scroll_id())
+    let (box, _) = seen_at(mut h, shrike.view.prompt_box())
+    let y = caret.y - column.y - up + page.y
+    let is_free = box.y + box.h <= y || box.y >= y + caret.h
+    if y >= page.y && y + caret.h <= page.y + page.h && is_free && box.h > 0.0 { "seen" } else { "caret ${y} page ${page.y}+${page.h} box ${box.y}+${box.h} up ${up}" }
+}
 test "at the end of the page there is room for it, or it goes above" {
     let d = prompt_for(lines(60), 8, 14)
     d.app.files[0].doc.leave()
