@@ -29,6 +29,7 @@ struct Pen {
     /// Draws what was laid out and noted just before. How tall its parts are is in `sizes`,
     /// in the order they come, and the next one is at `size`.
     is_noted: bool = false
+    keeps_sizes: bool = false
     sizes: Vec<Size> = []
     size: u64 = 0
     /// Notes the rows outside of `part`, too.
@@ -87,6 +88,7 @@ fn Pen.take_rows(mut p: Pen) -> Vec<shrike.layout.RenderedRow> {
 /// Comes before a part that starts at `y`. Nothing was drawn from `left` on.
 fn Pen.start(mut p: Pen, y: f32, mut left: Option<f32>, mut v: ui.View<Msg>) -> Step {
     if p.is_dry {
+        if !p.keeps_sizes { return .Draw }
         p.sizes.push(Size { h: 0.0, tasks: 0, next: 0 })
         return .Keep(p.sizes.len() - 1)
     }
@@ -102,6 +104,7 @@ fn Pen.start(mut p: Pen, y: f32, mut left: Option<f32>, mut v: ui.View<Msg>) -> 
     } else if y < p.part.0 || y >= p.part.1 {
         // Of what starts above the part to draw, its height tells whether it reaches there.
         p.is_dry = true
+        p.keeps_sizes = true
         p.sizes.clear()
         return .Measure(p.tasks)
     }
@@ -120,6 +123,7 @@ fn Pen.has_to_draw(mut p: Pen, step: Step, y: f32, h: f32, mut left: Option<f32>
         }
         .Measure(tasks) => {
             p.is_dry = false
+            p.keeps_sizes = false
             if !p.is_near(y, h) {
                 left = .Some(left ?? y)
                 return false
@@ -436,9 +440,10 @@ fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, language: str, note: 
     let top = shrike.layout.strip_height(language, picks, look.scale)
     let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: CODE_CORNER, clip_children: true })
     let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + top + shrike.layout.CODE_PAD_Y, width, ..at }
+    place_rows(mut rows, inner.y)
     let is_dry = p.is_dry
     // Also when not drawn, as clicks know a text by the stretches it is in.
-    tint_rows(mut rows, { r => p.is_near(inner.y + r.y, r.h) }, body, language, look, mut v)
+    tint_rows(mut rows, { r => p.is_near(r.y, r.h) }, body, language, look, mut v)
     let h: f32 = 0.0
     noting_in(is_dry, mut v, { mut v => v.open_col("code", ui.Box { w: .Fixed(at.width), style: shell }) }) { mut v =>
         if top > 0.0 && !is_dry { draw_strip(language, if picks { .Some(p.block) } else { .None }, .None, look, mut v) }
@@ -459,15 +464,25 @@ fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, language: str, note: 
 priv fn Pen.render_raw(mut p: Pen, text: str, lines: Vec<u64>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
     let rows = text_rows(text.trim_end_view(), at.width, true, look, mut v)
+    place_rows(mut rows, at.y)
     let h: f32 = 0.0
     noting_in(p.is_dry, mut v, { mut v => v.open_col("raw", ui.Box { w: .Fixed(at.width) }) }) { mut v => h = p.render_rows(rows, lines, muted(look.light), at, mut v) }
     h
 }
 
-/// Draws source rows, what has no colour of its own in `ink`, and returns their height. `lines` is where
-/// each source line starts in the block.
+/// Puts `rows` below each other from `y` in the block on, as the page will.
+priv fn place_rows(mut rows: Vec<shrike.layout.SourceRow>, y: f32) {
+    let next = y
+    for r in mut rows {
+        r.y = next
+        next += r.h
+    }
+}
+
+/// Draws source rows where they were placed, what has no colour of its own in `ink`, and
+/// returns their height. `lines` is where each source line starts in the block.
 priv fn Pen.render_rows(mut p: Pen, move rows: Vec<shrike.layout.SourceRow>, lines: Vec<u64>, ink: ui.Color, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let end: f32 = 0.0
+    let end = at.y
     let left: Option<f32> = .None
     // The next source line, and where the text of the row is in the document.
     let line: u64 = 0
@@ -483,17 +498,17 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<shrike.layout.SourceRow>, lin
         shrike.layout.place_from(mut r.pieces, 0, from)
         from += r.end - r.start
         end = r.y + r.h
-        if p.is_dry || !p.is_near(at.y + r.y, r.h) {
-            left = .Some(left ?? at.y + r.y)
+        if p.is_dry || !p.is_near(r.y, r.h) {
+            left = .Some(left ?? r.y)
         } else {
-            leave_room("above", mut left, at.y + r.y, mut v)
+            leave_room("above", mut left, r.y, mut v)
             draw_code_row(i, r, ink, p.app.look(), mut v)
         }
-        p.note(shrike.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: move r.pieces, at: from })
+        p.note(shrike.layout.RenderedRow { x: at.x, y: r.y, w: at.width, h: r.h, pieces: move r.pieces, at: from })
         i += 1
     }
-    if !p.is_dry { leave_room("below", mut left, at.y + end, mut v) }
-    end
+    if !p.is_dry { leave_room("below", mut left, end, mut v) }
+    end - at.y
 }
 
 /// Row `i` of a block of source.

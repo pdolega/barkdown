@@ -206,7 +206,7 @@ priv fn draw_blocks(app: shrike.state.App, width: f32, top: f32, mut drawn: Vec<
     let reach = app.file().page.reach_down(editor)
     let gap: Option<u64> = if !app.is_reading() && app.file().doc.editor is .Some(e) && e.is_gap() { .Some(e.block) } else { .None }
     for k in app.file().page.unmeasured(n, if gap is .None { editor } else { .None }) {
-        reach.expect(app.file().page, k, measure_rendered(app, k, width, mut v) + if gap == .Some(k) { app.file().page.gap_height } else { 0.0 })
+        reach.expect(app.file().page, k, measure_rendered(app, k, width, mut v) + if gap == .Some(k) { app.file().page.gap_height } else { space_after(app, k) })
     }
     while i < n {
         if !app.is_reading() && app.file().doc.editor is .Some(e) && e.block == i {
@@ -217,7 +217,7 @@ priv fn draw_blocks(app: shrike.state.App, width: f32, top: f32, mut drawn: Vec<
             let edited = draw_edited(app, e, width, mut drawn, mut v)
             h += edited
             for d in drawn[first..] { reach.learn(app.file().page, d.ix, d.height) }
-            drawn.push(shrike.state.Drawn { ix: i, height: h, editor, part, gap: edited })
+            drawn.push(shrike.state.Drawn { ix: i, height: h, editor, part, gap: edited + if e.is_gap() { space_after(app, i) } else { 0.0 } })
             if e.last_block() == i { reach.learn(app.file().page, i, h) }
             reach.pass(h.to_f64())
             y += h
@@ -278,10 +278,10 @@ priv fn space_after(app: shrike.state.App, ix: u64) -> f32 {
     shrike.layout.space_between(app.file().doc.blocks[ix].kind, app.file().doc.blocks[ix + 1].kind, look.scale)
 }
 
-/// How tall block `ix` is when rendered, with the space under it.
+/// How tall block `ix` is when rendered, without the space under it.
 priv fn measure_rendered(app: shrike.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) -> f32 {
-    let ink = Pen { app, block: ix, is_dry: true }
-    ink.render(app.file().doc.node(ix), Spot { width }, mut v) + space_after(app, ix)
+    let ink = Pen { app, block: ix, part: shrike.state.NOTHING, is_dry: true }
+    ink.render(app.file().doc.node(ix), Spot { width }, mut v)
 }
 
 /// Block `ix` rendered, as far as it is in `part`, from where to where; a click focuses it

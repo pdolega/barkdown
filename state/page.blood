@@ -147,8 +147,10 @@ pub struct Page {
     /// Of those, the rendered ones that were not drawn whole: which, and from where to
     /// where they were.
     pub parts: Vec<(u64, f32, f32)> = []
-    /// How tall the editor in the space after a block was last.
+    /// How tall the space after a block was last that an editor is in.
     pub gap_height: f32 = 0.0
+    /// The pictures there were when the blocks with any were measured.
+    pictures: Vec<(u32, u32, u32)> = []
     /// Recently laid-out Mermaid scenes, reused while text, mode and width match.
     diagrams: Vec<CachedDiagram> = []
 }
@@ -203,6 +205,7 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
         if is_dragged { pin.within = false }
         f.page.pin = .Some(pin)
     }
+    f.note_pictures()
     if f.page.to_end == .Some(at.offset) {
         f.page.pin = .Some(Pin { block: f.doc.blocks.len(), above: at.beyond.to_f64() })
     } else { f.page.to_end = .None }
@@ -217,6 +220,18 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, edited: Option<Edit
     let offset = f.page.pinned(at, f.page.with_height(editor), []).to_f32()
     f.page.choose(f.doc, Visible { offset, ..at }, editor, caret, held, if is_dragged { DRAG_BEYOND } else { 0.0 })
     offset
+}
+
+/// A picture that came, went or changed makes its block as tall as nobody knows yet.
+priv fn OpenFile.note_pictures(mut f: OpenFile) {
+    let now = [(p.id.raw, p.w, p.h) for p in f.pictures]
+    if now == f.page.pictures { return }
+    f.page.pictures = move now
+    for i in 0..f.doc.blocks.len() {
+        if !f.doc.blocks[i].pictures { continue }
+        f.page.measured[i] = false
+        if f.page.sources.remove(i) is .Some((h, _)) { f.page.sources.insert(i, (h, false)) }
+    }
 }
 
 /// The `editor`, knowing whether it is drawn whole.
@@ -632,7 +647,7 @@ pub struct Drawn {
     pub is_source: bool = false
     /// From where to where it was drawn, when it is rendered.
     pub part: Option<(f32, f32)> = .None
-    /// Of its height, what the editor in the space after it takes.
+    /// Of its height, the space after it that an editor is in.
     pub gap: f32 = 0.0
 }
 
@@ -652,10 +667,11 @@ pub fn Page.learn(mut p: Page, drawn: Vec<Drawn>, at: Visible, settled: bool) ->
         if d.part is .Some((from, to)) && (from > 0.0 || to < d.height) { p.parts.push((d.ix, from, to)) }
         if d.editor is .Some(e) {
             p.edited = .Some((if p.whole is .Some((_, was)) && was.from == e.from && was.last == e.last { was } else { e }, d.height))
-            // Here the block itself is drawn as it is without the editor.
+            // Here the block itself is drawn as it is without the editor. Then the usual
+            // space comes after it.
             if d.part is .Some(_) {
                 p.gap_height = d.gap
-                p.set_height(d.ix, d.height - d.gap)
+                p.set_height(d.ix, d.height - d.gap + p.spaces[d.ix])
                 p.measured[d.ix] = true
             }
             continue
