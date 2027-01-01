@@ -103,8 +103,10 @@ test "what is typed goes into the prompt as one line, and never into the text be
     d.app.write_ai_draft("a\r\nb\nc")
     assert draft_in(d) == "a b c"
 }
-/// All input has come that waited, as the loop tells.
+/// All input has come that waited, as the loop tells after a press on the arrow.
 fn send_mark(mut d: Desk) {
+    shrike.app.on(mut d.app, .CaughtUp, mut ui.Cmds.new<shrike.view.Msg>())
+    assert asked(d) is .None
     shrike.app.on(mut d.app, .CaughtUp, mut ui.Cmds.new<shrike.view.Msg>())
     settle(mut d)
 }
@@ -567,8 +569,9 @@ extern service AiTool {
     fn started() -> u32 = "shrike_try_started"
     /// How many processes that this one started still do something, as macOS has it.
     fn children() -> u32 = "shrike_try_children"
-    /// Puts `mark` into the queue of macOS, and hands on what is in there.
-    fn mark(window: u64, kind: u32, mark: u32) = "shrike_try_mark"
+    /// Puts `mark` behind a key in the queue of macOS, and hands on what is in there. Whether
+    /// it came in its turn.
+    fn mark(window: u64, kind: u32, mark: u32) -> bool = "shrike_try_mark"
     /// Has an input method go on with `text` in that window, or be done when that `is_last`.
     fn compose(window: u64, text: [u8], is_last: bool) -> bool = "shrike_try_compose"
     /// The program that ran when input was let through the last time.
@@ -1245,6 +1248,33 @@ test "what is typed right behind a press on an arrow that is off goes into the f
         assert h.app.ai_edit is .Some(p) && p.draft == "er" && p.asked is .None
     }
 }
+test "a press on the arrow sends nothing while an input method goes on, however much waits" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for last in ["あい", "愛!"] {
+            for many in [0u64, 62, 63, 64, 65, 127, 128] {
+                let t = shrike.app.Turn {}
+                let h = held_before(true)?
+                defer h.r.close()
+                open_with(mut h, mut t, "exact")
+                let (x, y) = middle_of(mut h, shrike.view.prompt_arrow())
+                put(mut h, ui.engine.EV_MOVE, x, y)
+                turns(mut h, mut t)
+                let started = AiTool.started()
+                put(mut h, ui.engine.EV_DOWN, x, y)
+                put(mut h, ui.engine.EV_UP, x, y)
+                turns(mut h, mut t, 1)
+                for k in 0..many { put(mut h, ui.engine.EV_MODS, 0, 0, if k % 2 == 0 { 2 } else { 0 }) }
+                go_on_composing(mut h, "あ")
+                turns(mut h, mut t, 1)
+                // `ui` drops what it had before, which nobody may have seen.
+                go_on_composing(mut h, last)
+                turns(mut h, mut t, 14)
+                std.test.assert_eq("${last} ${many}", AiTool.started(), started)
+                std.test.assert_eq("${last} ${many}", if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "" }, if last == "愛!" { "exact愛" } else { "exact" })
+            }
+        }
+    }
+}
 test "a press in the field takes back one on the arrow that an input method went on behind" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         // With so much behind it the mark is handed over in a later turn.
@@ -1360,7 +1390,7 @@ test "the mark goes through the queue of macOS as well" {
         // Drawn, but the loop has not put it yet.
         assert h.app.ai_early && t.put_mark != mark
         put_text(mut h, "x")
-        AiTool.mark(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, mark)
+        assert AiTool.mark(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, mark)
         put_text(mut h, "y")
         t.put_mark = mark
         t.since_mark = 0
@@ -1370,14 +1400,21 @@ test "the mark goes through the queue of macOS as well" {
 }
 test "what is typed after the footer said why there is no prompt is all kept" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for why in ["off", "not found"] {
+        for why in ["off", "not found", "after a prompt"] {
             // What else waits with the key: at most 64 are handed over at once.
-            for many in [0u64, 2, 62, 63, 64, 126, 127, 128] {
+            for many in if why == "after a prompt" { [0u64, 126, 127, 128].to_vec() } else { [0u64, 2, 62, 63, 64, 126, 127, 128].to_vec() } {
                 for is_click in [false, true] {
                     let t = shrike.app.Turn {}
                     let h = held_before(true)?
                     defer h.r.close()
-                    h.app.config.ai = if why == "off" { shrike.config.AiSettings { provider: .Off } } else { shrike.config.AiSettings {} }
+                    // Where that was is for the text again.
+                    if why == "after a prompt" {
+                        open_with(mut h, mut t, "ac")
+                        close_by_settings(mut h)
+                        turns(mut h, mut t, 12)
+                        assert h.app.ai_edit is .None && !h.app.ai_early
+                    }
+                    h.app.config.ai = if why == "not found" { shrike.config.AiSettings {} } else { shrike.config.AiSettings { provider: .Off } }
                     turns(mut h, mut t)
                     let first = seen_at(mut h, shrike.view.block_id(0)).0
                     put_key(mut h, 106, 1)
@@ -1398,6 +1435,69 @@ test "what is typed after the footer said why there is no prompt is all kept" {
             }
         }
     }
+}
+test "a click that comes before the mark is for the text beside where the prompt was" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // With that much behind it the mark is handed over in a later turn.
+        for many in [0u64, 64] {
+            let t = shrike.app.Turn {}
+            let h = held_before(true)?
+            defer h.r.close()
+            turns(mut h, mut t)
+            let first = seen_at(mut h, shrike.view.block_id(0)).0
+            open_with(mut h, mut t, "ac")
+            close_by_settings(mut h)
+            let (x, y) = (((first.x + first.w - 20.0) * 16.0).to_i32(), ((first.y + 8.0) * 16.0).to_i32())
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            put(mut h, ui.engine.EV_UP, x, y)
+            for k in 0..many { put(mut h, ui.engine.EV_MODS, 0, 0, if k % 2 == 0 { 2 } else { 0 }) }
+            turns(mut h, mut t, 12)
+            put_text(mut h, "y")
+            turns(mut h, mut t)
+            std.test.assert_eq("${many}", h.app.file().doc.text, "oney\n\ntwo\n\nthree")
+        }
+    }
+}
+test "the scrollbar works beside the prompt, which keeps what is in it" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for after_zoom in [false, true] {
+            let t = shrike.app.Turn {}
+            let text = lines(200)
+            let at = text.find("line 90") ?? 0
+            let h = held_text(text, at, at + 7)
+            defer h.r.close()
+            turns(mut h, mut t, 12)
+            open_with(mut h, mut t, "keep this")
+            // Scrolling brings it out.
+            put(mut h, ui.engine.EV_MOVE, 300 * 16, 150 * 16)
+            put(mut h, ui.engine.EV_SCROLL, 0, -20 * 16, ui.engine.WHEEL_PRECISE)
+            turns(mut h, mut t)
+            if after_zoom {
+                put_key(mut h, 61, 1)
+                turns(mut h, mut t, 2)
+            }
+            let (x, y) = middle_of(mut h, shrike.view.thumb_id())
+            let was = seen_at(mut h, shrike.view.scroll_id()).1
+            put(mut h, ui.engine.EV_MOVE, x, y)
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            turns(mut h, mut t, 1)
+            put(mut h, ui.engine.EV_MOVE, x, y + 25 * 16)
+            turns(mut h, mut t, 1)
+            put(mut h, ui.engine.EV_UP, x, y + 25 * 16)
+            turns(mut h, mut t, 12)
+            std.test.assert_eq("${after_zoom}", seen_at(mut h, shrike.view.scroll_id()).1 > was + 200.0, true)
+            put_text(mut h, "!")
+            turns(mut h, mut t)
+            std.test.assert_eq("${after_zoom}", if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "" }, "keep this!")
+        }
+    }
+}
+/// The settings were read again and turn the prompt off, which the page does not show yet.
+fn close_by_settings(mut h: Held) {
+    let was = h.app.config.ai.clone()
+    h.app.config.ai = shrike.config.AiSettings { provider: .Off }
+    h.app.say_ai(h.app.recheck_ai_edit(was))
+    shrike.app.redraw(mut h.r)
 }
 test "a click where the prompt was until just now does nothing to the text below it" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {

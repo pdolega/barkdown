@@ -70,16 +70,23 @@ priv fn App.expect_early(mut app: App) {
 /// Nothing is sent for a press on the arrow that has not done so yet.
 pub fn App.take_press_back(mut app: App) {
     app.ai_hold = false
-    app.ai_press = false
+    app.ai_press = 0
 }
 
 /// Whether the loop has to put the mark behind the input that waits.
-pub fn App.awaits_mark(app: App) -> bool { app.ai_early || app.ai_press }
+pub fn App.awaits_mark(app: App) -> bool { app.ai_early || app.ai_press > 0 }
 
 /// All of that has come.
 pub fn App.caught_up(mut app: App) {
     app.ai_early = false
-    if app.ai_press { app.send_ai_edit() }
+    // The place where the prompt was is the text's again.
+    if app.ai_edit is .None { app.ai_tall = 0.0 }
+    if app.ai_press > 1 {
+        app.ai_press -= 1
+        app.ai_mark += 1
+        return
+    }
+    if app.ai_press > 0 { app.send_ai_edit() }
     app.take_press_back()
 }
 
@@ -94,7 +101,7 @@ pub fn App.hold_ai_arrow(mut app: App) {
 /// It was let go there.
 pub fn App.press_ai_arrow(mut app: App) {
     if !std.mem.replace(mut app.ai_hold, false) { return }
-    app.ai_press = true
+    app.ai_press = 2
     app.ai_mark += 1
 }
 
@@ -254,8 +261,9 @@ pub fn App.fail_ai_edit(mut app: App, why: str) {
 pub fn App.cancel_ai_edit(mut app: App) {
     let .Some(p) = app.ai_edit else { return }
     app.close_ai_edit(if p.asked is .Some(_) { CANCELED } else { "" })
-    // What is typed next is for the text.
+    // What is typed next is for the text, and so is a press where the prompt was.
     app.ai_early = false
+    app.ai_tall = 0.0
     app.files[app.active].scroll.reveal_caret()
 }
 
@@ -306,6 +314,7 @@ pub fn App.finish_ai_edit(mut app: App, id: u64, text: str) {
     let is_same = shrike.source.unix_lines(app.files[ix].doc.text[from..to].clone()) == text
     app.close_ai_edit(if is_same { NO_CHANGES } else { APPLIED })
     app.ai_early = false
+    app.ai_tall = 0.0
     if !is_same { app.files[ix].doc.replace([(from, to)], text) }
     app.files[ix].scroll.reveal_caret()
 }

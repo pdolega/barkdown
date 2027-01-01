@@ -75,10 +75,13 @@ pub struct App {
     /// mark with this number comes, which the loop puts behind all of that.
     pub ai_early: bool = false
     pub ai_mark: u32 = 0
-    /// The pointer is down on the arrow, or was let go there: then that sends once the mark
-    /// comes. What was typed or composed with it comes before, and takes it back.
+    /// The pointer is down on the arrow.
     pub ai_hold: bool = false
-    pub ai_press: bool = false
+    /// It was let go there: that sends once so many marks have come. What was typed or
+    /// composed with it comes before, and takes it back. One mark is not enough: when an
+    /// input method goes on, `ui` drops what that had before, and only the newest counts,
+    /// which may be behind the mark.
+    pub ai_press: u32 = 0
     /// How tall the prompt was when it was last drawn.
     pub ai_tall: f32 = 0.0
     /// When the user last asked for a rewrite, by the clock of `child.m`.

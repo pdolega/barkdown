@@ -203,9 +203,12 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 }
                 if msg is .Ai(.Send | .Press) { app.ai_clock = Mac.run_now() }
                 settle_page(mut app)
+                let is_over = msg is .CaughtUp && app.ai_edit is .None
                 let is_sheet = msg is .Do(.KeyboardShortcuts)
                 on(mut app, move msg, mut cmds)
                 if is_sheet { with_scene(mut r) { mut w => go_on_typing(mut w, mut app) } }
+                // A press where the prompt was took the keyboard from the text.
+                if is_over && app.file().scroll.focus_turns > 0 { with_scene(mut r) { mut w => focus_box(mut w, mut app) } }
                 if moves { with_scene(mut r) { mut w => focus_prompt(mut w, mut app) } }
                 if is_press && t.typing is .Some(typing) { with_scene(mut r) { mut w => give_back(mut w, mut app, typing) } }
                 t.laid_out = false
