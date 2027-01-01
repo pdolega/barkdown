@@ -35,8 +35,8 @@ struct Turn {
     shown_mark: u32 = 0
     put_mark: u32 = 0
     since_mark: u64 = 0
-    /// When that was, by `Mac.run_now`.
-    put_at: u64 = 0
+    /// That was in this turn.
+    is_put: bool = false
     /// For which one the page was asked to be drawn.
     asked_mark: u32 = 0
     /// For how many turns in a row input has waited as the prompt moved.
@@ -149,6 +149,9 @@ fn load_fonts(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrik
 
 /// Draws and routes everything pending. True when the app was asked to quit.
 fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) -> bool needs { Mac, ui.WindowHost } {
+    t.is_put = false
+    // What was pressed there has come.
+    if app.forget_places() { redraw(mut r) }
     let step = r.begin_pre_shell()
     loop {
         match move step {
@@ -274,7 +277,7 @@ priv fn put_mark(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike
     let is_again = t.put_mark == t.shown_mark
     if !app.awaits_mark() || t.shown_mark <= app.ai_caught || is_again && t.since_mark < QUEUE_TURNS { return }
     t.put_mark = t.shown_mark
-    t.put_at = Mac.run_now()
+    t.is_put = true
     t.since_mark = 0
     Mac.mark_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, t.shown_mark, is_again)
 }
@@ -384,7 +387,7 @@ fn format_count(n: u64, locale: str) -> str needs { Mac } {
 
 /// Goes on with the request to rewrite text, if there is one.
 fn finish_ai(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn, now: u64) needs { Mac, std.sys.Fs } {
-    let is_news = tend_ai(mut app, mut t.ai, Waiting { mark: t.put_mark, since: t.put_at, is_held: t.is_held })
+    let is_news = tend_ai(mut app, mut t.ai, Waiting { mark: t.put_mark, is_now: t.is_put, is_held: t.is_held })
     if !drop_ai_note(mut app, mut t, now) && !is_news { return }
     t.laid_out = false
     redraw(mut r)

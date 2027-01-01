@@ -1955,19 +1955,21 @@ test "closing the window comes before the text is sent, and before an answer" {
 /// What happens while that is read.
 shareable extern service Meanwhile {
     fn nap(ms: u32) -> u64 = "shrike_try_nap"
-    fn escape(window: u64) -> bool = "shrike_try_escape"
+    /// Has Escape wait in the queue of macOS, or takes it from there.
+    fn escape(waits: bool) = "shrike_try_escape"
 }
-/// A disk that is slow to read one file once "/press" is there. That names the window where
-/// Escape is pressed meanwhile.
+/// A disk that is slow to read one file: always with "/slow", and the next time with "/press",
+/// where Escape is pressed meanwhile.
 layer Slow: std.sys.Fs needs { std.sys.Fs, Meanwhile } {
     fn read_text(path: str) -> str fails { std.sys.IoError, std.Malformed } {
         let text = std.sys.Fs.read_text(path)?
-        if path == "/a.md" && (std.sys.Fs.exists("/press") ?? false) {
-            let window = std.num.parse_u64(std.sys.Fs.read_text("/press")?) ?? 0
+        if path != "/a.md" { return text }
+        if std.sys.Fs.exists("/slow") ?? false { let _ = Meanwhile.nap(160) }
+        if std.sys.Fs.exists("/press") ?? false {
             std.sys.Fs.remove("/press")?
             let _ = Meanwhile.nap(100)
-            let _ = Meanwhile.escape(window)
-            let _ = Meanwhile.nap(300)
+            Meanwhile.escape(true)
+            let _ = Meanwhile.nap(100)
         }
         text
     }
@@ -1975,9 +1977,8 @@ layer Slow: std.sys.Fs needs { std.sys.Fs, Meanwhile } {
 }
 test "Escape while the file is read again ends the request, however long that takes" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, Meanwhile, Slow, ui.desktop.Host.Memory } {
-        // Before what, and whether the mark was asked for already.
-        for is_sent in [false, true] { for late in [false, true] {
-            let what = "${is_sent} ${late}"
+        for is_sent in [false, true] {
+            let what = "${is_sent}"
             std.sys.write_text("/a.md", THREE)?
             let t = shrike.app.Turn {}
             let h = held_prompt("whole", mut t, "/a.md")?
@@ -1985,17 +1986,95 @@ test "Escape while the file is read again ends the request, however long that ta
             if is_sent { wait_for_sending(mut h, mut t) }
             let steps = t.ai.next
             wait_for_end()
-            if late {
-                for _ in 0..20 { if t.ai.after is .None { turns(mut h, mut t, 1) } }
-                assert t.ai.after is .Some(_)
-                t.ai.looked_at = 0
-            }
-            std.sys.write_text("/press", "${h.r.window_handle(ui.app.MAIN)}")?
+            std.sys.write_text("/press", "")?
+            // It waits in macOS for as long as the window does not take it.
             turns(mut h, mut t, 20)
             std.test.assert_eq(what, std.sys.Fs.exists("/press")?, false)
             std.test.assert_eq(what, h.app.file().doc.text, THREE)
             std.test.assert_eq(what, t.ai.next, steps)
-            std.test.assert_eq(what, h.app.file().reading, false)
+            Meanwhile.escape(false)
+            put_key(mut h, 27)
+            turns(mut h, mut t, 20)
+            std.test.assert_eq(what, h.app.file().doc.text, THREE)
+            std.test.assert_eq(what, t.ai.next, steps)
+            std.test.assert_eq(what, h.app.ai_edit is .None && !h.app.file().reading, true)
+            shrike.app.Mac.run_end_all()
+        }
+    }
+}
+test "a request goes on with a page and a disk that are always slow" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, Meanwhile, Slow, ui.desktop.Host.Memory } {
+        std.sys.write_text("/a.md", THREE)?
+        let t = shrike.app.Turn {}
+        let h = held_prompt("whole", mut t, "/a.md")?
+        defer h.r.close()
+        std.sys.write_text("/slow", "")?
+        let steps = t.ai.next
+        for _ in 0..2 {
+            wait_for_end()
+            for _ in 0..8 {
+                if h.app.file().doc.text != THREE || t.ai.next != steps { break }
+                shrike.app.show_window(mut h.r, h.app)
+                let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+                // As if it was drawn again once the mark came.
+                let _ = AiTool.nap(160)
+                shrike.app.end_turn(mut h.r, mut h.app, mut t)
+            }
+            steps = t.ai.next
+        }
+        std.test.assert_eq("text", h.app.file().doc.text.contains("TWO"), true)
+    }
+}
+test "a file that is removed while a request waits for input is not written again" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_sent in [false, true] {
+            std.sys.write_text("/a.md", THREE)?
+            let t = shrike.app.Turn {}
+            let h = held_prompt("whole", mut t, "/a.md")?
+            defer h.r.close()
+            if is_sent { wait_for_sending(mut h, mut t) }
+            let steps = t.ai.next
+            wait_for_end()
+            for _ in 0..20 { if t.ai.after is .None { turns(mut h, mut t, 1) } }
+            assert t.ai.after is .Some(_)
+            std.sys.Fs.remove("/a.md")?
+            turns(mut h, mut t, 20)
+            h.app.save_left()
+            turns(mut h, mut t, 4)
+            std.test.assert_eq("${is_sent}", t.ai.next, steps)
+            std.test.assert_eq("${is_sent}", h.app.file().doc.text, THREE)
+            std.test.assert_eq("${is_sent}", std.sys.Fs.exists("/a.md")?, false)
+            shrike.app.Mac.run_end_all()
+        }
+    }
+}
+test "a click where the prompt just was cancels a request, also right behind the mark" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_sent in [false, true] { for before in [0u64, 30, 60, 62, 63, 64, 70, 90, 127, 130] {
+            let what = "${is_sent} ${before}"
+            let t = shrike.app.Turn {}
+            let h = held_prompt("wait", mut t)?
+            defer h.r.close()
+            if is_sent { wait_for_sending(mut h, mut t) }
+            turns(mut h, mut t, if is_sent { 12 } else { 3 })
+            let was = seen_at(mut h, shrike.view.prompt_box()).0
+            let steps = t.ai.next
+            // That shows the sidebar, which has the prompt move to the right.
+            put_key(mut h, 49, 1)
+            put(mut h, ui.engine.EV_KEY_UP, 49, 0, 1)
+            turns(mut h, mut t, 2)
+            let now = seen_at(mut h, shrike.view.prompt_box()).0
+            if t.ai.next != steps || h.app.ai_edit is .None { continue }
+            for _ in 0..before { put_key(mut h, 63235, ui.engine.MOD_REPEAT) }
+            turns(mut h, mut t, 1)
+            if t.ai.next != steps { continue }
+            assert now.x - 10.0 > was.x
+            click_point(mut h, now.x - 10.0, now.y + now.h / 2.0)
+            wait_for_end()
+            turns(mut h, mut t, 16)
+            std.test.assert_eq(what, h.app.file().doc.text, THREE)
+            std.test.assert_eq(what, t.ai.next, steps)
+            std.test.assert_eq(what, h.app.ai_edit is .None, true)
             shrike.app.Mac.run_end_all()
         } }
     }

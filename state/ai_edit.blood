@@ -101,13 +101,19 @@ pub fn App.show_prompt(mut app: App, box: ui.Rect) -> bool {
     n > 0
 }
 
+/// Nothing can arrive at the places that were over any more. True when there were some.
+pub fn App.forget_places(mut app: App) -> bool { !std.mem.take(mut app.ai_gone).is_empty() }
+
 /// All that came before `mark` is here. An input method that `is_composing` behind a press
 /// on the arrow takes that back.
 pub fn App.caught_up(mut app: App, mark: u32, is_composing: bool) {
     app.ai_caught = std.num.max(app.ai_caught, mark)
     let from: u64 = 0
     while from + 1 < app.ai_shown.len() && app.ai_shown[from + 1].mark <= mark { from += 1 }
-    if from > 0 { app.ai_shown = app.ai_shown[from..].to_vec() }
+    if from > 0 {
+        for i in 0..from { app.ai_gone.push(app.ai_shown[i]) }
+        app.ai_shown = app.ai_shown[from..].to_vec()
+    }
     if mark >= app.ai_early_mark { app.ai_early = false }
     if app.ai_edit is .None && !app.ai_early { app.ai_shown.clear() }
     if is_composing { app.take_press_back() }

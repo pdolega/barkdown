@@ -325,9 +325,6 @@ static uint64_t ui_window;
 // Of `ui`: puts an event where the window's own go.
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
 
-// For the tests: has Escape pressed in window `host`.
-bool shrike_try_escape(uint64_t host) { return blood_ui_post_event(host, 7, 0, 27, 0) != 0; }
-
 // Whether `item` was chosen by its keys, and those are with the others typed in the
 // window now. There they come in their turn: the next ones may be there already.
 static bool pass_on_keys(NSMenuItem *item) {
@@ -552,18 +549,36 @@ static void queue_mark(uint64_t host, uint32_t kind, uint32_t mark) {
     [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeSystemDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:MARK data1:(NSInteger)mark data2:0] atStart:NO];
 }
 
-// Whether there is any. Has the queue take in what macOS already holds for it, too.
-static bool input_waits(void) {
-    NSEventMask ours = NSEventMaskApplicationDefined | NSEventMaskSystemDefined | NSEventMaskAppKitDefined | NSEventMaskPeriodic;
-    return [NSApp nextEventMatchingMask:NSEventMaskAny & ~ours untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO] != nil;
+// Whether there is any of these. Has the queue take in what macOS already holds for it, too.
+static const NSEventMask INPUT = NSEventMaskAny & ~(NSEventMaskApplicationDefined | NSEventMaskSystemDefined | NSEventMaskAppKitDefined | NSEventMaskPeriodic);
+static const NSEventMask PRESSES = NSEventMaskKeyDown | NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
+
+static bool waits(NSEventMask mask) {
+    return [NSApp nextEventMatchingMask:mask untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO] != nil;
 }
 
 // Puts `mark`, an event of that `kind`, behind all input that came so far for window `host`.
 // There is no window that macOS has input for in the tests.
 void shrike_mark_input(uint64_t host, uint32_t kind, uint32_t mark, bool at_once) {
     @autoreleasepool {
-        if (!at_once && app_window && input_waits()) queue_mark(host, kind, mark);
+        if (!at_once && app_window && waits(INPUT)) queue_mark(host, kind, mark);
         else put_mark(host, kind, mark);
+    }
+}
+
+// There is no window in the tests, but they may press Escape.
+static bool has_escape;
+bool shrike_has_press(void) {
+    @autoreleasepool { return (app_window || has_escape) && waits(PRESSES); }
+}
+
+// For the tests: has Escape wait in the queue of macOS, or takes it from there.
+void shrike_try_escape(bool waits_there) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        has_escape = waits_there;
+        while ([NSApp nextEventMatchingMask:NSEventMaskKeyDown untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES]) {}
+        if (waits_there) [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"\x1b" charactersIgnoringModifiers:@"\x1b" isARepeat:NO keyCode:53] atStart:NO];
     }
 }
 
@@ -575,7 +590,7 @@ bool shrike_try_mark(uint64_t host, uint32_t kind, uint32_t mark) {
         // The queue is there only after somebody asked for it.
         (void)[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO];
         [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyUp location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"x" charactersIgnoringModifiers:@"x" isARepeat:NO keyCode:7] atStart:NO];
-        if (!input_waits()) return false;
+        if (!waits(INPUT)) return false;
         queue_mark(host, kind, mark);
         bool had_key = false, waited = false;
         NSEvent *e;

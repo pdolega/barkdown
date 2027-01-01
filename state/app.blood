@@ -91,6 +91,9 @@ pub struct App {
     /// Where in the window the prompt was shown, the last one now or when it closed. Those
     /// before that are kept as long as a press may come that was for them.
     pub ai_shown: Vec<ShownPrompt> = []
+    /// Those that are over since this turn began. What was pressed in the same one may still
+    /// arrive there.
+    pub ai_gone: Vec<ShownPrompt> = []
     /// When the user last asked for a rewrite, by the clock of `child.m`.
     pub ai_clock: u64 = 0
     /// An input method is not done with what is in the prompt's field, or was not when
