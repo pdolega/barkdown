@@ -45,6 +45,7 @@ pub struct PickedArea {
 pub const SELECT_FIRST: str = "Select text to edit"
 pub const TEXT_CHANGED: str = "Text changed. Select it again."
 pub const FILE_GONE: str = "This file is gone from disk. Save it first"
+pub const CANNOT_OPEN: str = "The prompt could not open. Try again"
 pub const NO_CHANGES: str = "No changes"
 pub const APPLIED: str = "Applied · ⌘Z to undo"
 pub const CANCELED: str = "Canceled · text unchanged"
@@ -53,6 +54,22 @@ pub const CANCELED: str = "Canceled · text unchanged"
 priv const BESIDE_ROWS: f32 = 7.0
 priv const FROM_SIDE: f32 = 12.0
 priv const FROM_EDGE: f32 = 6.0
+
+/// For how many turns what is typed waits for the prompt at most.
+priv const MOST_OPENING: u32 = 30
+
+/// Whether the keys behind the one that opened the prompt have to wait: they are for its
+/// field, which `is_ready` once it has the keyboard. Not forever, as that may never come. In
+/// the turn that lets them go they are early, see `ai_early`.
+pub fn App.waits_for_prompt(mut app: App, is_ready: bool) -> bool {
+    if app.ai_opening == 0 { return false }
+    app.ai_opening -= 1
+    if app.ai_edit is .Some(_) && !is_ready && app.ai_opening > 0 { return true }
+    app.ai_opening = 0
+    app.ai_early = true
+    if !is_ready { app.close_ai_edit(CANNOT_OPEN) }
+    false
+}
 
 /// Opens the prompt for the selected text, or says why not. While one is open, its field
 /// only gets the keyboard again.
@@ -69,7 +86,7 @@ pub fn App.open_ai_edit(mut app: App) {
     app.files[ix].scroll.wait_for_focus()
     let why = app.no_ai_edit()
     if !why.is_empty() {
-        app.ai_refused = true
+        app.ai_early = true
         return app.say_ai(why)
     }
     let f = app.file()
@@ -84,6 +101,8 @@ pub fn App.open_ai_edit(mut app: App) {
     app.ai_tall = 0.0
     app.is_composing = false
     app.is_pressing = false
+    app.ai_early = false
+    app.ai_opening = MOST_OPENING
     app.ai_edit = .Some(move prompt)
     app.say_ai("")
     app.queue(.FindAi)
@@ -157,7 +176,8 @@ pub fn AiEdit.can_send(p: AiEdit) -> bool { p.asked is .None && p.found is .Some
 /// Asks for the new text; the loop takes it from there.
 pub fn App.send_ai_edit(mut app: App) {
     let .Some(p) = app.ai_edit else { return }
-    if !p.can_send() { return }
+    // Nobody has seen yet who gets the text.
+    if !p.can_send() || app.ai_early { return }
     if app.is_composing {
         // A press on the arrow took the keyboard from the field, which is not done.
         app.files[app.active].scroll.wait_for_focus()
@@ -190,6 +210,8 @@ pub fn App.fail_ai_edit(mut app: App, why: str) {
 pub fn App.cancel_ai_edit(mut app: App) {
     let .Some(p) = app.ai_edit else { return }
     app.close_ai_edit(if p.asked is .Some(_) { CANCELED } else { "" })
+    // What is typed next is for the text.
+    app.ai_early = false
     app.files[app.active].scroll.reveal_caret()
 }
 
@@ -209,6 +231,7 @@ pub fn App.recheck_ai_edit(mut app: App, was: shrike.config.AiSettings) -> str {
     // What was in the way before is about the other program.
     app.fail_ai_edit(if p.asked is .Some(_) { "The AI settings changed. Press Enter to retry." } else { "" })
     on_prompt(mut app) { mut p => p.found = .None }
+    app.ai_opening = MOST_OPENING
     app.queue(.FindAi)
     ""
 }

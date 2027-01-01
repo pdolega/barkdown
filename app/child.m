@@ -17,6 +17,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/event.h>
+#include <sys/proc.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -50,7 +51,7 @@ static Maker maker_of(uint32_t kind) {
     NSMutableData *out, *err;
     int queue;      // The kqueue that its thread waits at.
     pid_t pid;      // What runs, as long as nobody has waited for it.
-    bool is_starting;
+    int gate;       // What it waits for before it becomes the program, see `start`. -1 once that is settled.
     NSString *folder;   // Everything that is there for this run only.
     bool canceled, is_done;
     uint32_t end;
@@ -76,11 +77,25 @@ uint64_t shrike_try_nap(uint32_t ms) {
     return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / NSEC_PER_MSEC;
 }
 
-// Has the thread of each run hang for this long, as if it did not get to run, at one place.
-enum { STARTING = 1, STARTED = 2, WAITED = 3 };
+// Has the thread of each run hang for this long, as if it did not get to run, at these places.
+enum { STARTING = 1, STARTED = 2, WAITED = 4, UNKNOWN = 8 };
 static uint32_t lag, lag_at;
 void shrike_try_lag(uint32_t ms, uint32_t at) { lag = ms; lag_at = at; }
-static void hang(uint32_t at) { if (lag_at == at) usleep(lag * 1000); }
+// How many processes were started so far.
+static _Atomic uint32_t started;
+uint32_t shrike_try_started(void) { return started; }
+// How many of them still do something, whether their run knows them or not.
+uint32_t shrike_try_children(void) {
+    pid_t all[256];
+    int n = proc_listchildpids(getpid(), all, sizeof all);
+    uint32_t alive = 0;
+    for (int i = 0; i < n; i++) {
+        struct proc_bsdinfo info;
+        alive += proc_pidinfo(all[i], PROC_PIDTBSDINFO, 0, &info, sizeof info) == sizeof info && info.pbi_status != SZOMB;
+    }
+    return alive;
+}
+static void hang(uint32_t at) { if (lag_at & at) usleep(lag * 1000); }
 
 // How many runs are not over yet, whoever still waits for them.
 uint32_t shrike_try_working(void) {
@@ -140,13 +155,17 @@ static int bury(ShrikeRun *run) {
     return pid > 0 ? wait_for(pid) : -1;
 }
 
-// Whether `pid`, which nobody has waited for yet, ended before `until`. However late that
-// is seen, macOS knows.
-static bool was_in_time(pid_t pid, uint64_t until) {
+// Whether the program of `run` ended before its time was over. However late that is seen,
+// macOS knows. Not when somebody else ended it.
+static bool was_in_time(ShrikeRun *run) {
     struct rusage_info_v2 info = { 0 };
     mach_timebase_info_data_t base;
-    if (proc_pid_rusage(pid, RUSAGE_INFO_V2, (rusage_info_t *)&info) != 0 || !info.ri_proc_exit_abstime || mach_timebase_info(&base) != KERN_SUCCESS) return now_ns() < until;
-    return (uint64_t)((__uint128_t)info.ri_proc_exit_abstime * base.numer / base.denom) < until;
+    pthread_mutex_lock(&lock);
+    bool is_ours = run->pid > 0, is_known = is_ours && proc_pid_rusage(run->pid, RUSAGE_INFO_V2, (rusage_info_t *)&info) == 0;
+    pthread_mutex_unlock(&lock);
+    if (!is_ours) return false;
+    if (!is_known || !info.ri_proc_exit_abstime || mach_timebase_info(&base) != KERN_SUCCESS) return now_ns() < run->deadline;
+    return (uint64_t)((__uint128_t)info.ri_proc_exit_abstime * base.numer / base.denom) < run->deadline;
 }
 
 // --- Which program -------------------------------------------------------------
@@ -267,6 +286,11 @@ static void free_strings(char **all) {
 
 typedef struct { int mine, its; } Pipe;
 
+static void shut(int *fd) {
+    if (*fd >= 0) close(*fd);
+    *fd = -1;
+}
+
 static bool open_pipe(Pipe *p, bool is_input) {
     int ends[2];
     if (pipe(ends) != 0) return false;
@@ -279,24 +303,30 @@ static bool open_pipe(Pipe *p, bool is_input) {
     return true;
 }
 
-static void shut(int *fd) {
-    if (*fd >= 0) close(*fd);
-    *fd = -1;
-}
+// How a run stands that is about to start: `EXITED` when it may. With the lock held.
+static uint32_t standing(ShrikeRun *run) { return run->canceled ? CANCELED : now_ns() >= run->deadline ? TIMED_OUT : EXITED; }
+
+// What is started first: a shell that becomes the program, as the same process, once it
+// reads a line from the gate. Until then nobody else may know its number, and the run may be
+// over or the app gone. Then the gate closes, and it ends without starting anything.
+enum { GATE = 3 };
+static NSArray<NSString *> *const BEHIND_GATE = @[@"/bin/sh", @"-c", @"read -r _ <&3 && exec \"$@\" 3<&-", @"sh"];
 
 // In a session of its own, so that all it starts can be ended with it, and without a
-// terminal or any file of ours.
-static pid_t start(NSArray<NSString *> *line, NSArray<NSString *> *env, NSString *folder, Pipe in, Pipe out, Pipe err) {
+// terminal or any file of ours. Gives how `run` stands when that is in the way.
+static uint32_t start(ShrikeRun *run, pid_t *pid, NSArray<NSString *> *line, NSArray<NSString *> *env, NSString *folder, int gate, Pipe in, Pipe out, Pipe err) {
     posix_spawn_file_actions_t files;
     posix_spawnattr_t attr;
-    if (posix_spawn_file_actions_init(&files) != 0) return 0;
-    if (posix_spawnattr_init(&attr) != 0) { posix_spawn_file_actions_destroy(&files); return 0; }
+    if (posix_spawn_file_actions_init(&files) != 0) return BROKEN;
+    if (posix_spawnattr_init(&attr) != 0) { posix_spawn_file_actions_destroy(&files); return BROKEN; }
     sigset_t none, all;
     sigemptyset(&none);
     sigfillset(&all);
     int bad = posix_spawn_file_actions_adddup2(&files, in.its, STDIN_FILENO);
     bad |= posix_spawn_file_actions_adddup2(&files, out.its, STDOUT_FILENO);
     bad |= posix_spawn_file_actions_adddup2(&files, err.its, STDERR_FILENO);
+    // To copy it to where it is would leave it closed.
+    bad |= gate == GATE ? posix_spawn_file_actions_addinherit_np(&files, gate) : posix_spawn_file_actions_adddup2(&files, gate, GATE);
     // Its new name is only known to macOS 26 and later.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -305,14 +335,33 @@ static pid_t start(NSArray<NSString *> *line, NSArray<NSString *> *env, NSString
     bad |= posix_spawnattr_setsigmask(&attr, &none);
     bad |= posix_spawnattr_setsigdefault(&attr, &all);
     bad |= posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-    char **arguments = c_strings(line), **variables = c_strings(env);
-    pid_t pid = 0;
-    if (bad != 0 || posix_spawn(&pid, arguments[0], &files, &attr, arguments, variables) != 0) pid = 0;
+    char **arguments = c_strings([BEHIND_GATE arrayByAddingObjectsFromArray:line]), **variables = c_strings(env);
+    hang(STARTING);
+    // Not held while it starts: that may take a while, and the window would wait, too.
+    pthread_mutex_lock(&lock);
+    uint32_t end = bad != 0 ? BROKEN : standing(run);
+    pthread_mutex_unlock(&lock);
+    if (end == EXITED) {
+        if (posix_spawn(pid, arguments[0], &files, &attr, arguments, variables) == 0) started++;
+        else { *pid = 0; end = BROKEN; }
+    }
     free_strings(arguments);
     free_strings(variables);
     posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&files);
-    return pid;
+    return end;
+}
+
+// From here on the run is known by the number of its process, and the gate opens, if it still
+// may. Otherwise that process has nothing left to do but to end.
+static uint32_t let_go(ShrikeRun *run, pid_t pid) {
+    pthread_mutex_lock(&lock);
+    run->pid = pid;
+    uint32_t end = standing(run);
+    if (end == EXITED && write(run->gate, "\n", 1) != 1) end = BROKEN;
+    shut(&run->gate);
+    pthread_mutex_unlock(&lock);
+    return end;
 }
 
 // Reads what is there, for nothing without `into`. False when that is more than `most`.
@@ -345,6 +394,13 @@ static void watch(int queue, uintptr_t what, int16_t filter, uint16_t flags, uin
     kevent(queue, &e, 1, NULL, 0, NULL);
 }
 
+static bool is_running(ShrikeRun *run) {
+    pthread_mutex_lock(&lock);
+    bool is = is_alive(run);
+    pthread_mutex_unlock(&lock);
+    return is;
+}
+
 static bool is_canceled(ShrikeRun *run) {
     pthread_mutex_lock(&lock);
     bool is = run->canceled;
@@ -352,26 +408,31 @@ static bool is_canceled(ShrikeRun *run) {
     return is;
 }
 
+// Has the queue of `run` tell when its program ends. False when that is over already.
+static bool watch_end(ShrikeRun *run) {
+    struct kevent e;
+    pthread_mutex_lock(&lock);
+    EV_SET(&e, run->pid, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, NULL);
+    bool is_set = run->pid > 0 && kevent(run->queue, &e, 1, NULL, 0, NULL) == 0;
+    pthread_mutex_unlock(&lock);
+    return is_set;
+}
+
 // Feeds the program and reads from it until it has ended, or its time is over.
-static uint32_t follow(ShrikeRun *run, pid_t pid, Pipe in, Pipe out, Pipe err) {
+static uint32_t follow(ShrikeRun *run, Pipe in, Pipe out, Pipe err) {
     int queue = run->queue;
     watch(queue, (uintptr_t)in.mine, EVFILT_WRITE, EV_ADD | EV_CLEAR, 0);
     watch(queue, (uintptr_t)out.mine, EVFILT_READ, EV_ADD | EV_CLEAR, 0);
     watch(queue, (uintptr_t)err.mine, EVFILT_READ, EV_ADD | EV_CLEAR, 0);
     struct kevent e;
-    EV_SET(&e, pid, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, NULL);
-    // When it is over already there will be no event.
-    bool has_ended = kevent(queue, &e, 1, NULL, 0, NULL) != 0;
+    bool has_ended = !watch_end(run);
     uint32_t end = EXITED;
     uint64_t until = run->deadline;
     bool is_told = false;
     size_t sent = 0;
     while (!has_ended) {
         // It may be done, and that was not seen yet.
-        if (!is_told && now_ns() >= until) {
-            siginfo_t info = { 0 };
-            if (waitid(P_PID, (id_t)pid, &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid == pid) break;
-        }
+        if (now_ns() >= until && !is_running(run)) break;
         // Nothing more goes to it once it is to end, and what it still says is of no use.
         bool is_over = is_told || now_ns() >= until || is_canceled(run);
         if (!is_over) write_more(&in.mine, run->input, &sent);
@@ -393,7 +454,7 @@ static uint32_t follow(ShrikeRun *run, pid_t pid, Pipe in, Pipe out, Pipe err) {
         if (n == 0) hang(WAITED);
         if (n == 1 && e.filter == EVFILT_PROC) has_ended = true;
     }
-    if (end == EXITED && !was_in_time(pid, run->deadline)) end = TIMED_OUT;
+    if (end == EXITED && !was_in_time(run)) end = TIMED_OUT;
     // Of what it started nothing may stay, or write any more.
     signal_all(run, SIGKILL);
     if (end == EXITED && !(read_all(&out.mine, run->out, run->most) && read_all(&err.mine, run->err, MOST_ERR))) end = TOO_MUCH;
@@ -426,45 +487,38 @@ static uint32_t carry_out(ShrikeRun *run) {
     run->folder = mine;
     pthread_mutex_unlock(&lock);
     uint32_t end = BROKEN;
-    Pipe in = { -1, -1 }, out = { -1, -1 }, err = { -1, -1 };
-    if (mkdir(folder.fileSystemRepresentation, 0700) == 0 && mkdir(own.fileSystemRepresentation, 0700) == 0 && (!run->extra.length || [run->extra writeToFile:extra atomically:NO]) && open_pipe(&in, true) && open_pipe(&out, false) && open_pipe(&err, false)) {
+    Pipe gate = { -1, -1 }, in = gate, out = gate, err = gate;
+    if (mkdir(folder.fileSystemRepresentation, 0700) == 0 && mkdir(own.fileSystemRepresentation, 0700) == 0 && (!run->extra.length || [run->extra writeToFile:extra atomically:NO]) && open_pipe(&gate, true) && open_pipe(&in, true) && open_pipe(&out, false) && open_pipe(&err, false)) {
         NSMutableArray<NSString *> *line = [NSMutableArray array];
         [line addObjectsFromArray:lenient & UNBOUND ? @[@(real)] : sandboxed(@(real), run->kind, home, mine)];
         for (NSString *a in run->arguments) [line addObject:[a stringByReplacingOccurrencesOfString:@"<models>" withString:extra]];
-        NSArray<NSString *> *variables = environment(home, own);
-        // The window never waits for this. Who cancels it meanwhile is heard right after,
-        // before anything is written to it.
+        // The window never waits for this. Who cancels it meanwhile is heard before the
+        // program is there.
         pthread_mutex_lock(&lock);
-        // The check of the signature may have taken all the time there was.
-        bool is_late = now_ns() >= run->deadline, is_off = run->canceled;
-        run->is_starting = !is_off && !is_late;
-        bool may_start = run->is_starting;
+        run->gate = gate.mine;
+        gate.mine = -1;
         pthread_mutex_unlock(&lock);
         pid_t pid = 0;
-        if (is_off) end = CANCELED;
-        else if (is_late) end = TIMED_OUT;
-        if (may_start) {
-            hang(STARTING);
-            pid = start(line, variables, folder, in, out, err);
-            pthread_mutex_lock(&lock);
-            run->pid = pid;
-            run->is_starting = false;
-            pthread_cond_broadcast(&gone);
-            pthread_mutex_unlock(&lock);
+        end = start(run, &pid, line, environment(home, own), folder, gate.its, in, out, err);
+        if (pid > 0) {
+            hang(UNKNOWN);
+            end = let_go(run, pid);
         }
         shut(&in.its);
         shut(&out.its);
         shut(&err.its);
         if (pid > 0) hang(STARTED);
         // It gets nothing before it is sure that this is what was started.
-        if (pid > 0 && identity_of(real, maker) != who) {
-            bury(run);
-            end = CHANGED;
-        } else if (pid > 0) { // `follow` closes the others.
-            end = follow(run, pid, in, out, err); in.mine = out.mine = err.mine = -1;
-        }
+        if (end == EXITED && identity_of(real, maker) != who) end = CHANGED;
+        if (end == EXITED) { // `follow` closes the others.
+            end = follow(run, in, out, err);
+            in.mine = out.mine = err.mine = -1;
+        } else bury(run);
     }
-    int left[] = { in.mine, in.its, out.mine, out.its, err.mine, err.its };
+    pthread_mutex_lock(&lock);
+    shut(&run->gate);
+    pthread_mutex_unlock(&lock);
+    int left[] = { gate.mine, gate.its, in.mine, in.its, out.mine, out.its, err.mine, err.its };
     for (size_t i = 0; i < sizeof left / sizeof *left; i++) shut(&left[i]);
     [NSFileManager.defaultManager removeItemAtPath:mine error:NULL];
     return end;
@@ -498,6 +552,7 @@ void shrike_run_start(uint64_t number, uint32_t kind, uint64_t who, const uint8_
         run->input = [NSData dataWithBytes:input length:input_len];
         run->out = [NSMutableData data];
         run->err = [NSMutableData data];
+        run->gate = -1;
         run->queue = kqueue();
         fcntl(run->queue, F_SETFD, FD_CLOEXEC);
         watch(run->queue, 1, EVFILT_USER, EV_ADD | EV_CLEAR, 0);
@@ -551,6 +606,7 @@ void shrike_run_take(uint64_t number, uint8_t *out, size_t out_len, uint8_t *err
 
 static void cancel(ShrikeRun *run) {
     run->canceled = true;
+    shut(&run->gate);
     if (run->is_done) [runs removeObjectForKey:@(run->number)];
     else watch(run->queue, 1, EVFILT_USER, 0, NOTE_TRIGGER);
 }
@@ -565,16 +621,19 @@ void shrike_run_cancel(uint64_t number) {
     }
 }
 
-// The same with all of them, and waits until they are gone: the app ends next. When a thread
-// of ours does not get to end its program in time, that is done here.
+// The same with all of them, and waits until they are gone, but not for long: the app ends
+// next. When a thread of ours does not get to end its program in time, that is done here. One
+// that is not known yet waits at its gate, which is closed now, and ends by itself.
 void shrike_run_end_all(void) {
     @autoreleasepool {
         pthread_mutex_lock(&lock);
         for (ShrikeRun *run in runs.allValues) cancel(run);
-        struct timespec wait = { 2, 0 }, longer = { 10, 0 };
-        while (working > 0 && pthread_cond_timedwait_relative_np(&gone, &lock, &wait) == 0) {}
+        uint64_t until = now_ns() + 2 * NSEC_PER_SEC;
+        for (uint64_t now; working > 0 && (now = now_ns()) < until;) {
+            struct timespec wait = { (time_t)((until - now) / NSEC_PER_SEC), (long)((until - now) % NSEC_PER_SEC) };
+            pthread_cond_timedwait_relative_np(&gone, &lock, &wait);
+        }
         for (ShrikeRun *run in runs.allValues) {
-            while (run->is_starting && pthread_cond_timedwait_relative_np(&gone, &lock, &longer) == 0) {}
             // Its thread finds nothing left to do.
             pid_t pid = take_pid(run);
             if (pid > 0) {

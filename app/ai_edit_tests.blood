@@ -95,18 +95,11 @@ test "too much text is refused before anything is asked" {
     settle(mut f)
     assert f.w.focused() == shrike.view.prompt_field()
 }
-test "what is typed goes into the prompt, also before it is there" {
-    let d = open(THREE)
-    d.app.files[0].doc.select(5, 8)
-    settle(mut d)
-    let cmds = ui.Cmds.new<shrike.view.Msg>()
-    shrike.app.on(mut d.app, .Do(.AiEdit), mut cmds)
-    shrike.app.on(mut d.app, .Edit(.Typed { text: "shoo" }), mut cmds)
-    shrike.app.on(mut d.app, .Edit(.Key { key: .Backspace, mods: PLAIN }), mut cmds)
-    find_tool(mut d)
-    say(mut d, "rter")
+test "what is typed goes into the prompt as one line, and never into the text behind" {
+    let d = prompt_for(THREE, 5, 8)
+    say(mut d, "shorter")
+    for edit in [shrike.view.EditMsg.Typed { text: "x" }, .Key { key: .Backspace, mods: PLAIN }, .Compose { text: "ka" }] { shrike.app.on(mut d.app, .Edit(edit.clone()), mut ui.Cmds.new<shrike.view.Msg>()) }
     assert draft_in(d) == "shorter" && d.app.file().doc.text == THREE
-    // One line, whatever is pasted.
     d.app.write_ai_draft("a\r\nb\nc")
     assert draft_in(d) == "a b c"
 }
@@ -407,10 +400,15 @@ extern service AiTool {
     /// How many runs are not over yet, also of those that nobody waits for any more.
     fn working() -> u32 = "shrike_try_working"
     /// Has the thread of each run hang this long: 1 before the program is started, 2 right
-    /// after, 3 once it waited in vain. 0 is nowhere.
+    /// after, 4 once it waited in vain, 8 when only that thread knows what it started. Or at
+    /// several of them, added up.
     fn lag(ms: u32, at: u32) = "shrike_try_lag"
     /// How many of the programs still do something.
     fn alive() -> u32 = "shrike_try_alive"
+    /// How many processes were started so far, also those that never became a program.
+    fn started() -> u32 = "shrike_try_started"
+    /// How many processes that this one started still do something, as macOS has it.
+    fn children() -> u32 = "shrike_try_children"
 }
 /// Runs it with `arguments` and answers how it ended, its code, and what it wrote.
 fn run_tool(number: u64, arguments: [str], input: str = "", most: u64 = 100_000, ms: u64 = 20_000, extra: str = "", path: str = TOOL) -> (u32, i32, str, str) needs { shrike.app.Mac, AiTool } {
@@ -1026,6 +1024,8 @@ test "when the prompt cannot open the keys behind Cmd+J go nowhere" {
             if why == "other" { std.sys.write_text("/z.md", "other")? }
             put_key(mut h, 106, 1)
             put_text(mut h, "def")
+            // Nor do those that would change the text in another way.
+            for (key, mods) in [(13i32, 0u32), (127, 0), (120, 1), (122, 1)] { put_key(mut h, key, mods) }
             turns(mut h, mut t, 12)
             h.app.save_left()
             turns(mut h, mut t)
@@ -1059,11 +1059,109 @@ test "when the prompt is refused at once the keys behind Cmd+J go nowhere, later
         }
     }
 }
-test "Backspace right behind Cmd+J takes a whole letter" {
-    let d = prompt_for(THREE, 5, 8)
-    d.app.write_ai_draft("ae\u{301}")
-    shrike.app.on(mut d.app, .Edit(.Key { key: .Backspace, mods: PLAIN }), mut ui.Cmds.new<shrike.view.Msg>())
-    assert draft_in(d) == "a"
+/// A key or some text, as they are typed.
+enum Stroke { Say(str), Hit(i32, u32) }
+fn type_all(mut h: Held, strokes: [Stroke]) needs { ui.WindowHost } { for stroke in strokes { match stroke { .Say(text) => put_text(mut h, text), .Hit(key, mods) => put_key(mut h, key, mods) } } }
+test "keys behind Cmd+J edit the instruction as they would later, and that is what is sent" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (left, all, undo): (Stroke, Stroke, Stroke) = (.Hit(63234, 0), .Hit(97, 1), .Hit(122, 1))
+        let ways: Vec<(str, Vec<Stroke>)> = [
+            ("all", [.Say("old"), all.clone(), .Say("whole")])
+            ("undo", [.Say("old"), undo.clone(), .Say("whole")])
+            ("left", [.Say("hole"), left.clone(), left.clone(), left.clone(), left.clone(), .Say("w")])
+            ("select", [.Say("whale"), left.clone(), left.clone(), .Hit(63234, 2), .Say("o")])
+            ("letter", [.Say("wholee\u{301}"), .Hit(127, 0)])
+        ]
+        for (name, strokes) in ways {
+            // All at once, with the prompt on its way, and once it is there.
+            for (wait, late) in [(0u64, 0u64), (1, 0), (2, 0), (12, 0), (0, 12)] {
+                let h = held_before(true)?
+                defer h.r.close()
+                let t = shrike.app.Turn {}
+                put_key(mut h, 106, 1)
+                turns(mut h, mut t, wait)
+                type_all(mut h, if late > 0 { strokes[0..1] } else { strokes[..] })
+                turns(mut h, mut t, late)
+                if late > 0 { type_all(mut h, strokes[1..]) }
+                turns(mut h, mut t, 12)
+                std.test.assert_eq("${name} ${wait} ${late}", if h.app.ai_edit is .Some(p) { "${p.draft} ${p.asked is .Some(_)}" } else { "" }, "whole false")
+                if wait + late > 1 { continue }
+                // The program answers only if it gets exactly this.
+                put_key(mut h, 13)
+                turns(mut h, mut t, 1)
+                wait_for_ai(mut h, mut t)
+                std.test.assert_eq("${name} ${wait} ${late}", h.app.file().doc.text, "one\n\nTWO\n\nthree")
+            }
+        }
+    }
+}
+test "Return right behind Cmd+J sends nothing, and Escape gives the text the keyboard back" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["return", "arrow", "escape"] {
+            let before = AiTool.started()
+            let h = held_before(true)?
+            defer h.r.close()
+            let t = shrike.app.Turn {}
+            put_key(mut h, 106, 1)
+            if way == "escape" { put_key(mut h, 27) }
+            put_text(mut h, "def")
+            if way == "arrow" { put_key(mut h, 9) }
+            if way != "escape" { put_key(mut h, 13) }
+            turns(mut h, mut t, 12)
+            if way == "escape" {
+                assert h.app.ai_edit is .None && h.app.file().doc.text == "one\n\ndef\n\nthree"
+                continue
+            }
+            // Nor was there a request that is over already.
+            assert h.app.ai_edit is .Some(p) && p.draft == "def" && p.asked is .None && p.problem.is_empty() && h.app.file().doc.text == THREE
+            assert AiTool.started() == before && AiTool.working() == 0
+            put_key(mut h, 13)
+            turns(mut h, mut t, 1)
+            assert h.app.ai_edit is .Some(p) && p.asked is .Some(_)
+            shrike.app.Mac.run_end_all()
+            wait_for_end()
+        }
+    }
+}
+test "a prompt that cannot be shown closes, and takes what was typed for it along" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let h = held_before(true)?
+        defer h.r.close()
+        let t = shrike.app.Turn {}
+        turns(mut h, mut t)
+        shrike.app.on(mut h.app, .Do(.AiEdit), mut ui.Cmds.new<shrike.view.Msg>())
+        // Nobody ever looks for the program.
+        h.app.work = []
+        put_text(mut h, "def")
+        turns(mut h, mut t, 10)
+        assert h.app.ai_edit is .Some(p) && p.draft == "" && h.app.file().doc.text == THREE
+        turns(mut h, mut t, 30)
+        assert h.app.ai_edit is .None && h.app.status == shrike.state.CANNOT_OPEN && h.app.file().doc.text == THREE && !h.app.is_scroll_pending()
+        put_text(mut h, "x")
+        turns(mut h, mut t)
+        assert h.app.file().doc.text == "one\n\nx\n\nthree"
+    }
+}
+test "keys behind other settings go into the prompt once that says who gets the text" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = held_before(true)?
+        defer h.r.close()
+        put_key(mut h, 106, 1)
+        turns(mut h, mut t, 12)
+        put_text(mut h, "ac")
+        put_key(mut h, 63234)
+        turns(mut h, mut t)
+        let was = h.app.config.ai.clone()
+        h.app.config.ai.provider = .Codex
+        h.app.config.ai.codex_bin = "app/fixtures/fake_codex.sh"
+        assert h.app.recheck_ai_edit(was) == ""
+        put_text(mut h, "b")
+        put_key(mut h, 13)
+        turns(mut h, mut t, 12)
+        assert h.app.ai_edit is .Some(p) && p.draft == "abc" && p.asked is .None && p.discloses().starts_with("Codex")
+        assert h.app.file().doc.text == THREE
+    }
 }
 test "keys in one go with those that move the keyboard go where that leads" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
@@ -1265,15 +1363,61 @@ test "at the end nothing is left, even if the thread of a program hangs" {
             if kind == "leaves2" { assert run_tool(82, ["alive", std.sys.Fs.read_text(left)?.trim().clone()]).1 != 0 }
             wait_for_end()
         }
-        // One that is only about to start does not, and nobody waits for that before the end.
-        AiTool.lag(700, 1)
-        start_tool(83, ["stubborn"])
-        let _ = AiTool.nap(300)
+    }
+}
+test "a program that is canceled or too late before it is there never runs" {
+    provide { shrike.app.Mac, AiTool, std.sys.SystemFs, std.sys.SystemEnv } {
+        AiTool.lenient(3)
+        defer AiTool.lag(0, 0)
+        let dir = std.test.TempDir.new()?
+        defer dir.close_quiet()
+        let number: u64 = 100
+        // Just before it is started, and while only its thread knows that it was. After that
+        // there is time enough for it to run.
+        for (at, starts) in [(1u32, 0u32), (8 + 2, 1)] {
+            for way in ["cancel", "late", "quit", "in time"] {
+                number += 1
+                let mark = dir.join("${number}")?
+                let before = AiTool.started()
+                AiTool.lag(if way == "late" { 1200 } else { 600 }, at)
+                start_tool(number, ["mark", mark.clone()], "", 1000, if way == "late" { 900 } else { 20_000 })
+                // Until its thread is at that place, as far as that can be seen.
+                if at == 1 { let _ = AiTool.nap(200) } else { for _ in 0..400 { if AiTool.started() == before { let _ = AiTool.nap(5) } } }
+                let now = AiTool.nap(0)
+                if way == "cancel" { shrike.app.Mac.run_cancel(number) }
+                if way == "quit" { shrike.app.Mac.run_end_all() }
+                // The window does not wait for it.
+                if way == "cancel" { assert AiTool.nap(0) - now < 200 }
+                wait_for_end()
+                std.test.assert_eq("${at} ${way}", (std.sys.Fs.exists(mark)?, AiTool.started() - before), if way == "in time" { (true, 1u32) } else { (false, starts) })
+                assert AiTool.alive() == 0
+                if way == "late" { assert ended(number) is .Some(r) && r.0 == 3 }
+                if way == "in time" { assert ended(number) is .Some(r) && r.0 == 0 && r.2 == "here\n" }
+            }
+        }
+    }
+}
+test "at the end a program that only its thread knows of does not run, however long that hangs" {
+    provide { shrike.app.Mac, AiTool, std.sys.SystemFs, std.sys.SystemEnv } {
+        AiTool.lenient(3)
+        defer AiTool.lag(0, 0)
+        let dir = std.test.TempDir.new()?
+        defer dir.close_quiet()
+        let (mark, before) = (dir.join("mark")?, AiTool.started())
+        AiTool.lag(4000, 8)
+        start_tool(120, ["mark", mark.clone()])
+        for _ in 0..400 { if AiTool.started() == before { let _ = AiTool.nap(5) } }
+        assert AiTool.started() == before + 1
         let now = AiTool.nap(0)
-        shrike.app.Mac.run_cancel(83)
-        assert AiTool.nap(0) - now < 200
         shrike.app.Mac.run_end_all()
-        assert AiTool.alive() == 0 && AiTool.working() == 0
+        let took = AiTool.nap(0) - now
+        // The app would be gone by now, and its thread still hangs.
+        assert took >= 1900 && took < 3000
+        // What it started ends by itself: no process of ours is left but dead ones.
+        for _ in 0..100 { if AiTool.children() > 0 { let _ = AiTool.nap(5) } }
+        assert AiTool.children() == 0 && AiTool.working() == 1 && !std.sys.Fs.exists(mark)?
+        wait_for_end()
+        assert AiTool.working() == 0 && AiTool.alive() == 0 && !std.sys.Fs.exists(mark)?
     }
 }
 test "it counts when a program ended, not when that was seen" {
@@ -1281,7 +1425,7 @@ test "it counts when a program ended, not when that was seen" {
         AiTool.lenient(3)
         defer AiTool.lag(0, 0)
         // Too late, though it is over when its thread looks.
-        AiTool.lag(1200, 3)
+        AiTool.lag(1200, 4)
         let (end, _, _, _) = run_tool(90, ["late", "1.1"], "", 1000, 600)
         assert end == 3
         // In time, though its thread looks only later.

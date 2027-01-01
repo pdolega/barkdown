@@ -35,6 +35,8 @@ case "$1" in
     flood) while :; do echo 0123456789012345678901234567890123456789012345678901234567890123456789; done ;;
     flood2) while :; do echo 0123456789012345678901234567890123456789012345678901234567890123456789 >&2; done ;;
     sleep) sleep 300 ;;
+    # Leaves a file that says that it ran.
+    mark) echo ran > "$2"; echo here ;;
     stubborn) trap '' TERM; echo here; while :; do sleep 1; done ;;
     # Leaves another one behind that holds on to its output.
     leaves) trap '' TERM; (trap '' TERM; exec sleep 300) & echo "$!" ;;

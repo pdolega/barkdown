@@ -354,9 +354,8 @@ priv fn hand_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, 
     if settled && app.back_to_find == .Done { app.back_to_find = .No }
     if settled || !id.is_none() && w.control(id) is .Some(_) {
         app.files[app.active].scroll.focus_turns = 0
-    } else if app.ai_edit is .None && is_for_box(app) {
-        // Never fall back to an editor while a Find field or overlay owns the keyboard. What
-        // is typed there while the prompt opens goes into its instruction.
+    } else if is_for_box(app) {
+        // Never fall back to an editor while a Find field or overlay owns the keyboard.
         return
     } else {
         // No caret, or its block is out of sight, maybe for good. Any block in
@@ -469,6 +468,14 @@ priv fn note_composing(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, 
     let is_held = w.eph.grip is .Some(_)
     let was_held = std.mem.replace(mut app.is_pressing, is_held)
     app.is_composing = is_now || app.is_composing && (is_held || was_held)
+}
+
+/// Whether the field of the prompt is there, which gets the keyboard then.
+fn open_field(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
+    // Without a program it is only still there from the last draw.
+    if !(app.ai_edit is .Some(p) && p.found is .Some(_)) || w.control(shrike.view.prompt_field()) is .None { return false }
+    hand_focus(mut w, mut app)
+    w.focused() == shrike.view.prompt_field()
 }
 
 /// Gives the keyboard to the prompt's field or its arrow at once, if they are there.

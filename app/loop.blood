@@ -141,7 +141,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     step = move quitting
                     continue
                 }
-                t.is_held = app.waits_to_land() || app.is_opening()
+                t.is_held = app.waits_to_land() || app.is_opening() || waits_for_prompt(mut r, mut app)
                 if t.is_held { return false }
                 r.reconcile_wakes()
                 r.begin_post_route()
@@ -187,9 +187,9 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if moves { with_scene(mut r) { mut w => focus_prompt(mut w, mut app) } }
                 if is_press && t.typing is .Some(typing) { with_scene(mut r) { mut w => give_back(mut w, mut app, typing) } }
                 t.laid_out = false
-                if app.is_going() || app.is_opening() {
-                    // What comes after it is for the place it leads to or for after the
-                    // dialog, and stays in line until that has settled.
+                if app.is_going() || app.is_opening() || app.ai_opening > 0 {
+                    // What comes after it is for the place it leads to, for after the dialog
+                    // or for the prompt, and stays in line until that has settled.
                     t.is_held = true
                     r.abort_turn()
                     return false
@@ -201,9 +201,18 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
     }
 }
 
+/// Whether input has to wait for the prompt that was just opened. Gives its field the
+/// keyboard as soon as that is drawn, so that everything typed since goes in there.
+priv fn waits_for_prompt(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App) -> bool {
+    if app.ai_opening == 0 { return false }
+    let is_ready = false
+    with_scene(mut r) { mut w => is_ready = open_field(mut w, mut app) }
+    app.waits_for_prompt(is_ready)
+}
+
 /// Everything that follows from the turn's messages.
 fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
-    app.ai_refused = false
+    app.ai_early = false
     // A resize lays out against the previous viewport for one frame; draw
     // again once the size settles, so the column centers.
     let window = r.window(ui.app.MAIN) ?? ui.WindowInfo {}
@@ -218,7 +227,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
         app.save_left()
     }
     t.window = window
-    let is_waiting = app.is_scroll_pending()
+    let is_waiting = app.is_scroll_pending() || app.ai_opening > 0
     let run_out = false
     let cursor = ui.PointerCursor.Default
     with_scene(mut r) { mut w =>
