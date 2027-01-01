@@ -842,7 +842,7 @@ test "the first Cmd+Z after the new text is there undoes it" {
         defer h.r.close()
         wait_for_sending(mut h, mut t)
         wait_for_end()
-        shrike.app.finish_ai(mut h.r, mut h.app, mut t, ui.WindowHost.now_ns())
+        for _ in 0..20 { if !h.app.file().doc.text.contains("TWO") { turns(mut h, mut t, 1) } }
         assert h.app.file().doc.text.contains("TWO")
         put(mut h, ui.engine.EV_KEY, 122, 0, 1)
         turns(mut h, mut t)
@@ -1806,6 +1806,132 @@ test "a press where the wheel brings the arrow sends nothing, one on it does" {
         }
     }
 }
+test "a cancellation that waits comes before the text is sent, and before an answer" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // Before what, with which key ahead of it, how many others, and whether a turn is between.
+        for is_sent in [false, true] { for (key, before, apart) in [(0i32, 0u64, false), (49, 0, false), (49, 0, true), (48, 0, false), (61, 0, true), (0, 70, false), (0, 150, false), (49, 90, true)] { for by_click in [false, true] {
+            let what = "${is_sent} ${key} ${before} ${apart} ${by_click}"
+            let t = shrike.app.Turn {}
+            let h = held_prompt("wait", mut t)?
+            defer h.r.close()
+            shrike.app.redraw(mut h.r)
+            if is_sent { wait_for_sending(mut h, mut t) }
+            turns(mut h, mut t, if is_sent { 12 } else { 0 })
+            let steps = t.ai.next
+            // All of this while the window does nothing.
+            if key != 0 {
+                put_key(mut h, key, 1)
+                put(mut h, ui.engine.EV_KEY_UP, key, 0, 1)
+            }
+            if apart { turns(mut h, mut t, 1) }
+            for _ in 0..before { put_key(mut h, 63235, ui.engine.MOD_REPEAT) }
+            if by_click { click_point(mut h, 330.0, 95.0) } else { put_key(mut h, 27) }
+            wait_for_end()
+            turns(mut h, mut t, 16)
+            h.app.save_left()
+            std.test.assert_eq(what, h.app.file().doc.text, THREE)
+            std.test.assert_eq(what, h.app.ai_edit is .None, true)
+            // Nothing else was started, so the text went nowhere.
+            std.test.assert_eq(what, t.ai.next, steps)
+            std.test.assert_eq(what, h.app.file().reading, false)
+            shrike.app.Mac.run_end_all()
+        } } }
+    }
+}
+test "a request goes on while the wheel turns without a stop" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = held_prompt("whole", mut t)?
+        defer h.r.close()
+        put(mut h, ui.engine.EV_MOVE, 300 * 16, 150 * 16)
+        for k in 0..2000 {
+            if h.app.file().doc.text.contains("TWO") { break }
+            put(mut h, ui.engine.EV_SCROLL, 0, if k % 20 < 10 { -60 * 16 } else { 60 * 16 }, ui.engine.WHEEL_PRECISE)
+            turns(mut h, mut t, 1)
+            let _ = AiTool.nap(5)
+        }
+        assert h.app.file().doc.text.contains("TWO")
+    }
+}
+/// The prompt with `draft` beside a line in the middle of a long text.
+fn in_long_text(mut t: shrike.app.Turn, draft: str) -> Held needs { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let text = lines(200)
+    let at = text.find("line 90") ?? 0
+    let h = held_text(text, at, at + 7)
+    turns(mut h, mut t, 12)
+    open_with(mut h, mut t, draft)
+    turns(mut h, mut t, 12)
+    put(mut h, ui.engine.EV_MOVE, 300 * 16, 150 * 16)
+    h
+}
+test "a click in the field as it was before the wheel turned stays with the prompt, one beside it does not" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_beside in [false, true] { for wait in [1u64, 2, 12] {
+            let what = "${is_beside} ${wait}"
+            let t = shrike.app.Turn {}
+            let h = in_long_text(mut t, "ac")
+            defer h.r.close()
+            let text = h.app.file().doc.text.clone()
+            let at = seen_at(mut h, shrike.view.prompt_field()).0
+            put(mut h, ui.engine.EV_SCROLL, 0, -180 * 16, ui.engine.WHEEL_PRECISE)
+            turns(mut h, mut t, wait)
+            // Once the user can see that it went, the place is the page's again.
+            click_point(mut h, at.x + 100.0, if is_beside { at.y - 300.0 } else { at.y + at.h / 2.0 })
+            if wait < 12 && !is_beside { put_text(mut h, "b") }
+            turns(mut h, mut t, 12)
+            std.test.assert_eq(what, h.app.file().doc.text == text, true)
+            std.test.assert_eq(what, if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }, if is_beside || wait == 12 { "closed" } else { "acb" })
+        } }
+    }
+}
+test "a click behind the mark goes where it is, also after the wheel" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for before in [60u64, 61, 62, 63, 64, 65, 76, 122, 128] {
+            let t = shrike.app.Turn {}
+            let h = in_long_text(mut t, "abcdef")
+            defer h.r.close()
+            put(mut h, ui.engine.EV_SCROLL, 0, -40 * 16, ui.engine.WHEEL_PRECISE)
+            turns(mut h, mut t, 8)
+            put_key(mut h, 97, 1)
+            turns(mut h, mut t, 8)
+            // So little that the two places lie over each other.
+            let was = seen_at(mut h, shrike.view.prompt_box()).0.y
+            put(mut h, ui.engine.EV_SCROLL, 0, -2 * 16, ui.engine.WHEEL_PRECISE)
+            turns(mut h, mut t, 2)
+            let is_y = seen_at(mut h, shrike.view.prompt_box()).0.y
+            assert is_y < was && is_y > was - 10.0
+            put_key(mut h, 63235)
+            for _ in 3..before { put_key(mut h, 63235, ui.engine.MOD_REPEAT) }
+            put(mut h, ui.engine.EV_KEY_UP, 63235, 0)
+            put_key(mut h, 97, 1)
+            turns(mut h, mut t, 1)
+            let at = seen_at(mut h, shrike.view.prompt_field()).0
+            click_point(mut h, at.x + 34.0, at.y + at.h / 2.0)
+            turns(mut h, mut t, 12)
+            put_text(mut h, "x")
+            turns(mut h, mut t)
+            let draft = if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }
+            std.test.assert_eq("${before} ${draft}", draft.len() == 7 && !draft.ends_with("x") && !draft.starts_with("x"), true)
+        }
+    }
+}
+test "a press is not for the arrow when the page was laid out anew in the same go" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = among_files(mut t, "exact", false)?
+        defer h.r.close()
+        let box = seen_at(mut h, shrike.view.prompt_box()).0
+        let started = AiTool.started()
+        put_key(mut h, 48, 1)
+        turns(mut h, mut t, 1)
+        put_key(mut h, 49, 1)
+        put(mut h, ui.engine.EV_KEY_UP, 49, 0, 1)
+        click_point(mut h, 602.0, box.y + 16.0)
+        turns(mut h, mut t, 16)
+        std.test.assert_eq("started", AiTool.started(), started)
+        assert h.app.file().doc.text == THREE
+    }
+}
 test "what came before a mark is for the places of the prompt before that" {
     let d = prompt_for(THREE, 5, 8)
     let places: [f32] = [10.0, 20.0, 30.0]
@@ -2359,7 +2485,7 @@ test "an idle prompt has nothing drawn again, and leaves the page to the wheel" 
             let t = shrike.app.Turn {}
             let h = held_prompt("slow", mut t, "", false, lines(200), 8, 14)?
             defer h.r.close()
-            if !runs { h.app.fail_ai_edit("") }
+            if runs { wait_for_sending(mut h, mut t) } else { h.app.fail_ai_edit("") }
             turns(mut h, mut t, 12)
             // Every draw begins without the prompt laid out: that is no other height.
             for _ in 0..6 {

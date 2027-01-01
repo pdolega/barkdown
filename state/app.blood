@@ -75,6 +75,9 @@ pub struct App {
     /// mark with this number comes, which the loop puts behind all of that.
     pub ai_early: bool = false
     pub ai_mark: u32 = 0
+    /// The last one that came, and whether the request under way waits for one.
+    pub ai_caught: u32 = 0
+    pub ai_waits: bool = false
     /// The pointer is down on the arrow.
     pub ai_hold: bool = false
     /// It was let go there: that sends once the mark comes. What was typed or composed with it

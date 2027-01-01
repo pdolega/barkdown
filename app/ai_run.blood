@@ -10,6 +10,8 @@ struct AiRun {
     /// When its time is over, by `Mac.run_now`.
     until: u64 = 0
     runs: Vec<Started> = []
+    /// All of them are over, and what follows from that waits for this mark, see `put_mark`.
+    after: Option<u32> = .None
     /// Never used again, so that what an old one leaves is not taken for a new one's.
     next: u64 = 1
 }
@@ -78,8 +80,8 @@ priv fn look_again(mut app: shrike.state.App) needs { std.sys.Fs } {
 fn is_file_gone(app: shrike.state.App) -> bool needs { std.sys.Fs } { app.file().doc.file.path is .Some(_) && !app.file().doc.is_on_disk() }
 
 /// Brings what runs in line with what the app waits for, and gives it what came out.
-/// True when there is something new to show.
-fn tend_ai(mut app: shrike.state.App, mut run: AiRun) -> bool needs { Mac, std.sys.Fs } {
+/// True when there is something new to show. Nothing goes on while input `is_held`.
+fn tend_ai(mut app: shrike.state.App, mut run: AiRun, is_held: bool) -> bool needs { Mac, std.sys.Fs } {
     // Whatever touched the text or the settings since, a request for what was there is over.
     let was_open = app.ai_edit is .Some(_)
     app.check_ai_edit()
@@ -88,6 +90,7 @@ fn tend_ai(mut app: shrike.state.App, mut run: AiRun) -> bool needs { Mac, std.s
     if asked != run.id {
         run.end()
         run.id = asked
+        app.ai_waits = false
         if asked is .None { return is_closed }
         look_again(mut app)
         let .Some(p) = app.ai_edit else { return true }
@@ -103,8 +106,21 @@ fn tend_ai(mut app: shrike.state.App, mut run: AiRun) -> bool needs { Mac, std.s
     }
     let .Some(id) = run.id else { return is_closed }
     if !run.are_done() { return false }
-    let runs = std.mem.take(mut run.runs)
     let .Some(program) = run.program else { return false }
+    if run.after is .None {
+        // Another program may have ended it, too.
+        look_again(mut app)
+        if app.ai_edit is .None { return true }
+        // And so may the user: that waits in the window's queue.
+        run.after = .Some(app.wait_for_input())
+    }
+    if run.after is .Some(mark) && (is_held || app.ai_caught < mark) {
+        if Mac.run_now() < run.until { return false }
+        app.fail_ai_edit(shrike.ai.Problem.TimedOut.text(program.provider, app.config.ai.timeout))
+        return true
+    }
+    run.after = .None
+    let runs = std.mem.take(mut run.runs)
     if take_step(mut app, mut run, program.clone(), id, runs) is .Some(why) { app.fail_ai_edit(why.text(program.provider, app.config.ai.timeout)) }
     !(app.ai_edit is .Some(p) && p.asked == .Some(id))
 }
@@ -192,5 +208,6 @@ priv fn AiRun.are_done(mut run: AiRun) -> bool needs { Mac } {
 priv fn AiRun.end(mut run: AiRun) needs { Mac } {
     for r in run.runs { if r.done is .None { Mac.run_cancel(r.number) } }
     run.runs = []
+    run.after = .None
     run.program = .None
 }

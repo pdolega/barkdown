@@ -129,7 +129,9 @@ pub enum AiMsg {
     Press
     /// An input method took back what it had in the field.
     Composed
-    /// Escape, or a press beside it.
+    /// A press on the page, there in the window.
+    Beside { x: f32, y: f32 }
+    /// Escape, or the like.
     Cancel
     /// Tab: to the arrow or back to the field.
     Arrow { on: bool }

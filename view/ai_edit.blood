@@ -72,7 +72,7 @@ priv fn draw_prompt(app: shrike.state.App, p: shrike.state.AiEdit, page_w: f32, 
     }
     // The page behind only scrolls.
     v.on_input(|move ev| match ev.kind {
-        .Down { .. } => .Send(Msg.Ai(.Cancel))
+        .Down { .. } => .Send(Msg.Ai(.Beside { x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }))
         .Wheel { dy, .. } => .Send(Msg.Ai(.Roll { dy }))
         .Move => .Take
         _ => .Pass

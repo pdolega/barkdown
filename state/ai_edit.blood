@@ -79,7 +79,14 @@ pub fn App.take_press_back(mut app: App) {
 }
 
 /// Whether the loop has to put the mark behind the input that waits.
-pub fn App.awaits_mark(app: App) -> bool { app.ai_early || app.ai_press || app.has_moved() }
+pub fn App.awaits_mark(app: App) -> bool { app.ai_early || app.ai_press || app.ai_waits || app.has_moved() }
+
+/// The mark to come before the request goes on: what the user did until now may end it.
+pub fn App.wait_for_input(mut app: App) -> u32 {
+    app.ai_waits = true
+    app.ai_mark += 1
+    app.ai_mark
+}
 
 /// The prompt is somewhere else than where a press that comes now may have been for.
 pub fn App.has_moved(app: App) -> bool { app.ai_shown.len() > 1 }
@@ -96,11 +103,13 @@ pub fn App.show_prompt(mut app: App, box: ui.Rect) -> bool {
 /// All that came before `mark` is here. An input method that `is_composing` behind a press
 /// on the arrow takes that back.
 pub fn App.caught_up(mut app: App, mark: u32, is_composing: bool) {
+    app.ai_caught = std.num.max(app.ai_caught, mark)
     let from: u64 = 0
     while from + 1 < app.ai_shown.len() && app.ai_shown[from + 1].mark <= mark { from += 1 }
     if from > 0 { app.ai_shown = app.ai_shown[from..].to_vec() }
     if mark != app.ai_mark { return }
     app.ai_early = false
+    app.ai_waits = false
     if app.ai_edit is .None { app.ai_shown.clear() }
     if app.ai_press && !is_composing { app.send_ai_edit() }
     app.take_press_back()
@@ -274,6 +283,15 @@ pub fn App.fail_ai_edit(mut app: App, why: str) {
         p.on_arrow = false
     } }
     app.files[app.active].scroll.wait_for_focus()
+}
+
+/// A press on the page closes it, unless that is where the prompt was when it came.
+pub fn App.press_beside_prompt(mut app: App, x: f32, y: f32) {
+    for shown in app.ai_shown {
+        let b = shown.box
+        if x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h { return app.set_ai_arrow(false) }
+    }
+    app.cancel_ai_edit()
 }
 
 /// Closes it because the user said so.
