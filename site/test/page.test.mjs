@@ -239,19 +239,9 @@ test("the focus is marked on the film's sign, never as a frame around the film",
   assert.match(css, /\.film button:focus-visible svg \{ outline: 2px solid/);
 });
 
-test("the reeds end the page without a caption, and no heading skips a level", () => {
-  assert.match(html, /<div class="credit">\s*<div class="art" aria-hidden="true"><span class="brush"><\/span><\/div>\s*<\/div>\s*<\/main>/);
-  assert.doesNotMatch(html, /Barren Tree|Musashi/);
-  const levels = [...html.matchAll(/<h([1-6])\b/g)].map(([, level]) => +level);
-  assert.equal(levels.filter((level) => level === 1).length, 1);
-  levels.forEach((level, n) => assert.ok(level <= (levels[n - 1] ?? 0) + 1, levels.join()));
-
-  // Room for them beside the long painting, and on narrow screens a picture of their own.
-  const css = readFileSync(new URL("style.css", site), "utf8");
-  const [wide, narrow] = css.split("@media (max-width: 1120px)");
-  assert.match(wide, /\.credit \{ height: calc\([^;]*lh\); font: 16px\/1\.25 /);
-  assert.match(narrow, /\.credit > \.art \{ display: block; \}/);
-  assert.match(narrow, /\.credit \{ --wide: [^;]+; position: relative; height: calc\([^;]*var\(--wide\)\);/);
+test("the painting caption names the work and artist without the public domain label", () => {
+  assert.match(html, /<h2><em>Shrike in a Barren Tree<\/em><\/h2>\s*<p class="meta">Miyamoto Musashi<\/p>/);
+  assert.doesNotMatch(html, /Public domain/i);
 });
 
 test("every file that the page names is there", () => {

@@ -59,7 +59,7 @@ nav { display: flex; gap: clamp(28px, 3vw, 44px); font: 16px/24px var(--mono); }
 .top .external { margin-left: 6px; }
 
 .hero { padding: 72px 0; }
-.hero > :not(.art) { position: relative; }
+.hero > :not(.art), .credit > :not(.art) { position: relative; }
 h1 { margin-left: -4px; font-size: clamp(51px, 6.111vw, 88px); font-weight: 400; line-height: 1.0455; letter-spacing: -.0364em; }
 h1 em { display: block; }
 .lead { max-width: 19em; margin: 28px 0 32px; font-size: 25px; line-height: 34px; }
@@ -107,9 +107,9 @@ h2 { font-size: 28px; font-weight: 400; line-height: 34px; letter-spacing: -.7px
 .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; padding-top: 72px; }
 .notes h2 { margin: 12px 0 10px; }
 
-/* Room for the reeds. The painting is as long as the page, so with less of it they rise into the highlights.
-   A smallest text size makes those longer; `lh` grows with it, `em` does not. */
-.credit { height: calc(202px + 5lh); font: 16px/1.25 var(--mono); }
+/* Right of the reeds, over the water. */
+.credit { position: relative; width: 34%; margin: 236px 0 0 auto; }
+.credit .meta { margin: 12px 0 0; }
 
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 220px; padding: 439px 0 36px; font: 16px/24px var(--mono); }
 footer > a, footer nav a { text-decoration: none; }
@@ -129,9 +129,8 @@ footer > a { display: none; }
   .lead { max-width: 14em; }
   .film, .notes, .details { width: 100%; }
   .notes { padding-top: 64px; }
-  /* As tall as what its mask leaves of the painting: the last 36%. */
-  .credit { --wide: min(112vw, 700px); position: relative; height: calc(.36 * 2048 / 885 * var(--wide)); margin: 64px calc(-1 * var(--margin)) 0; }
-  .credit .brush { bottom: 0; left: 0; width: var(--wide); mask-image: url(/ink.webp), linear-gradient(transparent 64%, #000 74%); mask-composite: intersect; }
+  .credit { width: auto; min-height: min(176px + 74vw, 660px); margin: 64px calc(-1 * var(--margin)) 0; padding: 0 var(--margin); }
+  .credit .brush { bottom: 0; left: 0; width: min(112vw, 700px); mask-image: url(/ink.webp), linear-gradient(transparent 64%, #000 74%); mask-composite: intersect; }
   footer { column-gap: 28px; padding: 32px 0; border-top: 1px solid var(--rule); font-size: 14px; }
   footer > a { display: block; }
   footer p, footer nav { color: var(--quiet); }
