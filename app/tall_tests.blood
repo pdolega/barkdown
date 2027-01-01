@@ -146,6 +146,10 @@ test "the boxes of a long list tick their own tasks, and its links open, whereve
             let link = word_rect(d, "word${k + 1}")
             send(mut d, ui.Input.Move { x: link.x + 3.0, y: link.y + link.h / 2.0 })
             assert d.app.hover == "https://e.com/${k + 1}"
+            if is_reading {
+                click_xy(mut d, link.x + 3.0, link.y + link.h / 2.0)
+                assert d.app.work.any({ job => job.work == .FollowLink("https://e.com/${k + 1}") })
+            }
         }
     }
 }
@@ -181,4 +185,137 @@ test "a tall table with nothing in it is entered at its first cell" {
     assert node_count(d) < 2200 && d.app.file().doc.focus() == .Some(0)
     let (_, caret) = d.app.file().doc.selection() ?? (0, 99)
     assert caret < 3
+}
+test "scrolling across a large list leaves a complete page at rest" {
+    let list = "- a  \n${"  a  \n".repeat(42000)}- b  \n${"  b  \n".repeat(20000)}  end"
+    let app = showing("${list}\n\n${"more  \n".repeat(350)}last")
+    app.config.zoom = 90
+    let d = open_in(move app, 800.0, 600.0)
+    assert block_count(d) == 2
+    wheel(mut d, d.app.file().page.gap(0, 1) + 54.0 - 200.0)
+    for _ in 0..5 { draw_once(mut d) }
+    assert hole(d) < 70.0
+    assert is_at_rest(mut d)
+}
+
+test "resizing far above a gap editor fills the first resized frame" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("${"word ".repeat(12000)}end")
+        app.files[0].doc.enter_end()
+        let h = running(move app)
+        defer h.r.close()
+        let t = shrike.app.Turn {}
+        post(mut h, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+        act(mut h, ui.engine.EV_SCROLL, 0, -13000 * 16)
+        step(mut h, mut t, ui.engine.EV_RESIZE, 450 * 16, 600 * 16)
+        let gap = 1000.0f32
+        with_session(mut h) { s => gap = widest_hole(s.scene, 0) }
+        assert gap < 70.0
+    }
+}
+
+test "a captured drag keeps the row under the pointer" {
+    let app = showing(std.text.join(["w${i}  " for i in 0..300], "\n"))
+    app.files[0].reading = true
+    let d = open_in(move app, 800.0, 200.0)
+    let r = word_rect(d, "w0")
+    let (x, y) = (r.x + 1.0, r.y + 6.0)
+    press_at(mut d, x, y)
+    let to = y + 20.0 * 28.0
+    d.w.input_with(mut d.app, ui.Input.Move { x, y: to }, shrike.view.draw, shrike.app.on_cmd)
+    d.w.input_with(mut d.app, ui.Input.Up { x, y: to }, shrike.view.draw, shrike.app.on_cmd)
+    settle(mut d)
+    assert copied(mut d).ends_with("w19")
+}
+
+test "clicking a scrolled quote reaches the visible word" {
+    let text = "${"> ![pic](p.png)\n>\n".repeat(80)}${std.text.join(["> word${i}  " for i in 0..1600], "\n")}"
+    let app = in_folder(text)
+    app.files[0].pictures.push(picture(14000))
+    app.config.zoom = 110
+    let d = open_in(move app, 800.0, 600.0)
+    wheel(mut d, column_height(d) - 10000.0)
+    let word = for i in 0..1600u64 {
+        let r = word_rect(d, "word${i}")
+        if r.y > 260.0 && r.y < 400.0 { break "word${i}" }
+    } else { "" }
+    assert !word.is_empty() && click_word(mut d, word).starts_with(word)
+}
+test "scrolling up towards where a tall block was cut asks for more of it" {
+    let d = open("```\n${std.text.join(["word${i}" for i in 0..1500], "\n")}\n```")
+    wheel(mut d, 7500.0)
+    assert !shrike.app.has_run_out(d.w, d.app)
+    for dy in [-430.0f32, 860.0] {
+        d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy }, shrike.view.draw, shrike.app.on_cmd)
+        assert shrike.app.has_run_out(d.w, d.app)
+        d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy: -dy }, shrike.view.draw, shrike.app.on_cmd)
+    }
+}
+test "a selection over all of a tall block is marked wherever it is scrolled to" {
+    let d = reading(std.text.join(["w${i}  " for i in 0..400], "\n"))
+    wheel(mut d, 5400.0)
+    hit(mut d, .Char { ch: 'a' }, CMD)
+    let page = rect(d, shrike.view.scroll_id())
+    let seen = [i for i in 0..400u64 if word_rect(d, "w${i}").y > page.y && word_rect(d, "w${i}").y < page.y + page.h - 30.0]
+    assert seen.len() > 10
+    for i in seen {
+        let (word, mark) = (word_rect(d, "w${i}"), rect(d, shrike.view.mark_id(0, i)))
+        assert mark.h > 0.0 && mark.y < word.y + word.h && mark.y + mark.h > word.y
+    }
+}
+test "a click between empty rows goes to the nearest text, though that is not drawn" {
+    let text = "| a | b |\n|---|---|\n| first | choice |\n${"| | |\n".repeat(200)}| last | end |"
+    let (d, all) = (open(text), open_in(showing(text), 800.0, 40000.0))
+    wheel(mut d, 3000.0)
+    let x = word_rect(all, "choice").x + 1.0
+    assert word_rect(d, "choice").h == 0.0
+    click_xy(mut d, x, 290.0)
+    click_xy(mut all, x, 290.0 + 3000.0)
+    let caret = d.app.file().doc.selection()
+    assert caret == all.app.file().doc.selection() && caret == .Some((text.find("choice") ?? 0, text.find("choice") ?? 0))
+}
+test "each stretch of coloured code starts where the one before it ends" {
+    let d = open("```rust\n${CODE_LINES}\n```")
+    let decl = d.w.slab.v.decl
+    let x = decl.paint_texts[0].x
+    assert decl.paint_texts.len() > 3 && x == 0.0
+    for p in decl.paint_texts {
+        assert (p.x - x).abs() < 0.01 && p.w > 0.0
+        x += p.w
+    }
+}
+/// The memory asked for by one draw of `d`, in all.
+fn drawing_takes(mut d: Desk) -> u64 {
+    draw_once(mut d)
+    let before = std.perf.heap_bytes()
+    draw_once(mut d)
+    std.perf.heap_bytes() - before
+}
+test "a paragraph in many quotes is not laid out again for each of them" {
+    let takes: Vec<u64> = []
+    for depth in [1u64, 20] {
+        let d = open("${"> ".repeat(depth)}${"a  \n".repeat(3000)}end")
+        wheel(mut d, 30000.0)
+        takes.push(drawing_takes(mut d))
+    }
+    assert takes[0] > 0 && takes[1] < takes[0] * 2
+}
+test "a long link above a list of empty items is not copied for each of them" {
+    let takes: Vec<u64> = []
+    for address in [1u64, 60000] {
+        let d = open("- [here](/${"a".repeat(address)})\n${"-\n".repeat(2000)}- last")
+        wheel(mut d, 1600.0)
+        takes.push(drawing_takes(mut d))
+    }
+    assert takes[0] > 0 && takes[1] < takes[0] + 20 * 60000
+}
+test "the boxes inside one tall item tick their own tasks" {
+    let text = "- outer\n${std.text.join(["  - [ ] more${i}" for i in 0..400], "\n")}\n- last"
+    let d = open(text)
+    wheel(mut d, column_height(d) * 0.6)
+    let page = rect(d, shrike.view.scroll_id())
+    let k = ([i for i in 0..400u64 if word_rect(d, "more${i}").y > page.y + 200.0])[0]
+    let more = word_rect(d, "more${k}")
+    click_xy(mut d, more.x - 14.0, more.y + more.h / 2.0)
+    assert k > 100 && d.app.file().doc.text == text.replace("- [ ] more${k}\n", "- [x] more${k}\n")
 }

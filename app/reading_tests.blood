@@ -9,7 +9,10 @@ fn reading(text: str) -> Desk {
     d
 }
 /// Whether any block shows its source.
-fn is_editing(d: Desk) -> bool { !d.w.slab.v.decl.paint_texts.is_empty() }
+fn is_editing(d: Desk) -> bool {
+    let decl = d.w.slab.v.decl
+    decl.paint_texts.any { p => decl.id[p.node.to_u64()] == editor_node(d) }
+}
 fn mode(d: Desk) -> str { text_of(d, ui.key("root").child("footer").child("mode")) }
 
 test "Cmd+E shows the finished page and goes back to the caret, the footer says which" {

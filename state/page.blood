@@ -147,6 +147,8 @@ pub struct Page {
     /// Of those, the rendered ones that were not drawn whole: which, and from where to
     /// where they were.
     pub parts: Vec<(u64, f32, f32)> = []
+    /// How tall the editor in the space after a block was last.
+    pub gap_height: f32 = 0.0
     /// Recently laid-out Mermaid scenes, reused while text, mode and width match.
     diagrams: Vec<CachedDiagram> = []
 }
@@ -630,6 +632,8 @@ pub struct Drawn {
     pub is_source: bool = false
     /// From where to where it was drawn, when it is rendered.
     pub part: Option<(f32, f32)> = .None
+    /// Of its height, what the editor in the space after it takes.
+    pub gap: f32 = 0.0
 }
 
 /// The drawn block that `is_it` says so of.
@@ -648,6 +652,12 @@ pub fn Page.learn(mut p: Page, drawn: Vec<Drawn>, at: Visible, settled: bool) ->
         if d.part is .Some((from, to)) && (from > 0.0 || to < d.height) { p.parts.push((d.ix, from, to)) }
         if d.editor is .Some(e) {
             p.edited = .Some((if p.whole is .Some((_, was)) && was.from == e.from && was.last == e.last { was } else { e }, d.height))
+            // Here the block itself is drawn as it is without the editor.
+            if d.part is .Some(_) {
+                p.gap_height = d.gap
+                p.set_height(d.ix, d.height - d.gap)
+                p.measured[d.ix] = true
+            }
             continue
         }
         if d.is_source && !p.sources.contains(d.ix) { p.sources.insert(d.ix, (p.heights[d.ix], p.measured[d.ix])) }

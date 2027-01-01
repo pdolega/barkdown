@@ -103,7 +103,7 @@ fn Pen.render_diagram(mut p: Pen, text: str, lines: Vec<u64>, language: str, at:
     let scene = diagram_scene(text, diagram_style(look.light, raw_w)) catch { e => return p.render_code(text, lines, language, reason(e), at, mut v) }
     let (h, row) = draw_diagram_scene(p, scene, text, lines, at, look, mut v)
     p.note(move row)
-    p.diagrams.push(shrike.state.CachedDiagram.new(text, look.light, raw_w, move scene))
+    if !p.is_noted { p.diagrams.push(shrike.state.CachedDiagram.new(text, look.light, raw_w, move scene)) }
     h
 }
 
@@ -111,7 +111,7 @@ priv fn draw_diagram_scene(p: Pen, scene: mermaid.Scene, text: str, lines: Vec<u
     let zoom = std.num.min(look.scale, at.width / scene.width)
     let size = ui.Size { w: scene.width * zoom, h: scene.height * zoom }
     let inset = (at.width - size.w) / 2.0
-    if p.is_near(at.y, size.h) {
+    if !p.is_dry && p.is_near(at.y, size.h) {
         v.col("diagram", ui.Box { w: .Fixed(at.width), h: .Fixed(size.h), pad: ui.Insets { left: inset } }) { mut v =>
             v.stack("scene", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
                 paint_fills(scene, zoom, mut v)

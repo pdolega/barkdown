@@ -18,15 +18,18 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<shrike.blocks.Cell>>, aligns: Vec<
 
 priv fn Pen.render_table_rows(mut p: Pen, rows: Vec<Vec<shrike.blocks.Cell>>, widths: Vec<f32>, aligns: Vec<md.Align>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let y = at.y
-    let room: f32 = 0.0
+    let left: Option<f32> = .None
     for ri in 0..rows.len() {
         let is_last = ri + 1 == rows.len()
-        let ahead = p.look_ahead(y, mut room, mut v)
-        let h = p.render_table_row(rows[ri], ri, is_last, widths, aligns, Spot { y, ..at }, mut v)
-        if p.is_needed(move ahead, y, h, mut room, mut v) { h = p.render_table_row(rows[ri], ri, is_last, widths, aligns, Spot { y, ..at }, mut v) }
+        let step = p.start(y, mut left, mut v)
+        let h = if step is .Skip(known) { known } else { p.render_table_row(rows[ri], ri, is_last, widths, aligns, Spot { y, ..at }, mut v) }
+        if p.has_to_draw(step, y, h, mut left, mut v) {
+            let _ = p.render_table_row(rows[ri], ri, is_last, widths, aligns, Spot { y, ..at }, mut v)
+            p.finish()
+        }
         y += h
     }
-    leave_room("below", mut room, mut v)
+    leave_room("below", mut left, y, mut v)
     y - at.y
 }
 

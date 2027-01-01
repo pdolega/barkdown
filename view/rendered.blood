@@ -1,7 +1,8 @@
 /// Rendered blocks. Every row of text drawn is also noted in block coordinates,
 /// so a click finds the same text again. Of a tall block only the part near the visible
 /// part of the page is drawn: what is outside it is laid out all the same, as its height
-/// counts, and leaves room.
+/// counts, and leaves room. That room is the difference of two places, as heights added
+/// up one by one come out otherwise further down the page.
 namespace shrike.view
 
 priv const CODE_PAD_X: f32 = 16.0
@@ -25,6 +26,11 @@ struct Pen {
     part: (f32, f32) = shrike.state.WHOLE
     /// Lays out and notes, but draws nothing.
     is_dry: bool = false
+    /// Draws what was laid out and noted just before. How tall its parts are is in `sizes`,
+    /// in the order they come, and the next one is at `size`.
+    is_noted: bool = false
+    sizes: Vec<Size> = []
+    size: u64 = 0
     /// Notes the rows outside of `part`, too.
     keeps_rows: bool = false
     /// Otherwise only the last ones above it and the first ones below it, where a click
@@ -34,13 +40,31 @@ struct Pen {
     has_rows: bool = false
 }
 
-/// Whether some of what is `h` tall at `y` is to be drawn.
-fn Pen.is_near(p: Pen, y: f32, h: f32) -> bool { !p.is_dry && y + h > p.part.0 && y < p.part.1 }
+/// A part of a block that was measured: how tall it is, how many tasks come before its end,
+/// and which size comes after those of its own parts.
+@derive(Copy)
+struct Size { h: f32, tasks: u64, next: u64 }
+
+/// What to do with a part of a block.
+@derive(Copy)
+enum Step {
+    /// Nothing: it is so tall.
+    Skip(f32)
+    Draw
+    /// Lay it out, to know whether it has to be drawn. Before it came so many tasks.
+    Measure(u64)
+    /// Lay it out and keep its size there.
+    Keep(u64)
+}
+
+/// Whether what is `h` tall at `y` is in the part to draw.
+fn Pen.is_near(p: Pen, y: f32, h: f32) -> bool { y + h > p.part.0 && y < p.part.1 }
 
 fn Pen.note(mut p: Pen, move row: shrike.layout.RenderedRow) {
+    if p.is_noted { return }
     p.has_rows = true
     let end = row.y + row.h
-    if p.keeps_rows || end > p.part.0 && row.y < p.part.1 { return p.rows.push(move row) }
+    if p.keeps_rows || p.is_near(row.y, row.h) { return p.rows.push(move row) }
     if end <= p.part.0 {
         let last = if p.above.is_empty() { std.f32.MIN } else { p.above[0].y + p.above[0].h }
         if end > last { p.above.clear() }
@@ -60,52 +84,61 @@ fn Pen.take_rows(mut p: Pen) -> Vec<shrike.layout.RenderedRow> {
     out
 }
 
-/// What a pen had noted before it went on without drawing.
-struct Ahead {
-    tasks: u64
-    rows: u64
-    diagrams: u64
-    has_rows: bool
-    above: Vec<shrike.layout.RenderedRow>
-}
-
-/// Comes before what starts at `y`. When that is outside of the part to draw, the pen only
-/// measures it: of what starts above, its height tells whether it reaches into the part,
-/// see `is_needed`. Else this leaves the `room` of what was not drawn before it.
-fn Pen.look_ahead(mut p: Pen, y: f32, mut room: f32, mut v: ui.View<Msg>) -> Option<Ahead> {
-    if p.is_dry { return .None }
-    if y >= p.part.0 && y < p.part.1 {
-        leave_room("above", mut room, mut v)
-        return .None
+/// Comes before a part that starts at `y`. Nothing was drawn from `left` on.
+fn Pen.start(mut p: Pen, y: f32, mut left: Option<f32>, mut v: ui.View<Msg>) -> Step {
+    if p.is_dry {
+        p.sizes.push(Size { h: 0.0, tasks: 0, next: 0 })
+        return .Keep(p.sizes.len() - 1)
     }
-    p.is_dry = true
-    .Some(Ahead { tasks: p.tasks, rows: p.rows.len(), diagrams: p.diagrams.len(), has_rows: p.has_rows, above: p.above.clone() })
-}
-
-/// Comes after it, now that it is known to be `h` tall. True when it has to be drawn after
-/// all, as if it had not been measured. Else its height is added to the `room`.
-fn Pen.is_needed(mut p: Pen, move ahead: Option<Ahead>, y: f32, h: f32, mut room: f32, mut v: ui.View<Msg>) -> bool {
-    let .Some(was) = move ahead else { return false }
-    p.is_dry = false
-    if !p.is_near(y, h) {
-        room += h
-        return false
+    if p.is_noted {
+        let size = p.sizes[p.size]
+        if !p.is_near(y, size.h) {
+            p.size = size.next
+            p.tasks = size.tasks
+            left = .Some(left ?? y)
+            return .Skip(size.h)
+        }
+        p.size += 1
+    } else if y < p.part.0 || y >= p.part.1 {
+        // Of what starts above the part to draw, its height tells whether it reaches there.
+        p.is_dry = true
+        p.sizes.clear()
+        return .Measure(p.tasks)
     }
-    p.tasks = was.tasks
-    p.rows.truncate(was.rows)
-    p.diagrams.truncate(was.diagrams)
-    p.has_rows = was.has_rows
-    p.above = move was.above
-    // It starts above the part, so nothing before it was below.
-    p.below.clear()
-    leave_room("above", mut room, mut v)
-    true
+    leave_room("above", mut left, y, mut v)
+    .Draw
 }
 
-/// Leaves the `room` of what was not drawn.
-fn leave_room(name: str, mut room: f32, mut v: ui.View<Msg>) {
-    if room > 0.0 { v.spacer(name, .Fill, .Fixed(room)) }
-    room = 0.0
+/// Comes after the part, which is `h` tall. True when it was only measured and has to be
+/// drawn now, with `finish` after that.
+fn Pen.has_to_draw(mut p: Pen, step: Step, y: f32, h: f32, mut left: Option<f32>, mut v: ui.View<Msg>) -> bool {
+    match step {
+        .Skip(_) | .Draw => false
+        .Keep(k) => {
+            p.sizes[k] = Size { h, tasks: p.tasks, next: p.sizes.len() }
+            false
+        }
+        .Measure(tasks) => {
+            p.is_dry = false
+            if !p.is_near(y, h) {
+                left = .Some(left ?? y)
+                return false
+            }
+            leave_room("above", mut left, y, mut v)
+            p.is_noted = true
+            p.size = 0
+            p.tasks = tasks
+            true
+        }
+    }
+}
+
+fn Pen.finish(mut p: Pen) { p.is_noted = false }
+
+/// Leaves room down to `y` when nothing was drawn from `left` on.
+fn leave_room(name: str, mut left: Option<f32>, y: f32, mut v: ui.View<Msg>) {
+    if left is .Some(from) && y > from { v.spacer(name, .Fill, .Fixed(y - from)) }
+    left = .None
 }
 
 /// Where a node draws inside its block, and how its text sits.
@@ -176,15 +209,18 @@ fn Pen.render(mut p: Pen, node: shrike.blocks.Node, at: Spot, mut v: ui.View<Msg
 /// `gap`, or what each two ask for.
 priv fn Pen.render_all(mut p: Pen, nodes: Vec<shrike.blocks.Node>, gap: Option<f32>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let y = at.y
-    let room: f32 = 0.0
+    let left: Option<f32> = .None
     for i in 0..nodes.len() {
         let after = if i + 1 == nodes.len() { 0.0 } else { gap ?? shrike.layout.space_between(nodes[i].kind(), nodes[i + 1].kind(), p.app.look().scale) }
-        let ahead = p.look_ahead(y, mut room, mut v)
-        let h = p.render_one(i, nodes[i], after, Spot { y, ..at }, mut v)
-        if p.is_needed(move ahead, y, h, mut room, mut v) { h = p.render_one(i, nodes[i], after, Spot { y, ..at }, mut v) }
+        let step = p.start(y, mut left, mut v)
+        let h = if step is .Skip(known) { known } else { p.render_one(i, nodes[i], after, Spot { y, ..at }, mut v) }
+        if p.has_to_draw(step, y, h, mut left, mut v) {
+            let _ = p.render_one(i, nodes[i], after, Spot { y, ..at }, mut v)
+            p.finish()
+        }
         y += h
     }
-    leave_room("below", mut room, mut v)
+    leave_room("below", mut left, y, mut v)
     y - at.y
 }
 
@@ -236,15 +272,18 @@ priv fn Pen.render_list(mut p: Pen, items: Vec<shrike.blocks.Item>, ordered: boo
     if items.any({ item => !(item.task is .None) }) { indent = std.num.max(indent, space + TASK_W) }
     let marks = Marks { start: if ordered { .Some(start) } else { .None }, indent, gap: (if tight { shrike.layout.ITEM_SPACE } else { shrike.layout.SPACE }) * look.scale, font }
     let y = at.y
-    let room: f32 = 0.0
+    let left: Option<f32> = .None
     for i in 0..n {
         let after = if i + 1 < n { marks.gap } else { 0.0 }
-        let ahead = p.look_ahead(y, mut room, mut v)
-        let h = p.render_item(i, items[i], marks, after, Spot { y, ..at }, mut v)
-        if p.is_needed(move ahead, y, h, mut room, mut v) { h = p.render_item(i, items[i], marks, after, Spot { y, ..at }, mut v) }
+        let step = p.start(y, mut left, mut v)
+        let h = if step is .Skip(known) { known } else { p.render_item(i, items[i], marks, after, Spot { y, ..at }, mut v) }
+        if p.has_to_draw(step, y, h, mut left, mut v) {
+            let _ = p.render_item(i, items[i], marks, after, Spot { y, ..at }, mut v)
+            p.finish()
+        }
         y += h
     }
-    leave_room("below", mut room, mut v)
+    leave_room("below", mut left, y, mut v)
     y - at.y
 }
 
@@ -303,24 +342,26 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<shrike.blocks.Run>, bold: bool, size: f
     let fitted = shrike.layout.split_wide(move pieces, at.width) { t, style => v.measure_text(t, font_for(style, look, size)) }
     let lines = shrike.layout.wrap(move fitted, at.width, .Trim)
     let y = at.y
-    let room: f32 = 0.0
+    let left: Option<f32> = .None
     let i: u64 = 0
     for line in move lines {
         let spare = std.num.max(at.width - shrike.layout.width_of(line), 0.0)
         let inset: f32 = match at.align { .Right => spare, .Center => spare / 2.0, _ => 0.0 }
         // A line with a picture is as tall as the picture.
         let h = line.fold(text_h) { h, piece => std.num.max(h, piece.h) }
-        if p.is_near(y, h) {
-            leave_room("above", mut room, mut v)
+        if p.is_dry || !p.is_near(y, h) {
+            left = .Some(left ?? y)
+        } else {
+            leave_room("above", mut left, y, mut v)
             v.row_ix(i, ui.Box { h: .Fixed(h), align: if h > text_h { .End } else { .Start } }) { mut v =>
                 render_line(line, ui.Rect.new(inset, h - text_h, at.width, text_h), size, at.quiet, look, mut v)
             }
-        } else { room += h }
+        }
         p.note(shrike.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: move line, serif: look.serif })
         y += h
         i += 1
     }
-    if !p.is_dry { leave_room("below", mut room, mut v) }
+    if !p.is_dry { leave_room("below", mut left, y, mut v) }
     y - at.y
 }
 
@@ -396,7 +437,8 @@ fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, language: str, note: 
     let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: CODE_CORNER, clip_children: true })
     let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + top + shrike.layout.CODE_PAD_Y, width, ..at }
     let is_dry = p.is_dry
-    if !is_dry { tint_rows(mut rows, { r => p.is_near(inner.y + r.y, r.h) }, body, language, look, mut v) }
+    // Also when not drawn, as clicks know a text by the stretches it is in.
+    tint_rows(mut rows, { r => p.is_near(inner.y + r.y, r.h) }, body, language, look, mut v)
     let h: f32 = 0.0
     noting_in(is_dry, mut v, { mut v => v.open_col("code", ui.Box { w: .Fixed(at.width), style: shell }) }) { mut v =>
         if top > 0.0 && !is_dry { draw_strip(language, if picks { .Some(p.block) } else { .None }, .None, look, mut v) }
@@ -422,11 +464,11 @@ priv fn Pen.render_raw(mut p: Pen, text: str, lines: Vec<u64>, at: Spot, mut v: 
     h
 }
 
-/// Draws source rows in one plain ink and returns their height. `lines` is where
+/// Draws source rows, what has no colour of its own in `ink`, and returns their height. `lines` is where
 /// each source line starts in the block.
 priv fn Pen.render_rows(mut p: Pen, move rows: Vec<shrike.layout.SourceRow>, lines: Vec<u64>, ink: ui.Color, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let end: f32 = 0.0
-    let room: f32 = 0.0
+    let left: Option<f32> = .None
     // The next source line, and where the text of the row is in the document.
     let line: u64 = 0
     let from: u64 = 0
@@ -441,14 +483,16 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<shrike.layout.SourceRow>, lin
         shrike.layout.place_from(mut r.pieces, 0, from)
         from += r.end - r.start
         end = r.y + r.h
-        if p.is_near(at.y + r.y, r.h) {
-            leave_room("above", mut room, mut v)
+        if p.is_dry || !p.is_near(at.y + r.y, r.h) {
+            left = .Some(left ?? at.y + r.y)
+        } else {
+            leave_room("above", mut left, at.y + r.y, mut v)
             draw_code_row(i, r, ink, p.app.look(), mut v)
-        } else { room += r.h }
+        }
         p.note(shrike.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: move r.pieces, at: from })
         i += 1
     }
-    if !p.is_dry { leave_room("below", mut room, mut v) }
+    if !p.is_dry { leave_room("below", mut left, at.y + end, mut v) }
     end
 }
 

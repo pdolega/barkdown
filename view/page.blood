@@ -204,16 +204,20 @@ priv fn draw_blocks(app: shrike.state.App, width: f32, top: f32, mut drawn: Vec<
     let gaps: u64 = 0
     let editor = edited_blocks(app.file())
     let reach = app.file().page.reach_down(editor)
-    for k in app.file().page.unmeasured(n, editor) { reach.learn(app.file().page, k, measure_rendered(app, k, width, mut v)) }
+    let gap: Option<u64> = if !app.is_reading() && app.file().doc.editor is .Some(e) && e.is_gap() { .Some(e.block) } else { .None }
+    for k in app.file().page.unmeasured(n, if gap is .None { editor } else { .None }) {
+        reach.expect(app.file().page, k, measure_rendered(app, k, width, mut v) + if gap == .Some(k) { app.file().page.gap_height } else { 0.0 })
+    }
     while i < n {
         if !app.is_reading() && app.file().doc.editor is .Some(e) && e.block == i {
             // The gap is the space after its block, which itself renders.
             let part: Option<(f32, f32)> = if e.is_gap() { .Some(reach.part(app.file().page)) } else { .None }
             let h: f32 = if part is .Some(near) { draw_rendered(app, i, width, near, mut diagrams, mut v).1 } else { 0.0 }
             let first = drawn.len()
-            h += draw_edited(app, e, width, mut drawn, mut v)
+            let edited = draw_edited(app, e, width, mut drawn, mut v)
+            h += edited
             for d in drawn[first..] { reach.learn(app.file().page, d.ix, d.height) }
-            drawn.push(shrike.state.Drawn { ix: i, height: h, editor, part })
+            drawn.push(shrike.state.Drawn { ix: i, height: h, editor, part, gap: edited })
             if e.last_block() == i { reach.learn(app.file().page, i, h) }
             reach.pass(h.to_f64())
             y += h
@@ -284,22 +288,26 @@ priv fn measure_rendered(app: shrike.state.App, ix: u64, width: f32, mut v: ui.V
 /// at the character under the pointer.
 /// While reading, it answers its rows and height, and the column takes clicks.
 priv fn draw_rendered(app: shrike.state.App, ix: u64, width: f32, part: (f32, f32), mut diagrams: Vec<shrike.state.CachedDiagram>, mut v: ui.View<Msg>) -> (Vec<shrike.layout.RenderedRow>, f32) {
-    // What is marked may be anywhere in it.
-    let ink = Pen { app, block: ix, part, keeps_rows: is_marked(app, ix) }
+    // What is marked may be anywhere in it, and a selection may be dragged to anywhere.
+    let marked = is_marked(app, ix)
+    let is_dragged = app.is_reading() && app.file().dragging
+    let ink = Pen { app, block: ix, part, keeps_rows: marked || is_dragged }
     let space = space_after(app, ix)
     let node = app.file().doc.node(ix)
     let h: f32 = 0.0
     // The space between blocks is the block's own bottom padding, so a click
     // there lands in the block above instead of in a dead strip.
     noting(v.open_col_ix(ix, ui.Box { w: .Fill, pad: ui.Insets { bottom: space } }), mut v) { mut v =>
-        if !ink.keeps_rows {
+        if !marked {
             h = ink.render(node, Spot { width }, mut v)
         } else {
             noting(v.open_stack("marked", ui.Box { w: .Fill, h: .Hug }), mut v) { mut v =>
                 noting(v.open_col("body", ui.Box { w: .Fill }), mut v) { mut v => h = ink.render(node, Spot { width }, mut v) }
                 draw_marks(app, ix, ink.rows, part, mut v)
-                ink.keeps_rows = false
-                for row in move ink.take_rows() { ink.note(move row) }
+                if !is_dragged {
+                    ink.keeps_rows = false
+                    for row in move ink.take_rows() { ink.note(move row) }
+                }
             }
         }
     }

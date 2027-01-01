@@ -14,8 +14,10 @@ pub struct Reach {
     y: f64
     pinned: f64
     last: f64
-    /// The blocks that were measured before the first one was drawn, and how tall they are.
+    /// The blocks that were measured before the first one was drawn, from the top on, how
+    /// tall they are, and how many of them the way down went past.
     known: Vec<(u64, f32)> = []
+    passed: u64 = 0
 }
 
 /// The start of the way down, with this `editor` on the page.
@@ -25,26 +27,37 @@ pub fn Page.reach_down(p: Page, editor: Option<Edited>) -> Reach {
 }
 
 /// The blocks to measure before any is drawn: where the visible part is hangs on how tall
-/// those down to the pinned place are, and of these that is only a guess. The document has
-/// `n` blocks, which may be fewer than when the page was planned.
-pub fn Page.unmeasured(p: Page, n: u64, editor: Option<Edited>) -> Vec<u64> {
+/// those down to the pinned place are, and of these that is only a guess. Not those that
+/// show their `source`. The document has `n` blocks, which may be fewer than when the page
+/// was planned.
+pub fn Page.unmeasured(p: Page, n: u64, source: Option<Edited>) -> Vec<u64> {
     let out: Vec<u64> = []
     let .Some(pin) = p.pin else { return out }
-    for (a, b) in p.drawn { for i in a..std.num.min(std.num.min(b, n), pin.block + 1) { if !p.measured[i] && !(editor is .Some(e) && e.has(i)) { out.push(i) } } }
+    for (a, b) in p.drawn { for i in a..std.num.min(std.num.min(b, n), pin.block + 1) { if !p.measured[i] && !(source is .Some(e) && e.has(i)) { out.push(i) } } }
     out
 }
 
-/// Block `i` is `height` tall, drawn or only measured.
+/// Block `i`, not drawn yet, will be `height` tall. They come from the top on.
+pub fn Reach.expect(mut r: Reach, p: Page, i: u64, height: f32) {
+    if p.version == 0 || i >= p.heights.len() { return }
+    r.correct(p, i, p.height_of(i, r.editor), height.to_f64())
+    r.known.push((i, height))
+}
+
+/// Block `i` was drawn `height` tall. They come from the top on.
 pub fn Reach.learn(mut r: Reach, p: Page, i: u64, height: f32) {
     if p.version == 0 || i >= p.heights.len() { return }
-    let was = if r.known.find({ k => k.0 == i }) is .Some(k) { k.1.to_f64() } else { p.height_of(i, r.editor) }
-    let now = height.to_f64()
+    while r.passed < r.known.len() && r.known[r.passed].0 < i { r.passed += 1 }
+    let was = if r.passed < r.known.len() && r.known[r.passed].0 == i { r.known[r.passed].1.to_f64() } else { p.height_of(i, r.editor) }
+    r.correct(p, i, was, height.to_f64())
+}
+
+priv fn Reach.correct(mut r: Reach, p: Page, i: u64, was: f64, now: f64) {
     if now == was { return }
     if p.pin is .Some(pin) {
         if pin.block > i { r.pinned += now - was } else if pin.block == i { r.pinned += pin.above_in(now) - pin.above_in(was) }
     }
     r.last += now - was
-    r.known.push((i, height))
 }
 
 /// Goes on below what is `height` tall.
