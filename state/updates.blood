@@ -123,22 +123,25 @@ priv const LONGEST_PAUSE: u64 = 24 * HOUR
 
 /// Whether it is time to ask for a newer version, which is every so many `hours`.
 pub fn UpdateMemory.is_due(m: UpdateMemory, now: u64, hours: u64) -> bool {
-    if m.failures > 0 { return now >= m.wait_until || m.wait_until - now > LONGEST_PAUSE }
+    if m.wait_until > 0 { return now >= m.wait_until || m.wait_until - now > LONGEST_PAUSE }
     // A clock that went back must not keep it waiting for years.
     now < m.checked || now - m.checked >= hours * HOUR
 }
 
+/// GitHub has answered. Whether the files can be had as well shows later, so the trouble
+/// so far still counts.
 pub fn UpdateMemory.answered(mut m: UpdateMemory, now: u64) {
     m.checked = now
     m.wait_until = 0
-    m.failures = 0
 }
 
-/// Something went wrong: waits longer each time, and as long as GitHub wants.
+/// Something went wrong: waits longer each time, and as long as GitHub wants, also when the
+/// user asks in between.
 pub fn UpdateMemory.stumbled(mut m: UpdateMemory, now: u64, wanted: u64 = 0) {
     let pause = PAUSES[std.num.min(m.failures, PAUSES.len() - 1)]
     m.failures += 1
-    m.wait_until = now + std.num.min(std.num.max(pause, wanted), LONGEST_PAUSE)
+    let until = now + std.num.min(std.num.max(pause, wanted), LONGEST_PAUSE)
+    if m.wait_until < until || m.wait_until - now > LONGEST_PAUSE { m.wait_until = until }
 }
 
 pub fn UpdateMemory.refuse(mut m: UpdateMemory, version: str) { if !m.refused.contains(version) { m.refused.push(version.clone()) } }
@@ -199,12 +202,17 @@ pub struct Updates {
     pub wish: Option<UpdateWish> = .None
     /// The user asked, so the footer tells how it goes. Else all of it is silent.
     pub is_asked: bool = false
-    /// They want it installed as soon as it is here.
-    pub is_wanted: bool = false
-    /// What went wrong, for `.Failed`.
+    /// The version that they want installed as soon as it is here: only the one they saw.
+    pub wanted: str = ""
+    /// What went wrong, for `.Failed`, and with which version when they wanted that.
     pub trouble: str = ""
-    /// Why this copy cannot be replaced and what to do about that, in a bar.
+    pub failed: str = ""
+    /// Why this copy cannot be replaced and what to do about that, in a bar; and the same
+    /// for a narrow window.
     pub advice: str = ""
+    pub short_advice: str = ""
+    /// What the user has given up for the update, see `Leaving.dropped`.
+    pub dropped: Vec<(u64, u64)> = []
     /// When the veil came down, by the clock of the window.
     pub since: u64 = 0
     /// The unpacked new app, ready to take this one's place.
@@ -231,8 +239,19 @@ pub fn Updates.newer(u: Updates) -> Option<str> {
     if newest.is_after(running) && !u.memory.refused.contains(u.memory.version) { .Some(newest.text()) } else { .None }
 }
 
-/// All the saving is done: the update goes ahead.
-pub fn Updates.lower_veil(mut u: Updates) {
+/// Whether the newest version is the one that the user wants.
+pub fn Updates.is_wanted(u: Updates) -> bool { !u.wanted.is_empty() && u.wanted == u.memory.version }
+
+/// Tells why this copy cannot be replaced; `place` is what `Courier.place` answers.
+pub fn Updates.advise(mut u: Updates, place: u32) {
+    let (long, short) = advice_for(place)
+    u.advice = long
+    u.short_advice = short
+}
+
+/// All the saving is done, or `dropped`: the update goes ahead.
+pub fn Updates.lower_veil(mut u: Updates, dropped: Vec<(u64, u64)>) {
+    u.dropped = [d for d in dropped]
     u.errand = .Unpack
     u.percent = 0
     u.since = 0
@@ -243,7 +262,8 @@ pub fn Updates.lower_veil(mut u: Updates) {
 pub fn Updates.lift_veil(mut u: Updates) {
     u.errand = .None
     u.staged = ""
-    u.is_wanted = false
+    u.is_asked = false
+    u.wanted = ""
 }
 
 /// The same before it was done.
@@ -281,16 +301,20 @@ pub fn Updates.step_name(u: Updates) -> str {
     if !u.staged.is_empty() { "Restarting into ${u.memory.version}…" } else if u.percent < 35 { "Verifying Ed25519 signature…" } else { "Staging Shrike ${u.memory.version}…" }
 }
 
-/// What to tell a user whose copy cannot be replaced, by what `Courier.place` answers.
-/// "" when it can.
-pub fn advice_for(place: u32) -> str {
+/// macOS did not let it, which only shows when it is tried.
+pub const FORBIDDEN: u32 = 7
+
+/// What to tell a user whose copy cannot be replaced, by what `Courier.place` answers, and
+/// the same in a few words. "" when it can.
+pub fn advice_for(place: u32) -> (str, str) {
     match place {
-        0 => ""
-        1 => "Only Shrike.app can update itself. Get the new version from the release page."
-        2 | 3 => "To update, quit Shrike and move it to the Applications folder."
-        4 => "Shrike cannot be replaced on this disk. Quit it and move it to Applications."
-        5 => "Shrike needs permission to replace this copy."
-        _ => "This copy was moved or replaced. Quit Shrike and open it again to update."
+        0 => ("", "")
+        1 => ("Only Shrike.app can update itself. Get the new version from the release page.", "Get it from the release page")
+        2 | 3 => ("To update, quit Shrike and move it to the Applications folder.", "Move Shrike to Applications")
+        4 => ("Shrike cannot be replaced on this disk. Quit it and move it to Applications.", "Move Shrike to Applications")
+        5 => ("Shrike needs permission to replace this copy.", "No permission to replace it")
+        7 => ("macOS did not let Shrike replace itself: see Privacy & Security > App Management.", "See App Management settings")
+        _ => ("This copy was moved or replaced. Quit Shrike and open it again to update.", "Quit Shrike and open it again")
     }
 }
 
@@ -359,6 +383,16 @@ pub fn App.session(app: App, token: str, now: u64) -> Session {
 pub fn Session.parse(text: str, token: str, now: u64) -> Option<Session> {
     let s = std.json.decode<Session>(text) ?? return .None
     if token.is_empty() || s.token != token || now < s.created || now - s.created > SESSION_AGE { .None } else { .Some(move s) }
+}
+
+/// Adds the file at `path`, which was opened on the way out, and has it shown.
+pub fn Session.add(mut s: Session, path: str, reading: bool) {
+    if s.files.find_index({ f => f.path == path }) is .Some(ix) {
+        s.active = ix
+        return
+    }
+    s.active = s.files.len()
+    s.files.push(SessionFile { path: path.clone(), reading, anchor: .None, caret: .None, at: 0, above: -UPMOST })
 }
 
 /// Puts the files that could be opened again to where they were.

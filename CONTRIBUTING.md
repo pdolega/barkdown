@@ -60,7 +60,9 @@ What Blood's `ui` package does not offer on macOS is in `app/mac.m`: the added m
 `app/updates.blood` takes one step each turn of the loop: ask GitHub, fetch the three files of the newest release, check them, and after the user's click unpack the app and have it take over. What is decided on the way is in `state/updates.blood`, and all it needs of the Mac goes through `Courier`, for which the tests have one of their own. `app/updates.m` does the rest: the transfers, the checks and changing places.
 
 - The app takes only what is signed with the key whose public half is in `app/update_key.h`. The signature is checked by [Monocypher](https://monocypher.org) 4.0.3 in `app/monocypher`, whose files are kept as they come.
-- The running app cannot replace itself, so it starts its own program once more as an installer. That waits for it to end, lets both apps change places and starts the new one. The old one goes only when the new one has said that its window is up; otherwise it comes back.
+- The running app cannot replace itself, so it starts its own program once more as an installer. That waits for it to end, lets both apps change places and starts the new one. The old one goes only when the new one has said that its window is up; otherwise it comes back. If the installer itself is ended in between, like by a power cut, nothing brings the old one back: it is then in a hidden folder `.Shrike-update-…` beside the app.
+- Nothing is let go before the last moment: just before the restart everything unsaved is looked at once more, and files that come in under the splash go along to the new version.
+- The signature is there against what comes over the network. Another program of the same user can change the app itself, and an updater cannot prevent that.
 - Only a released build looks for updates, so a build of your own never replaces itself.
 
 ## Where new things go
@@ -127,6 +129,7 @@ A repository needs this once:
 
 - **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** is on.
 - The secret `SHRIKE_UPDATE_SIGNING_KEY` has the private key for updates: 64 hex digits, as `openssl rand -hex 32` makes them. `./sign-update.sh public` prints the public half for `app/update_key.h`. Keep a copy, because GitHub does not show it again. With another key, every copy that is installed by then refuses all later updates.
+- The tag has to be on `main`, or the workflow does not sign.
 - The tag of the version in `.release-please-manifest.json` exists, so that the next changelog starts after it.
 
 The checks of release-please's own pull request wait until you approve them in it, because GitHub holds what its token starts.

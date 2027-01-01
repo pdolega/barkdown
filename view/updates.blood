@@ -43,7 +43,7 @@ priv fn draw_advice(app: shrike.state.App, mut v: ui.View<Msg>) {
         let (show, page, close) = if is_narrow { ("Show", "Releases", "✕") } else { ("Show in Finder", "Release page", "Close") }
         let buttons = v.measure_text("${show}${page}${close}", font) + 3.0 * 12.0 + 4.0 * 8.0
         let cells = cells_in(v.vp().w - 2.0 * SIDE_PAD - buttons, font, mut v)
-        v.text("what", ui.tokens.fit(app.updates.advice, cells, .Right), v.style(ui.Style { color: .Some(paper(look.light)), font }))
+        v.text("what", ui.tokens.fit(if is_narrow { app.updates.short_advice } else { app.updates.advice }, cells, .Right), v.style(ui.Style { color: .Some(paper(look.light)), font }))
         v.space()
         button("show", show, Msg.Update(.ShowApp), action, mut v)
         button("page", page, Msg.Update(.ShowRelease), action, mut v)

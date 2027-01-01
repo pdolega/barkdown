@@ -85,7 +85,7 @@ priv fn start() needs { Mac, Courier, ui.WindowHost, std.sys.Fs, std.sys.Env, ui
     // One for each config: another config is another setup, with its own window.
     let name = std.bytes.of_str("local.shrike.${shrike.paths.short_hash(config)}")
     // Two started at once: the other one was faster.
-    if Mac.hand_over(name, packed) || !Mac.listen(name) && Mac.hand_over(name, packed) { return arrive_elsewhere(mut app, args) }
+    if Mac.hand_over(name, packed) || !Mac.listen(name) && Mac.hand_over(name, packed) { return arrive_elsewhere(app, args) }
     if Mac.detach() { return }
     Mac.find_assets()
     app.home = home
@@ -113,9 +113,12 @@ pub fn start_page() -> shrike.state.App {
     app
 }
 
-/// Opens what later launches and Finder gave, if that was anything.
+/// What later launches and Finder gave.
+priv fn handed_paths() -> Vec<str> needs { Mac } { text_from(Mac.handed_len()) { mut out => Mac.take_handed(mut out) }.split("\0").filter { p => !p.is_empty() } }
+
+/// Opens that, if it was anything.
 priv fn open_handed(mut app: shrike.state.App) needs { Mac, std.sys.Fs } {
-    let paths = text_from(Mac.handed_len()) { mut out => Mac.take_handed(mut out) }.split("\0").filter { p => !p.is_empty() }
+    let paths = handed_paths()
     if !paths.is_empty() { open_all(mut app, paths) }
     Mac.come_forward()
 }

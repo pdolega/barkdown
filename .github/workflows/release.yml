@@ -58,6 +58,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # What is signed below is installed by every copy, so it has to come from main.
+      - name: Check that the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::The tag is on a commit that is not on main."
+            exit 1
+          fi
+
       - uses: ./.github/actions/verify
 
       - name: Build and pack

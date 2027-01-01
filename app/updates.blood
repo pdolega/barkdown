@@ -39,7 +39,7 @@ pub service Courier {
     fn token() -> str
     /// Has the app at `staged` take this one's place once this one has ended. False when
     /// that could not be started.
-    fn install(staged: str, token: str) -> bool
+    fn install(staged: str, token: str, from: str, to: str) -> bool
     fn discard(staged: str)
     /// Tells the installer that this version is up.
     fn say_updated(token: str)
@@ -58,7 +58,7 @@ extern service Updater {
     fn place(version: [u8]) -> u32 = "shrike_place"
     fn app_path(mut out: [u8]) -> u64 = "shrike_app_path"
     fn token(mut out: [u8]) -> u64 = "shrike_token"
-    fn install(staged: [u8], token: [u8]) -> bool = "shrike_install"
+    fn install(staged: [u8], token: [u8], from: [u8], to: [u8]) -> bool = "shrike_install"
     fn discard(staged: [u8]) = "shrike_discard"
     fn say_updated(token: [u8]) = "shrike_say_updated"
     /// True when this process was only there to change the places of two apps, and is done.
@@ -79,7 +79,7 @@ layer MacCourier: Courier needs { Updater } {
     fn place(version: str) -> u32 { Updater.place(std.bytes.of_str(version)) }
     fn app_path() -> str { native_app_path() }
     fn token() -> str { native_token() }
-    fn install(staged: str, token: str) -> bool { Updater.install(std.bytes.of_str(staged), std.bytes.of_str(token)) }
+    fn install(staged: str, token: str, from: str, to: str) -> bool { Updater.install(std.bytes.of_str(staged), std.bytes.of_str(token), std.bytes.of_str(from), std.bytes.of_str(to)) }
     fn discard(staged: str) { Updater.discard(std.bytes.of_str(staged)) }
     fn say_updated(token: str) { Updater.say_updated(std.bytes.of_str(token)) }
 }
@@ -142,26 +142,39 @@ pub fn arrive(mut app: shrike.state.App, args: Vec<str>, session: Option<shrike.
     let .Some((how, token)) = arrival(args) else { return }
     if how == 0 { app.updates.token = move token }
     let .Some(s) = session else { return }
-    std.sys.Fs.remove(app.updates.session_path) ?? ()
+    // A file that could not be opened comes first.
+    let trouble = if app.status is "" | "Opened" { "" } else { "${app.status}; " }
     app.resume(s)
-    let running = if app.updates.running is .Some(v) { v.text() } else { "" }
+    let running = running_text(app)
     if how == 0 {
-        app.status = "Updated to ${running}"
+        // The session stays until the window is there: if it never is, the version before
+        // this one needs it.
+        app.status = "${trouble}Updated to ${running}"
         return
     }
-    app.status = "Update to ${s.to} failed, still on ${running}"
+    std.sys.Fs.remove(app.updates.session_path) ?? ()
+    app.updates.trouble = "Update to ${s.to} failed, still on ${running}"
+    app.status = "${trouble}${app.updates.trouble}"
     app.updates.offer = .Failed
-    app.updates.trouble = app.status.clone()
-    if how == 1 { app.updates.memory.refuse(s.to) } else { app.updates.advice = "macOS did not let Shrike replace itself: see Privacy & Security > App Management." }
+    app.updates.failed = s.to.clone()
+    if how == 1 { app.updates.memory.refuse(s.to) } else { app.updates.advise(shrike.state.FORBIDDEN) }
     save_memory(app)
 }
 
-/// The same when another Shrike runs already and has the files now: the installer waits for
-/// a sign, and the new version works.
-priv fn arrive_elsewhere(mut app: shrike.state.App, args: Vec<str>) needs { Courier, std.sys.Fs } {
-    let .Some((how, token)) = arrival(args) else { return }
-    if how == 0 { Courier.say_updated(token) }
-    std.sys.Fs.remove(app.updates.session_path) ?? ()
+/// The same when another Shrike runs already and has the files now. A new version has not
+/// shown then that it works, so it says nothing and the one before it comes back.
+priv fn arrive_elsewhere(app: shrike.state.App, args: Vec<str>) needs { std.sys.Fs } {
+    if arrival(args) is .Some((how, _)) && how != 0 { std.sys.Fs.remove(app.updates.session_path) ?? () }
+}
+
+/// Adds `paths`, which were given to this process on its way out, to what the new version
+/// opens.
+pub fn send_along(app: shrike.state.App, paths: Vec<str>) needs { std.sys.Fs } {
+    if paths.is_empty() { return }
+    let text = std.sys.Fs.read_text(app.updates.session_path) ?? return
+    let session = std.json.decode<shrike.state.Session>(text) ?? return
+    for path in paths { session.add(path, app.config.reading) }
+    write_private(app.updates.session_path, std.json.encode(session)) ?? ()
 }
 
 priv fn save_memory(app: shrike.state.App) needs { std.sys.Fs } {
@@ -184,6 +197,7 @@ pub fn step_updates(mut app: shrike.state.App, now_ns: u64) -> bool needs { Cour
     if !app.updates.token.is_empty() {
         // The window is there, so the version before this one may go.
         Courier.say_updated(std.mem.take(mut app.updates.token))
+        std.sys.Fs.remove(app.updates.session_path) ?? ()
         app.updates.told = .Some(now_ns)
     }
     if app.updates.told is .Some(since) && now_ns - since > TOLD_NS {
@@ -204,6 +218,12 @@ pub fn step_updates(mut app: shrike.state.App, now_ns: u64) -> bool needs { Cour
     }
     let .Some(_) = app.updates.running else { return changed }
     if app.updates.errand is .Unpack { return see_unpacked(mut app, now_ns) || changed }
+    if is_unwelcome(app) {
+        Courier.cancel()
+        app.updates.errand = .None
+        if app.config.updates is .Off && app.updates.offer is .Found { app.updates.offer = .None }
+        return true
+    }
     if !(app.updates.errand is .None) {
         let percent = Courier.percent()
         if app.updates.errand is .Fetch { part } && part == shrike.state.PARTS.len() - 1 && percent != app.updates.percent {
@@ -222,21 +242,34 @@ pub fn step_updates(mut app: shrike.state.App, now_ns: u64) -> bool needs { Cour
     look_by_itself(mut app, now_ns) || changed
 }
 
+/// Whether the settings, which may have been reloaded, do not allow what goes on by itself.
+priv fn is_unwelcome(app: shrike.state.App) -> bool {
+    if app.updates.is_asked || !app.updates.wanted.is_empty() { return false }
+    match app.config.updates {
+        .On => false
+        .Notify => app.updates.errand is .Fetch { .. }
+        .Off => !(app.updates.errand is .None)
+    }
+}
+
 /// Looks for a newer version when it is time to, unless the user does not want that.
 priv fn look_by_itself(mut app: shrike.state.App, now_ns: u64) -> bool needs { Courier, std.sys.Fs } {
     let since = app.updates.opened ?? now_ns
     app.updates.opened = .Some(since)
     if app.config.updates is .Off || app.leaving is .Some(_) || now_ns - since < FIRST_LOOK_NS { return false }
-    let now = Courier.clock()
-    if app.updates.memory.is_due(now, app.config.update_hours) {
-        ask(mut app)
-        return false
+    let is_due = app.updates.memory.is_due(Courier.clock(), app.config.update_hours)
+    if !std.mem.replace(mut app.updates.looked, true) {
+        // Found before the last quit, and maybe here already. What is not here is fetched
+        // only when it is still the newest.
+        tidy(app)
+        let may_fetch = !is_due && app.updates.memory.wait_until == 0
+        if app.updates.offer is .None && app.updates.newer() is .Some(_) && (may_fetch || has_all(app)) {
+            consider(mut app)
+            return true
+        }
     }
-    // Found before the last quit, and maybe here already.
-    if std.mem.replace(mut app.updates.looked, true) { return false }
-    tidy(app)
-    if app.updates.offer is .None && app.updates.memory.failures == 0 { consider(mut app) }
-    true
+    if is_due { ask(mut app) }
+    false
 }
 
 /// What the user asked for.
@@ -255,8 +288,16 @@ priv fn grant(mut app: shrike.state.App, wish: shrike.state.UpdateWish) needs { 
             // It goes on by itself once the question about unsaved text is answered.
             if app.leaving is .Some(_) { return }
             app.updates.is_asked = true
-            if wish is .Go { app.updates.is_wanted = true }
             app.updates.advice = ""
+            if wish is .Go {
+                let is_there = app.updates.offer is .Ready | .Found
+                // The version on the button, and not one that turns up meanwhile.
+                app.updates.wanted = if is_there { app.updates.memory.version.clone() } else { app.updates.failed.clone() }
+                if is_there && app.updates.errand is .Check {
+                    Courier.cancel()
+                    app.updates.errand = .None
+                }
+            }
             if !(app.updates.errand is .None) {
                 app.status = if app.updates.errand is .Check { "Checking for updates…" } else { "Downloading ${app.updates.memory.version}…" }
                 return
@@ -298,7 +339,6 @@ priv fn checked(mut app: shrike.state.App, answer: str) needs { Courier, std.sys
     let now = Courier.clock()
     let a = Answer.parse(answer)
     app.updates.errand = .None
-    app.updates.looked = true
     match a.status {
         304 => {}
         200 => {
@@ -328,16 +368,17 @@ priv fn no_answer(mut app: shrike.state.App, wait: u64 = 0) needs { Courier, std
 priv fn consider(mut app: shrike.state.App) needs { Courier, std.sys.Fs } {
     let .Some(version) = app.updates.newer() else {
         app.updates.offer = .None
+        worked(mut app)
         if app.updates.is_asked { app.status = "Shrike ${running_text(app)} is up to date" }
         return settle(mut app)
     }
     if app.updates.offer is .Ready {
-        if app.updates.is_wanted { return install(mut app) }
+        if app.updates.is_wanted() { return install(mut app) }
         if app.updates.is_asked { app.status = "Shrike ${version} is ready to install" }
         return settle(mut app)
     }
     app.updates.offer = .Found
-    if app.config.updates is .On || app.updates.is_wanted || has_all(app) { return obtain(mut app) }
+    if app.config.updates is .On || app.updates.is_wanted() || has_all(app) { return obtain(mut app) }
     if app.updates.is_asked { app.status = "Shrike ${version} is available" }
     settle(mut app)
 }
@@ -345,7 +386,14 @@ priv fn consider(mut app: shrike.state.App) needs { Courier, std.sys.Fs } {
 /// What the user asked for is done, so the next thing is silent again.
 priv fn settle(mut app: shrike.state.App) {
     app.updates.is_asked = false
-    app.updates.is_wanted = false
+    app.updates.wanted = ""
+}
+
+/// All went well, so the next trouble is the first.
+priv fn worked(mut app: shrike.state.App) needs { std.sys.Fs } {
+    if app.updates.memory.failures == 0 { return }
+    app.updates.memory.failures = 0
+    save_memory(app)
 }
 
 priv fn zip_path(app: shrike.state.App) -> str { "${app.updates.cache}/${shrike.state.zip_name(app.updates.memory.version)}" }
@@ -386,7 +434,10 @@ priv fn verified(mut app: shrike.state.App, answer: str) needs { Courier, std.sy
     app.updates.errand = .None
     if answer != "ok" { return stumble(mut app, answer) }
     app.updates.offer = .Ready
-    if app.updates.is_wanted { return install(mut app) }
+    worked(mut app)
+    // Those of the versions before it.
+    tidy(app)
+    if app.updates.is_wanted() { return install(mut app) }
     if app.updates.is_asked { app.status = "Shrike ${app.updates.memory.version} is ready to install" }
     settle(mut app)
 }
@@ -396,6 +447,7 @@ priv fn verified(mut app: shrike.state.App, answer: str) needs { Courier, std.sy
 priv fn stumble(mut app: shrike.state.App, word: str, wait: u64 = 0) needs { Courier, std.sys.Fs } {
     let version = app.updates.memory.version.clone()
     let is_asked = app.updates.is_asked
+    let is_wanted = app.updates.is_installing() || app.updates.is_wanted()
     app.updates.lift_veil()
     app.updates.offer = .None
     app.updates.memory.stumbled(Courier.clock(), wait)
@@ -404,6 +456,7 @@ priv fn stumble(mut app: shrike.state.App, word: str, wait: u64 = 0) needs { Cou
     save_memory(app)
     if is_asked {
         app.updates.offer = .Failed
+        app.updates.failed = if is_wanted { move version } else { "" }
         app.updates.trouble = shrike.state.trouble_for(word)
         app.status = app.updates.trouble.clone()
     }
@@ -424,11 +477,10 @@ priv fn tidy(app: shrike.state.App) needs { std.sys.Fs } {
 /// The user wants the version that is here. First comes what is not saved.
 priv fn install(mut app: shrike.state.App) needs { Courier, std.sys.Fs } {
     settle(mut app)
-    let advice = shrike.state.advice_for(Courier.place(running_text(app)))
-    if !advice.is_empty() {
-        app.updates.advice = move advice
-        return
-    }
+    // A file is being closed, or all of Shrike. The button is still there after that.
+    if app.leaving is .Some(_) { return }
+    app.updates.advise(Courier.place(running_text(app)))
+    if !app.updates.advice.is_empty() { return }
     if app.has_box() {
         app.close_boxes()
         app.files[app.active].scroll.wait_for_focus()
@@ -463,10 +515,23 @@ priv fn see_unpacked(mut app: shrike.state.App, now_ns: u64) -> bool needs { Cou
         return true
     }
     if now_ns - app.updates.since < (if app.scrollbar.wish.still { LEAST_STILL_VEIL_NS } else { LEAST_VEIL_NS }) { return false }
+    // Much can have happened meanwhile: something was pasted, a file is gone, or another
+    // Shrike has replaced this copy.
+    let leaving = shrike.state.Leaving { only: .None, asking: std.u64.MAX, dropped: [d for d in app.updates.dropped], for_update: true }
+    let place = Courier.place(running_text(app))
+    if place != 0 || next_unsafe(mut app, leaving) is .Some(_) {
+        Courier.discard(app.updates.staged)
+        app.updates.lift_veil()
+        if place != 0 { app.updates.advise(place) } else {
+            app.leaving = .Some(move leaving)
+            go_on_leaving(mut app)
+        }
+        return true
+    }
     let token = Courier.token()
     let session = app.session(token, Courier.clock())
     let is_written = (try write_private(app.updates.session_path, std.json.encode(session))).is_ok()
-    if !is_written || !Courier.install(app.updates.staged, token) {
+    if !is_written || !Courier.install(app.updates.staged, token, running_text(app), app.updates.memory.version) {
         Courier.discard(app.updates.staged)
         stumble(mut app, "disk")
         return true

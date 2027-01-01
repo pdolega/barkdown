@@ -13,9 +13,11 @@
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/file.h>
 #include <sys/event.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include "mac.h"
@@ -24,8 +26,9 @@
 
 static NSString *const BUNDLE_ID = @"local.shrike.editor";
 // Beside the app, so that it can take the app's place at once. What is in there goes
-// with it.
+// with it. The mark in it tells it from a folder that someone else has called so.
 static NSString *const WORK_PREFIX = @".Shrike-update-";
+static NSString *const WORK_MARK = @".made-by-shrike";
 // Far more than the app ever had, and little enough to read whole.
 enum { MOST_BYTES = 100 * 1024 * 1024 };
 
@@ -197,8 +200,9 @@ void shrike_cancel_job(void) {
 
 // Whether the zip at `path` is the one that its maker signed: "" or what is wrong. Beside
 // it are "….sha256" as `shasum` writes it and "….sig", the Ed25519 signature in Base64.
-// The sum only tells a broken transfer from a file that someone else has made.
-static NSString *check_zip(NSString *path, const uint8_t key[32]) {
+// The sum only tells a broken transfer from a file that someone else has made. `signed_zip`
+// gets what was checked, as the file may change after this.
+static NSString *check_zip(NSString *path, const uint8_t key[32], NSData **signed_zip) {
     NSDictionary *about = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
     if (!about || about.fileSize == 0 || about.fileSize > MOST_BYTES) return @"missing";
     NSData *zip = [NSData dataWithContentsOfFile:path];
@@ -215,6 +219,7 @@ static NSString *check_zip(NSString *path, const uint8_t key[32]) {
 
     NSData *signature = [[NSData alloc] initWithBase64EncodedString:[sig stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] options:0];
     if (signature.length != 64 || crypto_ed25519_check(signature.bytes, key, zip.bytes, zip.length) != 0) return @"signature";
+    if (signed_zip) *signed_zip = zip;
     return @"";
 }
 
@@ -224,7 +229,7 @@ void shrike_check(const uint8_t *path, size_t len) {
         ShrikeJob *mine = job = [ShrikeJob new];
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
             @autoreleasepool {
-                NSString *wrong = check_zip(zip, update_key);
+                NSString *wrong = check_zip(zip, update_key, NULL);
                 if ([wrong isEqualToString:@"signature"]) NSLog(@"The update %@ has a wrong signature and is not installed.", zip.lastPathComponent);
                 [mine finish:wrong.length ? wrong : @"ok"];
             }
@@ -237,6 +242,11 @@ static NSDictionary *info_of(NSString *app) {
 }
 
 static NSString *program_in(NSString *app) { return [app stringByAppendingPathComponent:@"Contents/MacOS/Shrike"]; }
+
+static bool is_version(NSString *app, NSString *version) {
+    NSDictionary *info = info_of(app);
+    return [info[@"CFBundleIdentifier"] isEqual:BUNDLE_ID] && [info[@"CFBundleShortVersionString"] isEqual:version];
+}
 
 // Whether `app` is a whole Shrike of just this version that runs here: "" or what is
 // wrong. An older one is signed as well, so the version is looked at too.
@@ -280,8 +290,7 @@ static uint32_t place_of(NSString *app, NSString *downloads, NSString *version) 
     // macOS runs an app that was downloaded and never moved from a copy that only it knows.
     if ([app containsString:@"/AppTranslocation/"]) return TRANSLOCATED;
     // Moved or replaced since it was started.
-    NSDictionary *info = info_of(app);
-    if (![info[@"CFBundleIdentifier"] isEqual:BUNDLE_ID] || ![info[@"CFBundleShortVersionString"] isEqual:version]) return REPLACED;
+    if (!is_version(app, version)) return REPLACED;
     if (downloads && [app.stringByResolvingSymlinksInPath hasPrefix:[downloads.stringByResolvingSymlinksInPath stringByAppendingString:@"/"]]) return DOWNLOADS;
     NSString *folder = app.stringByDeletingLastPathComponent;
     struct statfs disk;
@@ -301,10 +310,17 @@ uint32_t shrike_place(const uint8_t *version, size_t len) {
 
 // --- Unpacking ---------------------------------------------------------------
 
+// Whether `work` is a folder that an update has made.
+static bool is_work(NSString *work) {
+    struct stat at;
+    return [work.lastPathComponent hasPrefix:WORK_PREFIX] && lstat(work.fileSystemRepresentation, &at) == 0 && S_ISDIR(at.st_mode) && at.st_uid == getuid()
+        && lstat([work stringByAppendingPathComponent:WORK_MARK].fileSystemRepresentation, &at) == 0 && S_ISREG(at.st_mode);
+}
+
 // Removes the folder that `staged` was unpacked into, and nothing else.
 static void discard(NSString *staged) {
     NSString *work = staged.stringByDeletingLastPathComponent;
-    if ([work.lastPathComponent hasPrefix:WORK_PREFIX]) [NSFileManager.defaultManager removeItemAtPath:work error:nil];
+    if (is_work(work)) [NSFileManager.defaultManager removeItemAtPath:work error:nil];
 }
 
 void shrike_discard(const uint8_t *staged, size_t len) {
@@ -314,10 +330,9 @@ void shrike_discard(const uint8_t *staged, size_t len) {
 // What an update left here that never came to its end, like one the power went out on.
 static void tidy(NSString *folder) {
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:nil]) {
-        if (![name hasPrefix:WORK_PREFIX]) continue;
         NSString *work = [folder stringByAppendingPathComponent:name];
         struct stat at;
-        if (lstat(work.fileSystemRepresentation, &at) == 0 && S_ISDIR(at.st_mode) && at.st_uid == getuid() && time(NULL) - at.st_mtime > 24 * 60 * 60) [NSFileManager.defaultManager removeItemAtPath:work error:nil];
+        if (is_work(work) && lstat(work.fileSystemRepresentation, &at) == 0 && time(NULL) - at.st_mtime > 24 * 60 * 60) [NSFileManager.defaultManager removeItemAtPath:work error:nil];
     }
 }
 
@@ -325,7 +340,8 @@ static void tidy(NSString *folder) {
 // or what is wrong, and then nothing is left.
 static NSString *unpack(NSString *zip, NSString *version, NSString *app, const uint8_t key[32], ShrikeJob *mine) {
     mine.percent = 10;
-    NSString *wrong = check_zip(zip, key);
+    NSData *data = nil;
+    NSString *wrong = check_zip(zip, key, &data);
     if (wrong.length) return wrong;
     mine.percent = 35;
     shrike_wake_loop();
@@ -337,15 +353,26 @@ static NSString *unpack(NSString *zip, NSString *version, NSString *app, const u
     if (!mkdtemp(work)) return @"disk";
     NSString *into = [NSFileManager.defaultManager stringWithFileSystemRepresentation:work length:strlen(work)];
     NSString *staged = [into stringByAppendingPathComponent:@"Shrike.app"];
+    if (![NSData.data writeToFile:[into stringByAppendingPathComponent:WORK_MARK] atomically:NO]) {
+        rmdir(work);
+        return @"disk";
+    }
+    // What was checked, and not what the file says by now.
+    NSString *copy = [into stringByAppendingPathComponent:@"Shrike.zip"];
+    if (![data writeToFile:copy atomically:NO]) {
+        discard(staged);
+        return @"disk";
+    }
 
     NSTask *ditto = [NSTask new];
     ditto.executableURL = [NSURL fileURLWithPath:@"/usr/bin/ditto"];
-    ditto.arguments = @[@"-x", @"-k", zip, into];
+    ditto.arguments = @[@"-x", @"-k", copy, into];
     ditto.standardInput = ditto.standardOutput = ditto.standardError = NSFileHandle.fileHandleWithNullDevice;
     bool done = [ditto launchAndReturnError:nil];
     if (done) [ditto waitUntilExit];
-    if (!done || ditto.terminationStatus != 0) wrong = @"disk";
-    else if (![[NSFileManager.defaultManager contentsOfDirectoryAtPath:into error:nil] isEqual:@[@"Shrike.app"]]) wrong = @"broken";
+    NSSet *whole = [NSSet setWithObjects:WORK_MARK, @"Shrike.app", nil];
+    if (!done || ditto.terminationStatus != 0 || unlink(copy.fileSystemRepresentation) != 0) wrong = @"disk";
+    else if (![whole isEqualToSet:[NSSet setWithArray:[NSFileManager.defaultManager contentsOfDirectoryAtPath:into error:nil] ?: @[]]]) wrong = @"broken";
     mine.percent = 70;
     shrike_wake_loop();
     if (!wrong.length) wrong = check_app(staged, version);
@@ -375,9 +402,9 @@ void shrike_unpack(const uint8_t *path, size_t path_len, const uint8_t *version,
 // --- Taking the app's place --------------------------------------------------
 
 // The running app cannot be replaced by itself, so it starts itself once more, as this:
-// `Shrike --shrike-install <process> <app> <new app> <token>`. That waits for the first to
-// end, lets the two apps change places and starts the new one. Only when that says that it
-// is up does the old one go; if it does not, they change back.
+// `Shrike --shrike-install <process> <app> <new app> <token> <version> <new version>`. That
+// waits for the first to end, lets the two apps change places and starts the new one. Only
+// when that says that it is up does the old one go; if it does not, they change back.
 static const char INSTALL[] = "--shrike-install";
 
 // How long to wait for the old app to end and for the new one to have its window.
@@ -398,14 +425,14 @@ static bool start_program(const char *program, char *const args[], pid_t *pid) {
 
 // Has `staged` take this app's place as soon as this process has ended. False when that
 // could not be started.
-bool shrike_install(const uint8_t *staged, size_t staged_len, const uint8_t *token, size_t token_len) {
+bool shrike_install(const uint8_t *staged, size_t staged_len, const uint8_t *token, size_t token_len, const uint8_t *from, size_t from_len, const uint8_t *to, size_t to_len) {
     @autoreleasepool {
         NSString *app = app_path();
         if (!app) return false;
         NSString *program = NSBundle.mainBundle.executablePath.stringByResolvingSymlinksInPath;
         char me[16];
         snprintf(me, sizeof me, "%d", getpid());
-        char *args[] = { (char *)program.fileSystemRepresentation, (char *)INSTALL, me, (char *)app.fileSystemRepresentation, (char *)shrike_str(staged, staged_len).fileSystemRepresentation, (char *)shrike_str(token, token_len).UTF8String, NULL };
+        char *args[] = { (char *)program.fileSystemRepresentation, (char *)INSTALL, me, (char *)app.fileSystemRepresentation, (char *)shrike_str(staged, staged_len).fileSystemRepresentation, (char *)shrike_str(token, token_len).UTF8String, (char *)shrike_str(from, from_len).UTF8String, (char *)shrike_str(to, to_len).UTF8String, NULL };
         pid_t pid = 0;
         return start_program(program.fileSystemRepresentation, args, &pid);
     }
@@ -413,19 +440,30 @@ bool shrike_install(const uint8_t *staged, size_t staged_len, const uint8_t *tok
 
 static bool change_places(NSString *a, NSString *b) { return renamex_np(a.fileSystemRepresentation, b.fileSystemRepresentation, RENAME_SWAP) == 0; }
 
-enum { UPDATED = 1, PUT_BACK = 2, UNTOUCHED = 3, STUCK = 4 };
+// UNTOUCHED: macOS did not allow it. OTHER: another update was faster, and there is its app.
+// SPOILED: the new app is not what was unpacked.
+enum { UPDATED = 1, PUT_BACK = 2, UNTOUCHED = 3, STUCK = 4, OTHER = 5, SPOILED = 6 };
 
-// Puts `staged` where `app` is. `starts` starts that and tells whether it came up.
-static uint32_t take_place(NSString *app, NSString *staged, bool (^starts)(void)) {
-    if (!change_places(staged, app)) {
-        discard(staged);
-        return UNTOUCHED;
-    }
-    bool is_up = starts();
-    // The old app is the only one that works, so it is not removed when it cannot go back.
-    if (!is_up && !change_places(staged, app)) return STUCK;
-    discard(staged);
-    return is_up ? UPDATED : PUT_BACK;
+static uint32_t swap_apps(NSString *app, NSString *from, NSString *staged, NSString *to, bool (^starts)(void)) {
+    if (!is_version(app, from)) return OTHER;
+    if (check_app(staged, to).length) return SPOILED;
+    if (!change_places(staged, app)) return UNTOUCHED;
+    if (starts()) return UPDATED;
+    return change_places(staged, app) ? PUT_BACK : STUCK;
+}
+
+// Puts `staged`, which is version `to`, where `app` is, if that is still version `from`.
+// `starts` starts that and tells whether it came up.
+static uint32_t take_place(NSString *app, NSString *from, NSString *staged, NSString *to, bool (^starts)(void)) {
+    // Two Shrikes with different configs may update the same app. One after the other, and
+    // the second finds that it is another version by then.
+    int folder = open(app.stringByDeletingLastPathComponent.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (folder >= 0) flock(folder, LOCK_EX);
+    uint32_t went = swap_apps(app, from, staged, to, starts);
+    // When it cannot go back, the old app is the only one that works, and stays.
+    if (went != STUCK) discard(staged);
+    if (folder >= 0) close(folder);
+    return went;
 }
 
 static bool is_running(pid_t pid) {
@@ -453,17 +491,26 @@ static pid_t open_app(NSString *app, NSString *flag) {
     how.addsToRecentItems = NO;
     NSString *config = NSProcessInfo.processInfo.environment[@"XDG_CONFIG_HOME"];
     if (config) how.environment = @{ @"XDG_CONFIG_HOME": config };
+    // An answer that comes too late must not get in the way of the second try. What it has
+    // started then finds the other one running and ends.
+    NSObject *lock = [NSObject new];
+    __block bool gave_up = false;
     __block pid_t pid = 0;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     [NSWorkspace.sharedWorkspace openApplicationAtURL:url configuration:how completionHandler:^(NSRunningApplication *opened, NSError *error) {
         if (error) NSLog(@"Shrike could not be opened after an update: %@", error);
-        pid = opened.processIdentifier;
+        @synchronized (lock) { if (!gave_up) pid = opened.processIdentifier; }
         dispatch_semaphore_signal(done);
     }];
-    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, PATIENCE * NSEC_PER_SEC)) == 0 && pid > 0) return pid;
+    (void)dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, PATIENCE * NSEC_PER_SEC));
+    @synchronized (lock) {
+        gave_up = true;
+        if (pid > 0) return pid;
+    }
     // Better one that macOS takes for a part of this process than none.
     char *args[] = { (char *)program_in(app).fileSystemRepresentation, (char *)flag.UTF8String, NULL };
-    return start_program(args[0], args, &pid) ? pid : 0;
+    pid_t own = 0;
+    return start_program(args[0], args, &own) ? own : 0;
 }
 
 static NSString *signal_name(NSString *token) { return [@"local.shrike.updated." stringByAppendingString:token]; }
@@ -500,16 +547,16 @@ static bool comes_up(NSString *app, NSString *token) {
 bool shrike_run_installer(void) {
     @autoreleasepool {
         char **args = *_NSGetArgv();
-        if (*_NSGetArgc() != 6 || strcmp(args[1], INSTALL) != 0) return false;
+        if (*_NSGetArgc() != 8 || strcmp(args[1], INSTALL) != 0) return false;
         pid_t old = atoi(args[2]);
-        NSString *app = @(args[3]), *staged = @(args[4]), *token = @(args[5]);
+        NSString *app = @(args[3]), *staged = @(args[4]), *token = @(args[5]), *from = @(args[6]), *to = @(args[7]);
         if (old <= 0 || !wait_for_end(old, PATIENCE)) {
             discard(staged);
             return true;
         }
-        uint32_t went = take_place(app, staged, ^{ return comes_up(app, token); });
+        uint32_t went = take_place(app, from, staged, to, ^{ return comes_up(app, token); });
         // When nothing could be moved it is macOS that does not allow it, not the new version.
-        NSString *flag = went == UNTOUCHED ? @"--shrike-update-blocked=" : @"--shrike-update-failed=";
+        NSString *flag = went == UNTOUCHED ? @"--shrike-update-blocked=" : went == OTHER ? @"--shrike-updated=" : @"--shrike-update-failed=";
         if (went != UPDATED) (void)open_app(went == STUCK ? staged : app, [flag stringByAppendingString:token]);
         return true;
     }
@@ -538,7 +585,7 @@ uint32_t shrike_try_place(const uint8_t *app, size_t app_len, const uint8_t *dow
 }
 
 size_t shrike_try_check(const uint8_t *zip, size_t zip_len, const uint8_t *key, size_t key_len, uint8_t *out, size_t cap) {
-    @autoreleasepool { return key_len == 32 ? shrike_give(check_zip(shrike_str(zip, zip_len), key), out, cap) : 0; }
+    @autoreleasepool { return key_len == 32 ? shrike_give(check_zip(shrike_str(zip, zip_len), key, NULL), out, cap) : 0; }
 }
 
 size_t shrike_try_unpack(const uint8_t *zip, size_t zip_len, const uint8_t *key, size_t key_len, const uint8_t *version, size_t version_len, const uint8_t *app, size_t app_len, uint8_t *out, size_t cap) {
@@ -549,8 +596,13 @@ size_t shrike_try_unpack(const uint8_t *zip, size_t zip_len, const uint8_t *key,
     }
 }
 
-uint32_t shrike_try_take_place(const uint8_t *app, size_t app_len, const uint8_t *staged, size_t staged_len, bool works) {
-    @autoreleasepool { return take_place(shrike_str(app, app_len), shrike_str(staged, staged_len), ^{ return works; }); }
+uint32_t shrike_try_take_place(const uint8_t *app, size_t app_len, const uint8_t *from, size_t from_len, const uint8_t *staged, size_t staged_len, const uint8_t *to, size_t to_len, bool works) {
+    @autoreleasepool { return take_place(shrike_str(app, app_len), shrike_str(from, from_len), shrike_str(staged, staged_len), shrike_str(to, to_len), ^{ return works; }); }
+}
+
+bool shrike_try_make_old(const uint8_t *folder, size_t len) {
+    struct timeval then[2] = { { time(NULL) - 48 * 60 * 60, 0 }, { time(NULL) - 48 * 60 * 60, 0 } };
+    @autoreleasepool { return utimes(shrike_str(folder, len).fileSystemRepresentation, then) == 0; }
 }
 
 static uint32_t run_tool(NSArray<NSString *> *words) {

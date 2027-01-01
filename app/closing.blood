@@ -8,22 +8,32 @@ priv fn leave(mut app: shrike.state.App, only: Option<u64>) needs { std.sys.Fs }
     go_on_leaving(mut app)
 }
 
+/// The next file whose text would be lost by `leaving`, if there is one.
+priv fn next_unsafe(mut app: shrike.state.App, leaving: shrike.state.Leaving) -> Option<u64> needs { std.sys.Fs } {
+    for ix in 0..app.files.len() {
+        let id = app.files[ix].id
+        if leaving.only is .Some(one) && one != id { continue }
+        if app.files[ix].doc.file.path is .Some(path) {
+            // An update says that it keeps the files, so the text of one that is gone is
+            // not let go without a word.
+            if leaving.for_update && !(std.sys.Fs.exists(path) ?? true) { app.files[ix].doc.file.dirty = true }
+            // The question has to say so when another program was here.
+            if !app.files[ix].is_safe() { let _ = app.files[ix].doc.check_file() }
+        }
+        if !app.files[ix].is_safe() && !leaving.dropped.contains((id, app.files[ix].doc.version)) { return .Some(ix) }
+    }
+    .None
+}
+
 /// Goes on with the close or quit under way, up to the next file that needs the
 /// user. Nothing is taken off the list before all of it is safe.
 priv fn go_on_leaving(mut app: shrike.state.App) needs { std.sys.Fs } {
     let .Some(leaving) = std.mem.replace(mut app.leaving, .None) else { return }
-    for ix in 0..app.files.len() {
-        let id = app.files[ix].id
-        if leaving.only is .Some(one) && one != id { continue }
-        if app.files[ix].doc.file.path is .Some(_) && !app.files[ix].is_safe() {
-            // The question has to say so when another program was here.
-            let _ = app.files[ix].doc.check_file()
-        }
-        if app.files[ix].is_safe() || leaving.dropped.contains((id, app.files[ix].doc.version)) { continue }
+    if next_unsafe(mut app, leaving) is .Some(ix) {
         // Show what the question is about. Nothing is saved on the way there: the
         // user may just have said not to.
-        if leaving.asking != id { app.turn_to(ix) }
-        leaving.asking = id
+        if leaving.asking != app.files[ix].id { app.turn_to(ix) }
+        leaving.asking = app.files[ix].id
         app.leaving = .Some(move leaving)
         return
     }
@@ -32,7 +42,7 @@ priv fn go_on_leaving(mut app: shrike.state.App) needs { std.sys.Fs } {
             let shifts = if app.files[ix].doc.file.dirty && app.trail.has(id) { app.files[ix].doc.shifts_to_file() } else { [] }
             app.remove(ix, shifts)
         }
-        .None => if leaving.for_update { app.updates.lower_veil() } else { app.quit = true }
+        .None => if leaving.for_update { app.updates.lower_veil(leaving.dropped) } else { app.quit = true }
     }
 }
 

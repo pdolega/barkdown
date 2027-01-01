@@ -58,14 +58,16 @@ priv fn run(move app: shrike.state.App, name: [u8]) needs { Mac, Courier, ui.Win
         take_calls(mut r, mut app, mut t)
     }
     Courier.cancel()
+    if app.quit && app.updates.is_installing() { send_along(app, handed_paths()) }
     if !app.quit { save_on_exit(mut app) }
     let _ = save_settings(mut app, true)
 }
 
 /// Does what was chosen in the menu bar, and opens what others handed over.
 fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, std.sys.Fs } {
-    // The input that waits came first, and is not for the file that this may show.
-    if t.is_held { return }
+    // The input that waits came first, and is not for the file that this may show. Under
+    // the veil all of it waits: for the page, or for the new version.
+    if t.is_held || app.updates.is_installing() { return }
     let asked = Mac.asked()
     if asked & 2 != 0 && ready_settings(mut app) {
         app.status = if Mac.edit_text(std.bytes.of_str(app.settings_file.path)) { "Settings opened in a text editor" } else { "Could not open ${app.settings_file.path}" }
@@ -199,8 +201,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
     if window.w != t.window.w || window.h != t.window.h { r.invalidate(ui.app.MAIN) }
     tell_choice(mut r, app, mut t)
     // Moving on to another app counts as leaving the file.
-    // What is unsaved under the veil the user gave up.
-    if t.window.focused && !window.focused && !app.updates.is_installing() { app.save_left() }
+    if t.window.focused && !window.focused { app.save_left() }
     t.window = window
     let is_waiting = app.is_scroll_pending()
     let run_out = false

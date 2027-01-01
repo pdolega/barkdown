@@ -8,7 +8,7 @@ fn is_newer(a: str, b: str) -> bool {
 }
 
 test "versions compare by number, and only whole releases are any" {
-    assert is_newer("v0.4.0", "0.3.0") && is_newer("0.10.0", "0.9.9") && is_newer("1.0.0", "0.99.99") && is_newer("0.4.1", "v0.4.0")
+    assert is_newer("v0.4.0", "0.3.0") && is_newer("0.10.0", "0.9.9") && is_newer("1.0.0", "0.99.99") && is_newer("0.4.1", "v0.4.0") && is_newer("3.0.0", "0.4.0")
     assert !is_newer("0.4.0", "0.4.0") && !is_newer("0.3.9", "0.4.0") && !is_newer("0.9.9", "0.10.0")
     for wrong in ["", "v", "1.2", "1.2.3.4", "1.2.3-rc.1", "1.2.x", "1..3", "+1.2.3", "1.2.3 ", "vv1.2.3", "99999999999999999999.0.0"] { assert shrike.state.Version.parse(wrong) is .None }
 }
@@ -61,13 +61,18 @@ test "after trouble it waits longer each time, and as long as GitHub wants" {
         assert !m.is_due(NOON + wait - 1, 1) && m.is_due(NOON + wait, 168)
     }
     m.answered(NOON)
-    assert m.failures == 0 && !m.is_due(NOON, 1)
+    assert !m.is_due(NOON, 1)
     // Never less than half an hour, and never more than a day.
     for (wanted, waits) in [(10u64, 30 * minute), (90 * minute, 90 * minute), (1_000_000_000, 24 * 60 * minute)] {
-        m.answered(NOON)
+        m = shrike.state.UpdateMemory {}
         m.stumbled(NOON, wanted)
         assert m.wait_until == NOON + waits
     }
+    // A short pause does not replace a longer one that is not over.
+    m = shrike.state.UpdateMemory {}
+    m.stumbled(NOON, 120 * minute)
+    m.stumbled(NOON + minute)
+    assert m.wait_until == NOON + 120 * minute
     // The clock was years ahead.
     assert m.is_due(NOON - 1_000_000_000, 3)
 }
@@ -92,6 +97,7 @@ test "updates are set in the config file" {
     assert c.problems.is_empty() && c.updates == .Notify && c.update_hours == 24
     let standard = shrike.config.parse("")
     assert standard.updates == .On && standard.update_hours == 3
+    assert shrike.config.parse("update_interval_hours = 168").update_hours == 168 && shrike.config.parse("update_interval_hours = 1").update_hours == 1
     assert shrike.config.parse("auto_update = off").updates == .Off && shrike.config.parse("auto_update = ON").updates == .On
     for (line, says) in [("auto_update = maybe", "on, notify or off"), ("update_interval_hours = 0", "1 to 168"), ("update_interval_hours = 169", "1 to 168"), ("update_interval_hours = 1.5", "1 to 168")] {
         let wrong = shrike.config.parse(line)
