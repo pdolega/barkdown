@@ -554,14 +554,31 @@ test "an answer is for the file and the text that the question was about" {
         click(mut d, ui.key("root").child("leaving").child("drop"))
         work(mut d)
         assert read("/d/a.md").contains("new ") && question(d).starts_with("b.md") && !d.app.updates.is_installing()
-        // What is typed right behind the click was not given up.
+        // What is typed right behind the click was not given up. The click before it
+        // keeps this one from being a double click, which answers nothing.
+        click_block(mut d, 0)
         click(mut d, ui.key("root").child("leaving").child("drop"))
+        assert d.app.work.len() == 1
         click_block(mut d, 0)
         say(mut d, "late ")
         work(mut d)
         assert question(d).starts_with("b.md") && !d.app.updates.is_installing()
         answer(mut d, "save")
         assert read("/d/b.md").contains("late ") && d.app.updates.is_installing()
+    }
+}
+test "saving twice at once saves the file in question, and not the next one" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("", "autosave = off")
+        open_files(mut d, ["a.md", "b.md"])?
+        bring_update(mut d, "0.5.0")?
+        for ix in 0..2 { edit_file(mut d, ix, "new ") }
+        press_update(mut d, 30)
+        hit(mut d, .Char { ch: 's' }, CMD)
+        click(mut d, ui.key("root").child("leaving").child("save"))
+        assert d.app.work.len() == 2
+        work(mut d)
+        assert read("/d/a.md").contains("new ") && !read("/d/b.md").contains("new ") && question(d).starts_with("b.md")
     }
 }
 test "a file that is gone, or no text any more, is not let go without a word" {
