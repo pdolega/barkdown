@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/pdolega/shrike/compare/v0.4.0...v0.4.1) (2027-01-01)
+
+
+### Performance Improvements
+
+* draw only what is near the window of large blocks ([#36](https://github.com/pdolega/shrike/issues/36)) ([bbd07be](https://github.com/pdolega/shrike/commit/bbd07be196f6d64879a03410a983509ba10554d5))
+
 ## [0.4.0](https://github.com/pdolega/shrike/compare/v0.3.0...v0.4.0) (2026-12-31)
 
 
