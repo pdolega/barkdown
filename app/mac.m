@@ -325,6 +325,9 @@ static uint64_t ui_window;
 // Of `ui`: puts an event where the window's own go.
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
 
+// For the tests: has Escape pressed in window `host`.
+bool shrike_try_escape(uint64_t host) { return blood_ui_post_event(host, 7, 0, 27, 0) != 0; }
+
 // Whether `item` was chosen by its keys, and those are with the others typed in the
 // window now. There they come in their turn: the next ones may be there already.
 static bool pass_on_keys(NSMenuItem *item) {
@@ -406,8 +409,6 @@ void shrike_set_menu_keys(uint32_t tag, const uint8_t *keys, size_t len) {
     NSMenuItem *item = tag == SHORTCUTS ? shortcuts_item : tag == HEADINGS ? headings_item : nil;
     @autoreleasepool { if (item) set_keys(item, ns_str(keys, len)); }
 }
-
-bool shrike_is_asked(void) { return asked != 0; }
 
 uint32_t shrike_asked(void) {
     uint32_t now = asked;

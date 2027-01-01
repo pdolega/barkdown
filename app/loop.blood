@@ -35,6 +35,8 @@ struct Turn {
     shown_mark: u32 = 0
     put_mark: u32 = 0
     since_mark: u64 = 0
+    /// When that was, by `Mac.run_now`.
+    put_at: u64 = 0
     /// For which one the page was asked to be drawn.
     asked_mark: u32 = 0
     /// For how many turns in a row input has waited as the prompt moved.
@@ -218,6 +220,9 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 on(mut app, move msg, mut cmds)
                 // So that the next press meets the page without what kept it from there.
                 let is_over = is_mark && (app.ai_edit is .None || was_moved && !app.has_moved())
+                // Closing the window waits for the end of this turn, and comes before a request
+                // goes on. Until then there is no field that a press could be for.
+                let is_running = app.ai_edit is .Some(p) && p.asked is .Some(_)
                 if is_sheet { with_scene(mut r) { mut w => go_on_typing(mut w, mut app) } }
                 // A press where the prompt was took the keyboard from the text.
                 if is_over && app.ai_edit is .None && app.file().scroll.focus_turns > 0 { with_scene(mut r) { mut w => focus_box(mut w, mut app) } }
@@ -225,7 +230,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if is_press && t.typing is .Some(typing) { with_scene(mut r) { mut w => give_back(mut w, mut app, typing) } }
                 t.laid_out = false
                 if is_over { redraw(mut r) }
-                if app.is_going() || app.is_opening() || app.ai_opening > 0 || is_over {
+                if app.is_going() || app.is_opening() || app.ai_opening > 0 || is_over && !is_running {
                     // What comes after it is for the place it leads to, for after the dialog
                     // or for the prompt or the text behind that, and stays in line until that
                     // has settled.
@@ -269,6 +274,7 @@ priv fn put_mark(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike
     let is_again = t.put_mark == t.shown_mark
     if !app.awaits_mark() || t.shown_mark <= app.ai_caught || is_again && t.since_mark < QUEUE_TURNS { return }
     t.put_mark = t.shown_mark
+    t.put_at = Mac.run_now()
     t.since_mark = 0
     Mac.mark_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, t.shown_mark, is_again)
 }
@@ -378,7 +384,7 @@ fn format_count(n: u64, locale: str) -> str needs { Mac } {
 
 /// Goes on with the request to rewrite text, if there is one.
 fn finish_ai(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn, now: u64) needs { Mac, std.sys.Fs } {
-    let is_news = tend_ai(mut app, mut t.ai, t.is_held && Mac.is_asked())
+    let is_news = tend_ai(mut app, mut t.ai, Waiting { mark: t.put_mark, since: t.put_at, is_held: t.is_held })
     if !drop_ai_note(mut app, mut t, now) && !is_news { return }
     t.laid_out = false
     redraw(mut r)

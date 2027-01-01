@@ -1895,6 +1895,111 @@ test "a mark from before the window stood still is not enough to go on" {
         } }
     }
 }
+test "a page that is slow to draw again and again has no request go on before Escape" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_sent in [false, true] { for rounds in [3u64, 16, 17] {
+            let what = "${is_sent} ${rounds}"
+            let t = shrike.app.Turn {}
+            let h = held_prompt("whole", mut t)?
+            defer h.r.close()
+            if is_sent { wait_for_sending(mut h, mut t) }
+            let steps = t.ai.next
+            wait_for_end()
+            // Each mark is a turn behind, and that is late.
+            for _ in 0..6 { put(mut h, ui.engine.EV_SCROLL, 0, -16, ui.engine.WHEEL_PRECISE) }
+            for _ in 0..rounds {
+                for _ in 0..64 { put(mut h, ui.engine.EV_SCROLL, 0, -16, ui.engine.WHEEL_PRECISE) }
+                let _ = AiTool.nap(155)
+                turns(mut h, mut t, 1)
+            }
+            std.test.assert_eq("${what} before", t.ai.next, steps)
+            for _ in 0..70 { put(mut h, ui.engine.EV_SCROLL, 0, -16, ui.engine.WHEEL_PRECISE) }
+            put_key(mut h, 27)
+            let _ = AiTool.nap(200)
+            turns(mut h, mut t, 20)
+            std.test.assert_eq(what, h.app.file().doc.text, THREE)
+            std.test.assert_eq(what, t.ai.next, steps)
+            std.test.assert_eq(what, h.app.file().reading, false)
+            shrike.app.Mac.run_end_all()
+        } }
+    }
+}
+test "closing the window comes before the text is sent, and before an answer" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // Before what, whether the page is laid out anew ahead of it, how many turns are
+        // between, and how many keys.
+        for is_sent in [false, true] { for anew in [false, true] { for apart in [0u64, 1, 2] { for before in [0u64, 62, 63, 64, 90] {
+            let what = "${is_sent} ${anew} ${apart} ${before}"
+            let t = shrike.app.Turn {}
+            let h = held_prompt("wait", mut t)?
+            defer h.r.close()
+            if is_sent { wait_for_sending(mut h, mut t) }
+            turns(mut h, mut t, if is_sent { 12 } else { 0 })
+            let steps = t.ai.next
+            if anew {
+                put_key(mut h, 49, 1)
+                put(mut h, ui.engine.EV_KEY_UP, 49, 0, 1)
+            }
+            turns(mut h, mut t, apart)
+            if t.ai.next != steps { continue }
+            for _ in 0..before { put_key(mut h, 63235, ui.engine.MOD_REPEAT) }
+            put(mut h, ui.engine.EV_QUIT, 0, 0)
+            wait_for_end()
+            turns(mut h, mut t, 16)
+            std.test.assert_eq(what, h.app.file().doc.text, THREE)
+            std.test.assert_eq(what, t.ai.next, steps)
+            shrike.app.Mac.run_end_all()
+        } } } }
+    }
+}
+/// What happens while that is read.
+shareable extern service Meanwhile {
+    fn nap(ms: u32) -> u64 = "shrike_try_nap"
+    fn escape(window: u64) -> bool = "shrike_try_escape"
+}
+/// A disk that is slow to read one file once "/press" is there. That names the window where
+/// Escape is pressed meanwhile.
+layer Slow: std.sys.Fs needs { std.sys.Fs, Meanwhile } {
+    fn read_text(path: str) -> str fails { std.sys.IoError, std.Malformed } {
+        let text = std.sys.Fs.read_text(path)?
+        if path == "/a.md" && (std.sys.Fs.exists("/press") ?? false) {
+            let window = std.num.parse_u64(std.sys.Fs.read_text("/press")?) ?? 0
+            std.sys.Fs.remove("/press")?
+            let _ = Meanwhile.nap(100)
+            let _ = Meanwhile.escape(window)
+            let _ = Meanwhile.nap(300)
+        }
+        text
+    }
+    ..
+}
+test "Escape while the file is read again ends the request, however long that takes" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, Meanwhile, Slow, ui.desktop.Host.Memory } {
+        // Before what, and whether the mark was asked for already.
+        for is_sent in [false, true] { for late in [false, true] {
+            let what = "${is_sent} ${late}"
+            std.sys.write_text("/a.md", THREE)?
+            let t = shrike.app.Turn {}
+            let h = held_prompt("whole", mut t, "/a.md")?
+            defer h.r.close()
+            if is_sent { wait_for_sending(mut h, mut t) }
+            let steps = t.ai.next
+            wait_for_end()
+            if late {
+                for _ in 0..20 { if t.ai.after is .None { turns(mut h, mut t, 1) } }
+                assert t.ai.after is .Some(_)
+                t.ai.looked_at = 0
+            }
+            std.sys.write_text("/press", "${h.r.window_handle(ui.app.MAIN)}")?
+            turns(mut h, mut t, 20)
+            std.test.assert_eq(what, std.sys.Fs.exists("/press")?, false)
+            std.test.assert_eq(what, h.app.file().doc.text, THREE)
+            std.test.assert_eq(what, t.ai.next, steps)
+            std.test.assert_eq(what, h.app.file().reading, false)
+            shrike.app.Mac.run_end_all()
+        } }
+    }
+}
 /// A request for a line of a long text, with what the page does meanwhile.
 fn asked_in_long_text(mut t: shrike.app.Turn, draft: str, sidebar: bool) -> Held needs { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let text = lines(200)
