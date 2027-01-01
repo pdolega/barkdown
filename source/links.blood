@@ -112,10 +112,6 @@ priv fn is_bare_address(word: str) -> bool {
 }
 
 /// `a..b` without closing punctuation, which belongs to the sentence.
-priv fn trim_address(text: str, a: u64, b: u64) -> u64 {
-    let end = b
-    while end > a && is_one_of(text.byte(end - 1), ".,;:!?'*_~") { end -= 1 }
-    end
-}
+priv fn trim_address(text: str, a: u64, b: u64) -> u64 { a + std.text.rskip_bytes(text[a..b], b - a) { c => is_one_of(c, ".,;:!?'*_~") } }
 
 priv fn ends_address(b: u8) -> bool { is_blank(b) || is_one_of(b, "<>()[]\"|") }

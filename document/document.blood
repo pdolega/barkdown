@@ -238,22 +238,16 @@ priv fn add_code_line(mut d: Document, ix: u64) {
 /// Whether block `ix` is a fenced code block with its closing fence.
 priv fn is_closed_fence(d: Document, ix: u64) -> bool {
     if !d.blocks[ix].kind.is_code() { return false }
-    let b: [u8] = d.text
-    let a = d.blocks[ix].start
-    let end = content_end(d, ix)
-    while a < end && std.text.is_ascii_space(b[a]) { a += 1 }
-    while end > a && std.text.is_ascii_space(b[end - 1]) { end -= 1 }
-    if end - a < 3 { return false }
-    let mark = b[a]
-    if (mark != '`' && mark != '~') || b[a + 1] != mark || b[a + 2] != mark { return false }
-    if std.bytes.find_byte(b, a, end, '\n') >= end { return false }
-    let open_len = shrike.source.run_len(d.text, a, end, mark)
-    let last_line = shrike.source.line_start(d.text, end)
-    let close_start = shrike.source.skip_spaces(d.text, last_line, end)
+    let text = d.text[d.blocks[ix].start..content_end(d, ix)].trim_view()
+    let end = text.len()
+    let mark: u8 = if text.starts_with("~") { '~' } else { '`' }
+    let open_len = shrike.source.run_len(text, 0, end, mark)
+    let last_line = shrike.source.line_start(text, end)
+    if open_len < 3 || last_line == 0 { return false }
+    let close_start = shrike.source.skip_spaces(text, last_line, end)
+    let close_len = shrike.source.run_len(text, close_start, end, mark)
     // Four spaces or a tab before the closing fence make it code.
-    if close_start - last_line >= 4 { return false }
-    let close_len = shrike.source.run_len(d.text, close_start, end, mark)
-    close_start + close_len == end && close_len >= open_len
+    close_start - last_line < 4 && close_start + close_len == end && close_len >= open_len
 }
 
 /// Blocks whose source must not be merged into.

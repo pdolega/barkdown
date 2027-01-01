@@ -266,13 +266,8 @@ pub fn Document.step_block(mut d: Document, down: bool) {
     }
 }
 
-/// Puts the caret on the heading that the link fragment `slug` names.
-pub fn Document.enter_heading(mut d: Document, slug: str) -> bool {
-    match shrike.blocks.find_heading(d.blocks, d.text, slug) {
-        .Some(ix) => d.enter(ix, 0)
-        .None => false
-    }
-}
+/// Puts the caret on the heading that the link fragment `slug` names, if there is one.
+pub fn Document.enter_heading(mut d: Document, slug: str) -> bool { shrike.blocks.find_heading(d.blocks, d.text, slug) is .Some(ix) && d.enter(ix, 0) }
 
 /// Puts the caret at the end of block `ix`.
 priv fn enter_from_below(mut d: Document, ix: u64) { let _ = d.enter(ix, std.u64.MAX) }
