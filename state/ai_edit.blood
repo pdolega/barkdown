@@ -293,6 +293,12 @@ pub fn App.fail_ai_edit(mut app: App, why: str) {
     app.files[app.active].scroll.wait_for_focus()
 }
 
+/// The same while there is input that the user meant for the request: none of that sends it again.
+pub fn App.break_ai_edit(mut app: App, why: str) {
+    app.fail_ai_edit(why)
+    app.expect_early()
+}
+
 /// A press on the page closes it, unless that is where the prompt was when it came.
 pub fn App.press_beside_prompt(mut app: App, x: f32, y: f32) {
     for shown in app.ai_shown {
