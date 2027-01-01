@@ -81,6 +81,8 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Op
                 piece.fresh = move fresh
                 break
             }
+            // What this took for definitions may be none, but the parser keeps them.
+            if reader.knows { changed.push(definitions(fresh, new, .None)?) }
             // What is below is other blocks now, too: a code fence was opened, say.
             piece.next = next_anew(blocks, old, next + 1, blocks[next].end + 4 * at.len()).0
             while k < parts.len() && parts[k].first <= piece.next {

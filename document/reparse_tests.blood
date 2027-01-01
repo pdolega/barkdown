@@ -408,8 +408,13 @@ test "definitions of one name in and below what is read, for several places" {
         let _ = update_all(text, "mark", new)
     } } }
 }
-test "what defines a link until more is read, where it heads a table, for several places" {
-    let _ = update_all("# mark\n    [n]: /a|b\n---|---\n\n[u][n]\n\n${lines(9)}# mark\n", "# mark", "[m]: /y")
+test "what defines a link until more is read, where it heads a table" {
+    // Also when others are defined elsewhere.
+    for (use, below) in [("[u][n]", ""), ("[n]", "[m]: /else"), ("![n]\n\n[m]", "> [m]: /else"), ("[n]", "[u]: /u\n\n[n]: /late")] {
+        let text = "# mark\n    [n]: /a|b\n---|---\n\n${use}\n\n${lines(9)}# mark\n\n${below}\n"
+        let _ = update_all(text, "# mark", "[m]: /y")
+        let _ = update_all(text.replace("# mark", "# [m]: /y"), "# [", " [")
+    }
 }
 test "a source with more than one name does not bring another one in front" {
     let text = "\n- [r]\n\n[r]:>\n>[s]:u\n[r]:o\n#\n[s]:\""
