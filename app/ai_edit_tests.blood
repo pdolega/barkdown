@@ -282,6 +282,38 @@ test "the wheel scrolls the page behind and the prompt goes along" {
     send(mut d, ui.Input.Wheel { x: 400.0, y: page.y + 20.0, dy: -9000.0 })
     assert scrolled(d) == 0.0 && (rect(d, shrike.view.prompt_box()).y - before.y).abs() < 1.0
 }
+test "between blocks that are only drawn in part the prompt stays by the text, and nothing is missing" {
+    for block in tall_blocks(400) {
+        let text = "${block}\n\nsome words here\n\n${block}"
+        let at = text.find("some words") ?? 0
+        // The caret is at the one end or the other.
+        for (from, to) in [(at, at + 10), (at + 10, at)] {
+            let d = open(text)
+            ask_about(mut d, from, to)
+            let (all, caret) = (rect(d, shrike.view.picked_id(shrike.view.block_id(1))), caret_in(d))
+            let (box, page) = (rect(d, shrike.view.prompt_box()), rect(d, shrike.view.scroll_id()))
+            // Just below it, or above where that has no room.
+            let (below, above) = (box.y - all.y - all.h, all.y - box.y - box.h)
+            assert scrolled(d) > 1000.0 && hole(d) < 70.0 && ((below - 7.0).abs() < 1.0 || (above - 7.0).abs() < 1.0)
+            assert caret.y >= page.y && caret.y + caret.h <= page.y + page.h && box.y >= page.y && box.y + box.h <= page.y + page.h
+            // Far away and back more of them is drawn, and less.
+            let up = scrolled(d)
+            for dy in [200.0f32, 2900.0, -3100.0, -2500.0, 2500.0] {
+                wheel(mut d, dy)
+                assert hole(d) < 70.0
+            }
+            assert (scrolled(d) - up).abs() < 1.0 && (rect(d, shrike.view.prompt_box()).y - box.y).abs() < 1.0 && (caret_in(d).y - caret.y).abs() < 1.0
+            say(mut d, "x")
+            hit(mut d, .Enter, PLAIN)
+            d.app.finish_ai_edit(asked(d) ?? 0, "${std.text.join(["new${i}" for i in 0..300], "\n\n")}")
+            settle(mut d)
+            let (now, view) = (caret_in(d), rect(d, shrike.view.scroll_id()))
+            assert hole(d) < 70.0 && now.y >= view.y && now.y + now.h <= view.y + view.h
+            hit(mut d, .Char { ch: 'z' }, CMD)
+            assert d.app.file().doc.text == text && hole(d) < 70.0
+        }
+    }
+}
 test "at the end of the page there is room for it, or it goes above" {
     let d = prompt_for(lines(60), 8, 14)
     d.app.files[0].doc.leave()
