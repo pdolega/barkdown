@@ -1,0 +1,184 @@
+// Of a block far taller than the window only the part near it is drawn; nobody may notice.
+namespace shrike.tests
+
+/// One block of each kind, with `n` times "word<i>" in it.
+fn tall_blocks(n: u64) -> Vec<str> {
+    [
+        "```rust\n${std.text.join(["word${i}" for i in 0..n], "\n")}\n```",
+        "```\n${std.text.join(["word${i}" for i in 0..n], "\n")}\n```",
+        std.text.join(["- word${i}" for i in 0..n], "\n"),
+        std.text.join(["${i + 1}. word${i}\n      - [ ] more\n" for i in 0..n], "\n"),
+        "| a | b |\n|---|---|\n${std.text.join(["| word${i} | **b** |" for i in 0..n], "\n")}",
+        "<div>\n${std.text.join(["word${i}" for i in 0..n], "\n")}\n</div>",
+        std.text.join(["> - word${i}\n>\n>   text\n" for i in 0..n], ">\n"),
+        "- one\n\n  ```rust\n${std.text.join(["  word${i}" for i in 0..n], "\n")}\n  ```\n- two",
+        std.text.join(["word${i}  " for i in 0..n], "\n"),
+    ]
+}
+fn node_count(d: Desk) -> u64 { d.w.slab.v.decl.id.len() + d.w.slab.v.decl.paint_texts.len() }
+
+/// The tallest part of what is visible without any text, drawn or painted, down to the end
+/// of the `last` block.
+fn widest_hole(w: ui.Scene<shrike.view.Msg>, last: u64) -> f32 {
+    let page = w.rect_of(shrike.view.scroll_id()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    if w.rect_of(shrike.view.block_id(last)) is .Some(r) { page.h = std.num.min(page.h, r.y + r.h - page.y) }
+    let decl = w.slab.v.decl
+    let on: Vec<(f32, f32)> = []
+    for i in 0..decl.id.len() {
+        if decl.text_len[i] > 0 && w.rect_of(decl.id[i]) is .Some(r) && r.x >= page.x && r.x < page.x + page.w { on.push((r.y, r.y + r.h)) }
+    }
+    for p in decl.paint_texts { if w.rect_of(decl.id[p.node.to_u64()]) is .Some(r) { on.push((r.y + p.y, r.y + p.y + p.h)) } }
+    on.sort_by_key({ r => (r.0 * 16.0).to_i64() })
+    let (y, most) = (page.y, 0.0f32)
+    for (from, to) in on {
+        if to <= page.y || from >= page.y + page.h { continue }
+        most = std.num.max(most, from - y)
+        y = std.num.max(y, to)
+    }
+    std.num.max(most, page.y + page.h - y)
+}
+
+fn hole(d: Desk) -> f32 { widest_hole(d.w, block_count(d) - 1) }
+
+test "of a tall block only what is near the visible part is drawn" {
+    for text in tall_blocks(1500) {
+        for is_reading in [false, true] {
+            let d = if is_reading { reading(text) } else { open(text) }
+            assert block_count(d) == 1 && node_count(d) < 2200 && hole(d) < 70.0
+            wheel(mut d, column_height(d) / 2.0)
+            assert node_count(d) < 2200 && hole(d) < 70.0
+        }
+    }
+}
+test "every word of a tall block is where it would be with all of it drawn" {
+    for text in tall_blocks(300) {
+        let d = open(text)
+        let all = whole(d)
+        assert (column_height(d) - column_height(all)).abs() < 1.0 || column_height(all) >= 39000.0
+        let (at, whole_at) = (shrike.view.block_id(0), rect(all, shrike.view.block_id(0)))
+        assert (rect(d, at).h - whole_at.h).abs() < 0.6
+        for dy in [700.0f32, 1900.0, 2600.0, -1100.0, 100000.0, -900.0] {
+            wheel(mut d, dy)
+            let found: u64 = 0
+            for i in 0..300 {
+                let r = word_rect(d, "word${i}")
+                if r.h <= 0.0 { continue }
+                let expected = word_rect(all, "word${i}")
+                assert (r.x - expected.x).abs() < 0.6 && (r.y - rect(d, at).y - (expected.y - whole_at.y)).abs() < 0.6
+                found += 1
+            }
+            assert found < 150 && hole(d) < 70.0
+        }
+    }
+}
+test "scrolling through a tall block never shows a hole" {
+    for text in tall_blocks(260) {
+        let d = open("${text}\n\n# next\n\n${text}\n\nend")
+        for dy in [430.0f32, -430.0] {
+            for _ in 0..30 {
+                wheel(mut d, dy)
+                assert hole(d) < 90.0 && is_filled(d)
+            }
+        }
+        // Zooming, other widths and jumps start from heights that are not known yet.
+        wheel(mut d, 3000.0)
+        for key in [ui.KeyIn.Char { ch: '=' }, ui.KeyIn.Char { ch: '-' }, ui.KeyIn.Char { ch: '-' }] {
+            hit(mut d, key, CMD)
+            assert hole(d) < 90.0
+        }
+        hit(mut d, .Down, CMD)
+        hit(mut d, .Escape, PLAIN)
+        assert hole(d) < 90.0 && is_filled(d)
+    }
+}
+test "one draw fills a page in the middle of tall blocks" {
+    for text in tall_blocks(260) {
+        let d = open("${text}\n\nmiddle\n\n${text}\n\nend")
+        wheel(mut d, 2500.0)
+        hit(mut d, .Char { ch: '=' }, CMD)
+        d.app.config.zoom = 100
+        draw_once(mut d)
+        paint(mut d)
+        assert hole(d) < 90.0
+    }
+}
+test "a tall block scrolled by small steps never shows a hole in the window" {
+    provide { shrike.app.Mac, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for text in tall_blocks(200) {
+            let h = running(showing(text))
+            defer h.r.close()
+            post(mut h, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+            let t = shrike.app.Turn {}
+            for _ in 0..30 {
+                step(mut h, mut t, ui.engine.EV_SCROLL, 0, -100 * 16)
+                let hole: f32 = 1000.0
+                with_session(mut h) { s => hole = widest_hole(s.scene, 0) }
+                assert hole < 70.0
+            }
+            assert seen_at(mut h, shrike.view.scroll_id()).1 > 2900.0
+        }
+    }
+}
+test "a click far down in a tall block goes to the word under the pointer" {
+    for text in tall_blocks(400) {
+        let d = open(text)
+        wheel(mut d, column_height(d) * 0.6)
+        let page = rect(d, shrike.view.scroll_id())
+        let on = [i for i in 0..400u64 if word_rect(d, "word${i}").y > page.y + 200.0]
+        let word = "word${on[0]}"
+        assert click_word(mut d, word).starts_with(word) && d.app.file().doc.focus() == .Some(0)
+    }
+}
+test "the boxes of a long list tick their own tasks, and its links open, wherever it is scrolled to" {
+    for is_reading in [false, true] {
+        let text = std.text.join(["- [ ] [word${i}](https://e.com/${i})\n  - [ ] more${i}" for i in 0..400], "\n")
+        let d = if is_reading { reading(text) } else { open(text) }
+        for share in [0.3f32, 0.9, 0.5] {
+            wheel(mut d, -100000.0)
+            wheel(mut d, column_height(d) * share)
+            let page = rect(d, shrike.view.scroll_id())
+            let k = ([i for i in 0..400u64 if word_rect(d, "more${i}").y > page.y + 200.0])[0]
+            assert k > 50
+            let more = word_rect(d, "more${k}")
+            click_xy(mut d, more.x - 14.0, more.y + more.h / 2.0)
+            text = text.replace("- [ ] more${k}\n", "- [x] more${k}\n")
+            assert d.app.file().doc.text == text
+            let link = word_rect(d, "word${k + 1}")
+            send(mut d, ui.Input.Move { x: link.x + 3.0, y: link.y + link.h / 2.0 })
+            assert d.app.hover == "https://e.com/${k + 1}"
+        }
+    }
+}
+test "a comment that begins far above colours the code that is drawn" {
+    let d = open("```rust\n/*\n${std.text.join(["let word${i}" for i in 0..500], "\n")}\n*/\nlet last\n```")
+    wheel(mut d, 5000.0)
+    let page = rect(d, shrike.view.scroll_id())
+    let k = ([i for i in 0..500u64 if word_rect(d, "let word${i}").y > page.y + 200.0])[0]
+    // In one piece, as it is in the comment's ink.
+    assert k > 100 && paints(d, "let word${k}")
+    wheel(mut d, 100000.0)
+    assert paints(d, "let ") && !paints(d, "let last")
+}
+test "find goes on to a match far down in a tall block, and copying takes all of it" {
+    for text in tall_blocks(400) {
+        let d = reading("${text}\n\nend")
+        hit(mut d, .Char { ch: 'f' }, CMD)
+        say(mut d, "word333")
+        let (mark, page) = (rect(d, shrike.view.mark_id(0, 0)), rect(d, shrike.view.scroll_id()))
+        assert mark.h > 0.0 && mark.y >= page.y && mark.y + mark.h <= page.y + page.h
+        assert (mark.y + mark.h / 2.0 - word_rect(d, "word333").y).abs() < 30.0 && hole(d) < 90.0
+        hit(mut d, .Escape, PLAIN)
+        hit(mut d, .Char { ch: 'a' }, CMD)
+        assert node_count(d) < 2500
+        let out = copied(mut d)
+        assert out.contains("word0") && out.contains("word399")
+    }
+}
+test "a tall table with nothing in it is entered at its first cell" {
+    let d = open("| | |\n|---|---|\n${"| | |\n".repeat(300)}")
+    wheel(mut d, 4000.0)
+    click_xy(mut d, 400.0, 300.0)
+    assert node_count(d) < 2200 && d.app.file().doc.focus() == .Some(0)
+    let (_, caret) = d.app.file().doc.selection() ?? (0, 99)
+    assert caret < 3
+}

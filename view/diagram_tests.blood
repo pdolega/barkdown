@@ -151,11 +151,11 @@ test "wide letters fit their box and emoji are drawn in colour" {
 test "only mermaid fences are diagrams" {
     for fence in ["```", "```js", "```mermaidish"] {
         let d = open("${fence}\nflowchart LR\n  A --> B\n```")
-        assert says(d, "flowchart") && says(d, "LR") && painted(d).is_empty()
+        assert says(d, "flowchart") && says(d, "LR") && !is_drawn(d, shrike.view.block_id(0).child("diagram"))
     }
     for fence in ["```Mermaid", "``` mermaid", "```mermaid title=\"x\"", "~~~mermaid"] {
         let d = open("${fence}\nflowchart LR\n  A[Start] --> B\n${fence[0..3]}")
-        assert paints(d, "Start")
+        assert paints(d, "Start") && is_drawn(d, shrike.view.block_id(0).child("diagram"))
     }
 }
 test "a diagram inside a list or a quote is drawn there" {

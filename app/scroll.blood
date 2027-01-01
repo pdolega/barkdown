@@ -132,7 +132,8 @@ pub fn learn_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, d
     let _ = place_thumb(mut w, mut app, true)
 }
 
-/// Whether the page on screen is scrolled close to where no blocks are drawn.
+/// Whether the page on screen is scrolled close to where no blocks are drawn, or not all
+/// of one.
 pub fn has_run_out(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool {
     let .Some(column) = w.rect_of(shrike.view.column_id()) else { return false }
     let offset = w.scroll_of(shrike.view.scroll_id())
@@ -143,7 +144,14 @@ pub fn has_run_out(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool 
         gaps.push(shrike.view.gap_id(k))
         gaps.push(shrike.view.editor_gap_id(around, k))
     }
-    gaps.any { id => w.rect_of(id) is .Some(gap) && is_close(gap.y - column.y - offset, gap.h, view_h) }
+    if gaps.any({ id => w.rect_of(id) is .Some(gap) && is_close(gap.y - column.y - offset, gap.h, view_h) }) { return true }
+    app.file().page.parts.any { part =>
+        let (ix, from, to) = part
+        if w.rect_of(shrike.view.block_id(ix)) is .Some(r) {
+            let y = r.y - column.y - offset
+            from > 0.0 && is_close(y, std.num.min(from, r.h), view_h) || to < r.h && is_close(y + std.num.max(to, 0.0), r.h - std.num.max(to, 0.0), view_h)
+        } else { false }
+    }
 }
 
 /// Whether what is at `y` of the visible part, and `h` tall, comes into sight soon.

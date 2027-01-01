@@ -7,47 +7,55 @@ priv const CELL_PAD_X: f32 = 12.0
 /// The first column starts at the margin, with the rest of the text.
 priv fn cell_left(column: u64) -> f32 { if column == 0 { 0.0 } else { CELL_PAD_X } }
 
-fn Pen.render_table(mut p: Pen, move rows: Vec<Vec<shrike.blocks.Cell>>, aligns: Vec<md.Align>, at: Spot, mut v: ui.View<Msg>) -> f32 {
+fn Pen.render_table(mut p: Pen, rows: Vec<Vec<shrike.blocks.Cell>>, aligns: Vec<md.Align>, at: Spot, mut v: ui.View<Msg>) -> f32 {
+    let widths = p.column_widths(rows, at.width, mut v)
+    let h: f32 = 0.0
+    noting_in(p.is_dry, mut v, { mut v => v.open_col("tbl", ui.Box { w: .Fixed(at.width), style: v.style(ui.Style { clip_children: true }) }) }) { mut v => h = p.render_table_rows(rows, widths, aligns, at, mut v) }
+    // A click on a table with nothing in it goes to the first cell.
+    if !p.has_rows { p.note(shrike.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h, at: p.block_start() + rows[0][0].start }) }
+    h
+}
+
+priv fn Pen.render_table_rows(mut p: Pen, rows: Vec<Vec<shrike.blocks.Cell>>, widths: Vec<f32>, aligns: Vec<md.Align>, at: Spot, mut v: ui.View<Msg>) -> f32 {
+    let y = at.y
+    let room: f32 = 0.0
+    for ri in 0..rows.len() {
+        let is_last = ri + 1 == rows.len()
+        let ahead = p.look_ahead(y, mut room, mut v)
+        let h = p.render_table_row(rows[ri], ri, is_last, widths, aligns, Spot { y, ..at }, mut v)
+        if p.is_needed(move ahead, y, h, mut room, mut v) { h = p.render_table_row(rows[ri], ri, is_last, widths, aligns, Spot { y, ..at }, mut v) }
+        y += h
+    }
+    leave_room("below", mut room, mut v)
+    y - at.y
+}
+
+/// Row `ri` of a table, with the space around its text and the line under it.
+priv fn Pen.render_table_row(mut p: Pen, row: Vec<shrike.blocks.Cell>, ri: u64, is_last: bool, widths: Vec<f32>, aligns: Vec<md.Align>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
     let line_h = shrike.layout.line_height(shrike.layout.BODY_PT * look.scale, look.scale)
-    let widths = p.column_widths(rows, at.width, mut v)
-    let first_cell_start = rows[0][0].start
-    let n_rows = rows.len()
-    let y = at.y
-    noting(v.open_col("tbl", ui.Box { w: .Fixed(at.width), style: v.style(ui.Style { clip_children: true }) }), mut v) { mut v =>
-        let ri: u64 = 0
-        for row in move rows {
-            let tallest = line_h
-            noting(v.open_row_ix(ri, ui.Box { w: .Fill, align: .Start }), mut v) { mut v =>
-                let x = at.x
-                for ci in 0..widths.len() {
-                    // A row with fewer cells than the table has columns ends in empty ones.
-                    let runs: Vec<shrike.blocks.Run> = if ci < row.len() { std.mem.take(mut row[ci].runs) } else { [] }
-                    noting(v.open_col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: shrike.layout.CELL_PAD_Y, right: CELL_PAD_X, bottom: shrike.layout.CELL_PAD_Y } }), mut v) { mut v =>
-                        if !runs.is_empty() {
-                            let spot = Spot { x: x + cell_left(ci), y: y + shrike.layout.CELL_PAD_Y, width: widths[ci] - cell_left(ci) - CELL_PAD_X, align: aligns.get(ci) ?? .None, ..at }
-                            // The header row is bold.
-                            if ri == 0 { runs = in_bold(move runs) }
-                            tallest = std.num.max(tallest, p.render_runs(move runs, shrike.layout.BODY_PT * look.scale, spot, mut v))
-                        } else {
-                            v.spacer("e", .Fill, .Fixed(line_h))
-                        }
-                    }
-                    x += widths[ci]
+    let tallest = line_h
+    let is_dry = p.is_dry
+    noting_in(is_dry, mut v, { mut v => v.open_row_ix(ri, ui.Box { w: .Fill, align: .Start }) }) { mut v =>
+        let x = at.x
+        for ci in 0..widths.len() {
+            noting_in(is_dry, mut v, { mut v => v.open_col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: shrike.layout.CELL_PAD_Y, right: CELL_PAD_X, bottom: shrike.layout.CELL_PAD_Y } }) }) { mut v =>
+                // A row with fewer cells than the table has columns ends in empty ones.
+                if ci < row.len() && !row[ci].runs.is_empty() {
+                    let spot = Spot { x: x + cell_left(ci), y: at.y + shrike.layout.CELL_PAD_Y, width: widths[ci] - cell_left(ci) - CELL_PAD_X, align: aligns.get(ci) ?? .None, ..at }
+                    // The header row is bold.
+                    tallest = std.num.max(tallest, p.render_runs(row[ci].runs, ri == 0, shrike.layout.BODY_PT * look.scale, spot, mut v))
+                } else if !is_dry {
+                    v.spacer("e", .Fill, .Fixed(line_h))
                 }
             }
-            y += tallest + 2.0 * shrike.layout.CELL_PAD_Y
-            if ri + 1 < n_rows {
-                let ink = if ri == 0 { quote_bar(look.light) } else { hairline(look.light) }
-                v.rect("ln${ri}", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(ink) }) })
-                y += 1.0
-            }
-            ri += 1
+            x += widths[ci]
         }
     }
-    // A click on a table with nothing in it goes to the first cell.
-    if p.rows.is_empty() { p.rows.push(shrike.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h: y - at.y, at: p.block_start() + first_cell_start }) }
-    y - at.y
+    let h = tallest + 2.0 * shrike.layout.CELL_PAD_Y
+    if is_last { return h }
+    if !is_dry { v.rect("ln${ri}", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(if ri == 0 { quote_bar(look.light) } else { hairline(look.light) }) }) }) }
+    h + 1.0
 }
 
 /// One width per column for every row, so the columns line up. Measured in
@@ -69,12 +77,4 @@ priv fn Pen.column_widths(p: Pen, rows: Vec<Vec<shrike.blocks.Cell>>, avail: f32
         }
     }
     shrike.layout.fit_columns(widths, avail)
-}
-
-priv fn in_bold(move runs: Vec<shrike.blocks.Run>) -> Vec<shrike.blocks.Run> {
-    for r in mut runs {
-        r.style.bold = true
-        for a in mut r.alt { a.style.bold = true }
-    }
-    runs
 }

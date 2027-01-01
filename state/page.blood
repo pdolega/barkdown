@@ -9,7 +9,7 @@ namespace shrike.state
 /// How much is drawn above and below the visible part, in heights of it:
 /// scrolling shows that before the next draw. A whole one, so that Page Up and
 /// Page Down go over blocks that are drawn already.
-priv const BEYOND: f64 = 1.0
+const BEYOND: f64 = 1.0
 /// Blocks not drawn before may be a line tall only. Of tall ones that would be
 /// far too many: this many times the room at the most.
 priv const EXCESS: f64 = 3.0
@@ -42,7 +42,7 @@ pub struct Edited {
 
 priv fn Edited.is_single(e: Edited) -> bool { e.from == e.last }
 
-priv fn Edited.has(e: Edited, k: u64) -> bool { k >= e.from && k <= e.last }
+fn Edited.has(e: Edited, k: u64) -> bool { k >= e.from && k <= e.last }
 
 /// The visible part of the column, whose first block is `top` below its upper end.
 /// It can be scrolled until its upper edge is `beyond` below the last block, or
@@ -52,12 +52,12 @@ priv fn Edited.has(e: Edited, k: u64) -> bool { k >= e.from && k <= e.last }
 pub struct Visible { pub top: f32, pub offset: f32, pub height: f32, pub beyond: f32 = 0.0, pub coming: f32 = 0.0 }
 
 /// How tall a part to draw for.
-priv fn Visible.room(at: Visible) -> f64 { std.num.max(at.height, at.coming).to_f64() }
+fn Visible.room(at: Visible) -> f64 { std.num.max(at.height, at.coming).to_f64() }
 
 /// A place that stays where it is on screen: `above` from the top of `block` to
 /// the upper edge of the visible part. Block `n` of `n` is the end of the text.
 @derive(Copy)
-priv struct Pin {
+struct Pin {
     block: u64
     above: f64
     /// Instead, how much of the block is above that edge: its lines wrap anew.
@@ -144,6 +144,9 @@ pub struct Page {
     pub seen: Visible = Visible { top: 0.0, offset: 0.0, height: 0.0 }
     /// The blocks to draw, as ranges `from..to` in order.
     pub drawn: Vec<(u64, u64)> = []
+    /// Of those, the rendered ones that were not drawn whole: which, and from where to
+    /// where they were.
+    pub parts: Vec<(u64, f32, f32)> = []
     /// Recently laid-out Mermaid scenes, reused while text, mode and width match.
     diagrams: Vec<CachedDiagram> = []
 }
@@ -340,7 +343,7 @@ priv fn put<T: Copy>(mut v: Vec<T>, from: u64, to: u64, move new: Vec<T>) {
 // --- Where blocks are ---------------------------------------------------------
 
 /// How tall block `i` is. An editor over just that one is as tall as it was drawn.
-priv fn Page.height_of(p: Page, i: u64, editor: Option<Edited>) -> f64 {
+fn Page.height_of(p: Page, i: u64, editor: Option<Edited>) -> f64 {
     if p.edited is .Some((e, h)) && editor == .Some(e) && e.is_single() && e.from == i { h.to_f64() } else { p.heights[i].to_f64() }
 }
 
@@ -489,19 +492,19 @@ priv fn Page.now_at(p: Page, doc: shrike.document.Document, i: u64, head: u64, t
 }
 
 /// Where block `k`, which is not inside the editor, starts with that one so tall.
-priv fn Page.start_of(p: Page, top: f32, k: u64, editor: Option<(Edited, f64)>) -> f64 {
+fn Page.start_of(p: Page, top: f32, k: u64, editor: Option<(Edited, f64)>) -> f64 {
     if editor is .Some((e, h)) && k > e.from { return top.to_f64() + p.sum(0, e.from) + h + p.sum(e.last + 1, k) }
     top.to_f64() + p.sum(0, k)
 }
 
 /// The editor and how tall it is, as far as that is known.
-priv fn Page.with_height(p: Page, editor: Option<Edited>) -> Option<(Edited, f64)> {
+fn Page.with_height(p: Page, editor: Option<Edited>) -> Option<(Edited, f64)> {
     if editor is .Some(e) && e.is_single() && e.from < p.heights.len() { .Some((e, p.height_of(e.from, editor))) } else { .None }
 }
 
 /// How far the page has to be scrolled for the pinned place to stay, with the editor so
 /// tall. One over several blocks drew those `parts`.
-priv fn Page.pinned(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: Vec<Drawn>) -> f64 {
+fn Page.pinned(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: Vec<Drawn>) -> f64 {
     let .Some(pin) = p.pin else { return at.offset.to_f64() }
     let y: f64 = 0.0
     if editor is .Some((e, _)) && p.is_pinned_in(e) {
@@ -518,7 +521,7 @@ priv fn Page.pinned(p: Page, at: Visible, editor: Option<(Edited, f64)>, parts: 
 priv fn Page.is_pinned_in(p: Page, e: Edited) -> bool { p.pin is .Some(pin) && !e.is_single() && e.has(pin.block) }
 
 /// How far the edge is below the top of its block, which is `h` tall now.
-priv fn Pin.above_in(pin: Pin, h: f64) -> f64 {
+fn Pin.above_in(pin: Pin, h: f64) -> f64 {
     if !pin.within { return pin.above }
     if pin.share is .Some(share) { share * h } else { std.num.min(pin.above, h) }
 }
@@ -625,6 +628,8 @@ pub struct Drawn {
     pub height: f32
     pub editor: Option<Edited> = .None
     pub is_source: bool = false
+    /// From where to where it was drawn, when it is rendered.
+    pub part: Option<(f32, f32)> = .None
 }
 
 /// The drawn block that `is_it` says so of.
@@ -637,8 +642,10 @@ pub fn Page.drawn_one(p: Page, is_it: |u64| -> bool) -> Option<u64> {
 /// `settled` unless the page is about to be drawn again with other widths.
 pub fn Page.learn(mut p: Page, drawn: Vec<Drawn>, at: Visible, settled: bool) -> f32 {
     p.edited = .None
+    p.parts.clear()
     for d in drawn {
         if d.ix >= p.heights.len() { continue }
+        if d.part is .Some((from, to)) && (from > 0.0 || to < d.height) { p.parts.push((d.ix, from, to)) }
         if d.editor is .Some(e) {
             p.edited = .Some((if p.whole is .Some((_, was)) && was.from == e.from && was.last == e.last { was } else { e }, d.height))
             continue

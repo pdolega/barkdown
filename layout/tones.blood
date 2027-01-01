@@ -25,15 +25,19 @@ priv fn tone_from(spans: [syntax.Span], mut k: u64, at: u64) -> syntax.Span {
 /// Emoji and spaces have none, so they stay whole.
 priv fn has_ink(p: Piece) -> bool { !p.is_space && !(p.ink is .Emoji) }
 
-/// Gives the pieces of `rows`, which lay out `code`, the tones of its `language`.
-pub fn tint(mut rows: Vec<SourceRow>, code: str, language: str, measure: (str, shrike.blocks.RunStyle, f32) -> f32) {
+/// Gives the pieces of `rows`, which lay out `code`, the tones of its `language`, as far as
+/// they are `wanted`.
+pub fn tint(mut rows: Vec<SourceRow>, wanted: (SourceRow) -> bool, code: str, language: str, measure: (str, shrike.blocks.RunStyle, f32) -> f32) {
     if !has_tones(language) { return }
     let lexer = syntax.start(lexer_name(language))
     let spans: Vec<syntax.Span> = []
     // Where the line of the row starts.
     let line: u64 = 0
     let k: u64 = 0
-    for i in 0..rows.len() {
+    // What comes before a line may change it, but not what comes after.
+    let end = rows.len()
+    while end > 0 && !wanted(rows[end - 1]) { end -= 1 }
+    for i in 0..end {
         if !is_soft_wrap(rows, i) {
             line = rows[i].start
             k = 0
@@ -43,7 +47,7 @@ pub fn tint(mut rows: Vec<SourceRow>, code: str, language: str, measure: (str, s
                 if s.tone is .Space | .Function | .Property | .Parameter | .Variable | .Operator | .Punctuation { s.tone = .Plain }
             }
         }
-        if spans.is_empty() { continue }
+        if spans.is_empty() || !wanted(rows[i]) { continue }
         let (at, first) = (rows[i].start - line, k)
         let has_cuts = for p in mut rows[i].pieces {
             let s = tone_from(spans, mut k, at)
