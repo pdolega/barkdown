@@ -44,8 +44,13 @@ fn follow(old: Headings, new: Headings) -> Vec<Option<u64>> {
             for k in alike[std.num.min(rank - std.num.min(rank, NEAR), alike.len())..std.num.min(rank + NEAR + 1, alike.len())] { good.insert(k, SAME_NAME) }
         }
         for b in block..end {
-            if blocks.get_cloned(b) is .Some(.Some(to)) && over(new.all, to) is .Some(k) && (b > block || new.all[k].block == to) {
-                good.insert(k, (good.lookup(k) ?? 0) + (if b > block { SAME_TEXT / (end - block - 1) } else { SAME_BLOCK }))
+            if blocks.get_cloned(b) is .Some(.Some(to)) && over(new.all, to) is .Some(near) && (b > block || new.all[near].block == to) {
+                let much = if b > block { SAME_TEXT / (end - block - 1) } else { SAME_BLOCK }
+                good.insert(near, (good.lookup(near) ?? 0) + much)
+                // Some may be new between the text and that of its level.
+                let k = near
+                while b > block && k > 0 && near - k < 100 && new.all[k].level > old.all[i].level { k -= 1 }
+                if k < near && new.all[k].level == old.all[i].level { good.insert(k, (good.lookup(k) ?? 0) + much) }
             }
         }
         for (k, much) in good.entries() { pairs.push((std.u64.MAX - much, i, k)) }
@@ -105,8 +110,11 @@ priv fn same_blocks(old: Headings, new: Headings) -> Vec<Option<u64>> {
         let k = if i == 0 { 0 } else if to[i - 1] is .Some(above) { above + 1 } else { continue }
         if k < m { tie(a, b, i, k, mut to, mut taken) }
     }
-    // Behind a small change all is what it was, also what is there more than once.
-    if head + tail + 3 >= std.num.max(n, m) { for k in 1..tail + 1 { tie(a, b, n - k, m - k, mut to, mut taken) } }
+    // Behind as many headings as before, or one that gave way to other blocks, all is what it
+    // was, also what is there more than once.
+    if old.all.len() == new.all.len() || head + tail + 1 == n && old.all.any({ h => h.block == head }) {
+        for k in 1..tail + 1 { tie(a, b, n - k, m - k, mut to, mut taken) }
+    }
     to
 }
 

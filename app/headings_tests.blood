@@ -1102,9 +1102,16 @@ test "after any mix of new, moved, renamed and removed sections the choice is st
         }
     }
 }
-test "a heading split into two lines keeps the choice also beside one of its name" {
+test "a heading that becomes another or several blocks keeps the choice also beside one of its name" {
     provide { std.sys.MemFs } {
-        for (old, new) in [("## Draft chapter\n\n## Draft chapter", "## Draft\nchapter\n\n## Draft chapter"), ("# Draft chapter\n\nchapter\n\n# Draft", "# Draft\nchapter\n\nchapter\n\n# Draft")] {
+        let twice = "## Draft chapter\n\ntext\n\n## Draft chapter\n\ntext"
+        for (old, new) in [
+            ("## Draft chapter\n\n## Draft chapter", "## Draft\nchapter\n\n## Draft chapter")
+            ("## Draft chapter\n\n## Draft chapter", "## Draft\nchapter\n\n${"more\n\n".repeat(9)}## Draft chapter")
+            ("# Draft chapter\n\nchapter\n\n# Draft", "# Draft\nchapter\n\nchapter\n\n# Draft")
+            (twice.clone(), "## Draft\n\n### Part\n\ntext\n\n## Draft chapter\n\ntext")
+            (twice, "## Draft\n\nmore\n\n### Part\n\nmore\n\n### Next\n\ntext\n\n## Draft chapter\n\ntext")
+        ] {
             let d = with_texts([("a.md", "# Intro\n\n${old}")])?
             call_headings(mut d)
             hit(mut d, .Down, PLAIN)
