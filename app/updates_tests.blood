@@ -521,14 +521,72 @@ test "text that the user gave up is not saved, whatever is opened under the veil
         assert d.app.quit && !read("/d/a.md").contains("given up")
     }
 }
-test "a file that is gone is not let go without a word" {
+test "text that the user gave up is not saved after a failed update either, until it is edited again" {
     provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
-        let d = under_veil()?
-        std.sys.Fs.remove("/d/b.md")?
-        end_veil(mut d, 31)?
-        assert !d.app.quit && question(d).contains("b.md") && d.app.file().doc.text.contains("/d/b.md")
+        let d = updating("")
+        open_files(mut d, ["a.md", "b.md"])?
+        bring_update(mut d, "0.5.0")?
+        edit_file(mut d, 0, "given up ")
+        press_update(mut d, 30)
+        answer(mut d, "drop")
+        let _ = tick(mut d, 31)
+        brings(mut d, 32, "disk")?
+        assert !d.app.updates.is_installing() && d.app.file().doc.text.contains("given up")
+        d.app.switch_to(1)
+        work(mut d)
+        assert !read("/d/a.md").contains("given up")
+        edit_file(mut d, 0, "more ")
+        d.app.switch_to(1)
+        work(mut d)
+        assert read("/d/a.md").contains("more ")
+    }
+}
+test "an answer is for the file and the text that the question was about" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("", "autosave = off")
+        open_files(mut d, ["a.md", "b.md"])?
+        bring_update(mut d, "0.5.0")?
+        for ix in 0..2 { edit_file(mut d, ix, "new ") }
+        press_update(mut d, 30)
+        assert question(d).starts_with("a.md")
+        // Both before any of it is done: the first settles the question about this file.
+        hit(mut d, .Char { ch: 's' }, CMD)
+        click(mut d, ui.key("root").child("leaving").child("drop"))
+        work(mut d)
+        assert read("/d/a.md").contains("new ") && question(d).starts_with("b.md") && !d.app.updates.is_installing()
+        // What is typed right behind the click was not given up.
+        click(mut d, ui.key("root").child("leaving").child("drop"))
+        click_block(mut d, 0)
+        say(mut d, "late ")
+        work(mut d)
+        assert question(d).starts_with("b.md") && !d.app.updates.is_installing()
         answer(mut d, "save")
-        assert read("/d/b.md").contains("/d/b.md") && d.app.updates.is_installing()
+        assert read("/d/b.md").contains("late ") && d.app.updates.is_installing()
+    }
+}
+test "a file that is gone, or no text any more, is not let go without a word" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        for is_gone in [true, false] {
+            let d = under_veil()?
+            std.sys.Fs.remove("/d/b.md")?
+            if !is_gone { std.sys.Fs.write("/d/b.md", [0xFFu8, 0xFEu8, 0x00u8])? }
+            end_veil(mut d, 31)?
+            assert !d.app.quit && question(d).contains("b.md") && d.app.file().doc.text.contains("/d/b.md")
+            // Cancel leaves it at that, and nothing writes the file by itself.
+            answer(mut d, "cancel")
+            d.app.switch_to(0)
+            work(mut d)
+            assert std.sys.Fs.exists("/d/b.md")? != is_gone
+            press_update(mut d, 40)
+            assert question(d).contains("b.md")
+            if is_gone {
+                answer(mut d, "save")
+                assert read("/d/b.md").contains("/d/b.md") && d.app.updates.is_installing()
+            } else {
+                answer(mut d, "drop")
+                assert d.app.updates.is_installing()
+            }
+        }
     }
 }
 test "an app that another Shrike has replaced meanwhile is left alone" {
@@ -589,10 +647,12 @@ test "a download that is done does not get in the way of quitting" {
 }
 test "turning updates off ends what goes on by itself" {
     provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
-        for (setting, label) in [("off", ""), ("notify", "Update 0.5.0")] {
+        for (setting, is_asked, label) in [("off", false, ""), ("notify", false, "Update 0.5.0"), ("off", true, "Update 0.5.0"), ("notify", true, "Update 0.5.0")] {
             let d = updating("one")
-            let _ = tick(mut d, 1)
-            let _ = tick(mut d, 17)
+            if is_asked { ask_for_updates(mut d, 1) } else {
+                let _ = tick(mut d, 1)
+                let _ = tick(mut d, 17)
+            }
             brings(mut d, 18, newest("0.5.0", files_of("0.5.0")))?
             let _ = calls(mut d)
             d.app.configure(shrike.config.parse("auto_update = ${setting}"))
@@ -602,6 +662,33 @@ test "turning updates off ends what goes on by itself" {
             let _ = tick(mut d, 20)
             assert calls(mut d) == ""
         }
+    }
+}
+test "a download whose files are gone by its end waits before the next try" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = updating("one")
+        let _ = tick(mut d, 1)
+        let _ = tick(mut d, 17)
+        brings(mut d, 18, newest("0.5.0", files_of("0.5.0")))?
+        for _ in 0..2 { brings(mut d, 19, DONE)? }
+        std.sys.Fs.remove("${d.app.updates.cache}/Shrike-0.5.0.zip.sha256")?
+        let _ = calls(mut d)
+        brings(mut d, 20, DONE)?
+        assert calls(mut d) == "" && d.app.updates.memory.wait_until == NOON + 1800
+    }
+}
+test "trying again counts also while it is looking by itself" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = under_veil()?
+        brings(mut d, 31, "signature")?
+        assert button_text(d) == "Retry update" && d.app.updates.memory.refused == ["0.5.0"]
+        tell_courier("clock", "${NOON + 1800}")?
+        let _ = tick(mut d, 32)
+        assert d.app.updates.errand == .Check
+        press_update(mut d, 33)
+        let _ = calls(mut d)
+        brings(mut d, 34, "304\n\n0\n")?
+        assert calls(mut d) == "fetch Shrike-0.5.0.zip.sha256 as 0.4.0|"
     }
 }
 test "files that cannot be had are asked for less and less often" {

@@ -60,8 +60,8 @@ test "after trouble it waits longer each time, and as long as GitHub wants" {
         m.stumbled(NOON)
         assert !m.is_due(NOON + wait - 1, 1) && m.is_due(NOON + wait, 168)
     }
-    m.answered(NOON)
-    assert !m.is_due(NOON, 1)
+    m.answered(NOON + 360 * minute)
+    assert !m.is_due(NOON + 360 * minute, 1)
     // Never less than half an hour, and never more than a day.
     for (wanted, waits) in [(10u64, 30 * minute), (90 * minute, 90 * minute), (1_000_000_000, 24 * 60 * minute)] {
         m = shrike.state.UpdateMemory {}
@@ -72,6 +72,8 @@ test "after trouble it waits longer each time, and as long as GitHub wants" {
     m = shrike.state.UpdateMemory {}
     m.stumbled(NOON, 120 * minute)
     m.stumbled(NOON + minute)
+    // Nor does an answer end it: the files may come from elsewhere.
+    m.answered(NOON + 2 * minute)
     assert m.wait_until == NOON + 120 * minute
     // The clock was years ahead.
     assert m.is_due(NOON - 1_000_000_000, 3)

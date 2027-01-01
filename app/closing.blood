@@ -8,19 +8,22 @@ priv fn leave(mut app: shrike.state.App, only: Option<u64>) needs { std.sys.Fs }
     go_on_leaving(mut app)
 }
 
+/// Whether the text of the file at `ix` would be gone. An update says that it keeps the
+/// files, so there that goes for one, too, that cannot be read again from the disk.
+priv fn would_lose(app: shrike.state.App, leaving: shrike.state.Leaving, ix: u64) -> bool needs { std.sys.Fs } {
+    !app.files[ix].is_safe() || leaving.for_update && app.files[ix].doc.file.path is .Some(_) && !app.files[ix].doc.is_on_disk()
+}
+
 /// The next file whose text would be lost by `leaving`, if there is one.
 priv fn next_unsafe(mut app: shrike.state.App, leaving: shrike.state.Leaving) -> Option<u64> needs { std.sys.Fs } {
     for ix in 0..app.files.len() {
         let id = app.files[ix].id
         if leaving.only is .Some(one) && one != id { continue }
-        if app.files[ix].doc.file.path is .Some(path) {
-            // An update says that it keeps the files, so the text of one that is gone is
-            // not let go without a word.
-            if leaving.for_update && !(std.sys.Fs.exists(path) ?? true) { app.files[ix].doc.file.dirty = true }
+        if app.files[ix].doc.file.path is .Some(_) {
             // The question has to say so when another program was here.
             if !app.files[ix].is_safe() { let _ = app.files[ix].doc.check_file() }
         }
-        if !app.files[ix].is_safe() && !leaving.dropped.contains((id, app.files[ix].doc.version)) { return .Some(ix) }
+        if would_lose(app, leaving, ix) && !leaving.dropped.contains((id, app.files[ix].doc.version)) { return .Some(ix) }
     }
     .None
 }
@@ -48,21 +51,23 @@ priv fn go_on_leaving(mut app: shrike.state.App) needs { std.sys.Fs } {
 
 /// "Save": in its place, or wherever the user picks when that is missing, taken
 /// by another program's version, or cannot be written.
-priv fn save_asked(mut app: shrike.state.App) needs { std.sys.Fs, ui.desktop.Host } {
+priv fn save_asked(mut app: shrike.state.App, file: u64) needs { std.sys.Fs, ui.desktop.Host } {
     let .Some(leaving) = app.leaving else { return }
+    if leaving.asking != file { return }
     if app.find_file(leaving.asking) is .Some(ix) {
         let had_place = app.files[ix].doc.file.path is .Some(_) && !app.files[ix].doc.file.conflict
         if had_place { save(mut app, ix) }
         // A conflict that shows up only now is a new question.
-        if !app.files[ix].is_safe() && !(had_place && app.files[ix].doc.file.conflict) { save_as(mut app, ix) }
+        if would_lose(app, leaving, ix) && !(had_place && app.files[ix].doc.file.conflict) { save_as(mut app, ix) }
     }
     go_on_leaving(mut app)
 }
 
-/// "Don't save".
-priv fn drop_asked(mut app: shrike.state.App) needs { std.sys.Fs } {
+/// "Don't save" for this `version` of the text.
+priv fn drop_asked(mut app: shrike.state.App, file: u64, version: u64) needs { std.sys.Fs } {
+    if !(app.leaving is .Some(l) && l.asking == file) { return }
     let .Some(leaving) = std.mem.replace(mut app.leaving, .None) else { return }
-    if app.find_file(leaving.asking) is .Some(ix) { leaving.dropped.push((leaving.asking, app.files[ix].doc.version)) }
+    leaving.dropped.push((file, version))
     app.leaving = .Some(move leaving)
     go_on_leaving(mut app)
 }

@@ -129,10 +129,10 @@ pub fn UpdateMemory.is_due(m: UpdateMemory, now: u64, hours: u64) -> bool {
 }
 
 /// GitHub has answered. Whether the files can be had as well shows later, so the trouble
-/// so far still counts.
+/// so far still counts, and a pause that is not over goes on.
 pub fn UpdateMemory.answered(mut m: UpdateMemory, now: u64) {
     m.checked = now
-    m.wait_until = 0
+    if m.wait_until <= now || m.wait_until - now > LONGEST_PAUSE { m.wait_until = 0 }
 }
 
 /// Something went wrong: waits longer each time, and as long as GitHub wants, also when the
@@ -211,7 +211,7 @@ pub struct Updates {
     /// for a narrow window.
     pub advice: str = ""
     pub short_advice: str = ""
-    /// What the user has given up for the update, see `Leaving.dropped`.
+    /// What the user has given up for the last update, see `Leaving.dropped`.
     pub dropped: Vec<(u64, u64)> = []
     /// When the veil came down, by the clock of the window.
     pub since: u64 = 0
@@ -357,8 +357,9 @@ pub struct SessionFile {
     pub above: f64
 }
 
-/// A restart takes seconds; what is older was left by one that never came.
-pub const SESSION_AGE: u64 = 5 * MINUTE
+/// A restart takes seconds, or longer when the Mac sleeps meanwhile. The token tells for
+/// which start it is; this is only for one that was left behind.
+pub const SESSION_AGE: u64 = 7 * 24 * HOUR
 
 pub fn App.session(app: App, token: str, now: u64) -> Session {
     let files: Vec<SessionFile> = []

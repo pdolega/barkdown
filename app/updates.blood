@@ -221,7 +221,8 @@ pub fn step_updates(mut app: shrike.state.App, now_ns: u64) -> bool needs { Cour
     if is_unwelcome(app) {
         Courier.cancel()
         app.updates.errand = .None
-        if app.config.updates is .Off && app.updates.offer is .Found { app.updates.offer = .None }
+        if app.config.updates is .Off && !app.updates.is_asked && app.updates.offer is .Found { app.updates.offer = .None }
+        settle(mut app)
         return true
     }
     if !(app.updates.errand is .None) {
@@ -242,13 +243,14 @@ pub fn step_updates(mut app: shrike.state.App, now_ns: u64) -> bool needs { Cour
     look_by_itself(mut app, now_ns) || changed
 }
 
-/// Whether the settings, which may have been reloaded, do not allow what goes on by itself.
+/// Whether the settings, which may have been reloaded, do not allow what goes on. A user
+/// who only asked whether there is a newer version has not asked for a download.
 priv fn is_unwelcome(app: shrike.state.App) -> bool {
-    if app.updates.is_asked || !app.updates.wanted.is_empty() { return false }
-    match app.config.updates {
-        .On => false
-        .Notify => app.updates.errand is .Fetch { .. }
-        .Off => !(app.updates.errand is .None)
+    if app.config.updates is .On || !app.updates.wanted.is_empty() { return false }
+    match app.updates.errand {
+        .Fetch { .. } => true
+        .Check => app.config.updates is .Off && !app.updates.is_asked
+        _ => false
     }
 }
 
@@ -289,8 +291,10 @@ priv fn grant(mut app: shrike.state.App, wish: shrike.state.UpdateWish) needs { 
             if app.leaving is .Some(_) { return }
             app.updates.is_asked = true
             app.updates.advice = ""
+            let is_there = app.updates.offer is .Ready | .Found
+            // The user may have a reason to think that it works now.
+            if wish is .Check || !is_there { app.updates.memory.refused.clear() }
             if wish is .Go {
-                let is_there = app.updates.offer is .Ready | .Found
                 // The version on the button, and not one that turns up meanwhile.
                 app.updates.wanted = if is_there { app.updates.memory.version.clone() } else { app.updates.failed.clone() }
                 if is_there && app.updates.errand is .Check {
@@ -306,8 +310,6 @@ priv fn grant(mut app: shrike.state.App, wish: shrike.state.UpdateWish) needs { 
                 (.Go, .Ready) => install(mut app)
                 (.Go, .Found) => obtain(mut app)
                 _ => {
-                    // The user may have a reason to think that it works now.
-                    app.updates.memory.refused.clear()
                     app.status = "Checking for updates…"
                     ask(mut app)
                 }
@@ -373,12 +375,14 @@ priv fn consider(mut app: shrike.state.App) needs { Courier, std.sys.Fs } {
         return settle(mut app)
     }
     if app.updates.offer is .Ready {
+        worked(mut app)
         if app.updates.is_wanted() { return install(mut app) }
         if app.updates.is_asked { app.status = "Shrike ${version} is ready to install" }
         return settle(mut app)
     }
     app.updates.offer = .Found
     if app.config.updates is .On || app.updates.is_wanted() || has_all(app) { return obtain(mut app) }
+    worked(mut app)
     if app.updates.is_asked { app.status = "Shrike ${version} is available" }
     settle(mut app)
 }
@@ -418,16 +422,19 @@ priv fn fetch_part(mut app: shrike.state.App, part: u64) needs { Courier } {
     let end = shrike.state.PARTS[part].clone()
     app.updates.errand = .Fetch { part }
     app.updates.percent = 0
-    Courier.fetch("${RELEASES}/download/v${version}/${shrike.state.zip_name(version)}${end}", "", "${zip_path(app)}${end}", if end.is_empty() { LARGE } else { SMALL }, !app.updates.is_asked, running_text(app))
+    Courier.fetch("${RELEASES}/download/v${version}/${shrike.state.zip_name(version)}${end}", "", "${zip_path(app)}${end}", if end.is_empty() { LARGE } else { SMALL }, !app.updates.is_wanted(), running_text(app))
 }
 
 priv fn fetched(mut app: shrike.state.App, part: u64, answer: str) needs { Courier, std.sys.Fs } {
     let a = Answer.parse(answer)
     app.updates.errand = .None
     // On such a network it waits for the user's click.
-    if a.trouble == "low data" { return settle(mut app) }
+    if a.trouble == "low data" {
+        if app.updates.is_asked { app.status = "Shrike ${app.updates.memory.version} is available" }
+        return settle(mut app)
+    }
     if a.status != 200 { return stumble(mut app, if a.trouble.is_empty() { "network" } else { a.trouble }, a.wait) }
-    if part + 1 < shrike.state.PARTS.len() { fetch_part(mut app, part + 1) } else { obtain(mut app) }
+    if part + 1 < shrike.state.PARTS.len() { fetch_part(mut app, part + 1) } else if has_all(app) { obtain(mut app) } else { stumble(mut app, "missing") }
 }
 
 priv fn verified(mut app: shrike.state.App, answer: str) needs { Courier, std.sys.Fs } {

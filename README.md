@@ -52,7 +52,7 @@ Only do this for an app you trust. If you would rather not, [build it yourself](
 
 ### Updates
 
-A Shrike that you downloaded keeps itself up to date. It asks GitHub for a newer version shortly after it starts and then every three hours, fetches that in the background and checks that it is complete and signed with Shrike's own key. Then the button **Update** appears at the bottom of the window. Nothing is installed until you click it: Shrike asks about unsaved text, puts the new version in place of the old one and opens your files again where you were. If the new version does not start, the old one comes back.
+A Shrike that you downloaded keeps itself up to date. It asks GitHub for a newer version shortly after it starts and then every three hours, fetches that in the background and checks that it is complete and signed with Shrike's own key. Then the button **Update** appears at the bottom of the window. Nothing is installed until you click it: Shrike asks about unsaved text, puts the new version in place of the old one and opens your files again where you were. If the new version does not open its window, the old one comes back.
 
 - Shrike has to be where it can replace itself, so move it to Applications first. If it cannot, it tells you what to do.
 - **Check for Updates…** in the Shrike menu looks right away. So does the command palette.

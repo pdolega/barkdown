@@ -78,7 +78,7 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
         .Queue(work) => {
             // The press that asked for it is over.
             app.files[app.active].let_go()
-            app.queue(move work)
+            if work is .SaveFirst | .DropText { app.queue_answer(move work) } else { app.queue(move work) }
         }
         .Language(language) => if !app.is_reading() { on_language(mut app.files[app.active], language, mut cmds) }
         .Edit(edit) => if app.is_reading() {

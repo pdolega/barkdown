@@ -298,7 +298,7 @@ static uint32_t place_of(NSString *app, NSString *downloads, NSString *version) 
     NSNumber *swaps = nil;
     [[NSURL fileURLWithPath:folder] getResourceValue:&swaps forKey:NSURLVolumeSupportsSwapRenamingKey error:nil];
     if (!swaps.boolValue) return READ_ONLY;
-    if (access(folder.fileSystemRepresentation, W_OK) != 0 || access(app.fileSystemRepresentation, W_OK) != 0) return LOCKED;
+    if (access(folder.fileSystemRepresentation, R_OK | W_OK) != 0 || access(app.fileSystemRepresentation, W_OK) != 0) return LOCKED;
     return FINE;
 }
 
@@ -452,17 +452,31 @@ static uint32_t swap_apps(NSString *app, NSString *from, NSString *staged, NSStr
     return change_places(staged, app) ? PUT_BACK : STUCK;
 }
 
+// Two Shrikes with different configs may update the same app. One after the other, and the
+// second finds that it is another version by then. Gives -1 when it does not get its turn.
+static int take_turn(NSString *folder, int seconds) {
+    int turn = open(folder.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (turn < 0) return -1;
+    for (int i = 0; flock(turn, LOCK_EX | LOCK_NB) != 0; i++) {
+        if (i >= seconds * 20 || (errno != EWOULDBLOCK && errno != EINTR)) {
+            close(turn);
+            return -1;
+        }
+        usleep(50 * 1000);
+    }
+    return turn;
+}
+
 // Puts `staged`, which is version `to`, where `app` is, if that is still version `from`.
-// `starts` starts that and tells whether it came up.
-static uint32_t take_place(NSString *app, NSString *from, NSString *staged, NSString *to, bool (^starts)(void)) {
-    // Two Shrikes with different configs may update the same app. One after the other, and
-    // the second finds that it is another version by then.
-    int folder = open(app.stringByDeletingLastPathComponent.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (folder >= 0) flock(folder, LOCK_EX);
-    uint32_t went = swap_apps(app, from, staged, to, starts);
-    // When it cannot go back, the old app is the only one that works, and stays.
-    if (went != STUCK) discard(staged);
-    if (folder >= 0) close(folder);
+// `starts` starts that and tells whether it came up. Waits for its turn for `seconds`.
+static uint32_t take_place(NSString *app, NSString *from, NSString *staged, NSString *to, int seconds, bool (^starts)(void)) {
+    int turn = take_turn(app.stringByDeletingLastPathComponent, seconds);
+    uint32_t went = turn < 0 ? UNTOUCHED : swap_apps(app, from, staged, to, starts);
+    // When it cannot go back, the old app is the only one that works. Without the mark no
+    // update tidies it up.
+    if (went == STUCK) unlink([staged.stringByDeletingLastPathComponent stringByAppendingPathComponent:WORK_MARK].fileSystemRepresentation);
+    else discard(staged);
+    if (turn >= 0) close(turn);
     return went;
 }
 
@@ -554,7 +568,7 @@ bool shrike_run_installer(void) {
             discard(staged);
             return true;
         }
-        uint32_t went = take_place(app, from, staged, to, ^{ return comes_up(app, token); });
+        uint32_t went = take_place(app, from, staged, to, 3 * PATIENCE, ^{ return comes_up(app, token); });
         // When nothing could be moved it is macOS that does not allow it, not the new version.
         NSString *flag = went == UNTOUCHED ? @"--shrike-update-blocked=" : went == OTHER ? @"--shrike-updated=" : @"--shrike-update-failed=";
         if (went != UPDATED) (void)open_app(went == STUCK ? staged : app, [flag stringByAppendingString:token]);
@@ -596,8 +610,23 @@ size_t shrike_try_unpack(const uint8_t *zip, size_t zip_len, const uint8_t *key,
     }
 }
 
-uint32_t shrike_try_take_place(const uint8_t *app, size_t app_len, const uint8_t *from, size_t from_len, const uint8_t *staged, size_t staged_len, const uint8_t *to, size_t to_len, bool works) {
-    @autoreleasepool { return take_place(shrike_str(app, app_len), shrike_str(from, from_len), shrike_str(staged, staged_len), shrike_str(to, to_len), ^{ return works; }); }
+// `how`: 0 the new app does not start, 1 it does, 2 it does not and the folder cannot be
+// written any more, 3 another update has its turn.
+uint32_t shrike_try_take_place(const uint8_t *app, size_t app_len, const uint8_t *from, size_t from_len, const uint8_t *staged, size_t staged_len, const uint8_t *to, size_t to_len, uint32_t how) {
+    @autoreleasepool {
+        NSString *folder = shrike_str(app, app_len).stringByDeletingLastPathComponent;
+        int other = how == 3 ? take_turn(folder, 0) : -1;
+        uint32_t went = take_place(shrike_str(app, app_len), shrike_str(from, from_len), shrike_str(staged, staged_len), shrike_str(to, to_len), 0, ^bool {
+            // Nobody else may have a turn meanwhile.
+            int second = take_turn(folder, 0);
+            if (second >= 0) close(second);
+            if (how == 2) chmod(folder.fileSystemRepresentation, 0500);
+            return how == 1 && second < 0;
+        });
+        chmod(folder.fileSystemRepresentation, 0700);
+        if (other >= 0) close(other);
+        return went;
+    }
 }
 
 bool shrike_try_make_old(const uint8_t *folder, size_t len) {
