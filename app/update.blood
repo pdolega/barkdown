@@ -2,6 +2,10 @@
 namespace shrike.app
 
 pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
+    if msg is .CaughtUp {
+        app.ai_early = false
+        return
+    }
     let had_box = app.has_box()
     app.follow_edits()
     let is_query = msg is .Find(.Query { .. })
@@ -47,7 +51,11 @@ priv fn is_jump_command(command: shrike.config.Command) -> bool {
 }
 
 priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
-    if app.ai_early > 0 && app.ai_edit is .None && msg is .Edit(.Typed { .. } | .Key { .. } | .Compose { .. }) { return }
+    if app.ai_early && app.ai_edit is .None {
+        if msg is .Edit(.Typed { .. } | .Key { .. } | .Compose { .. }) { return }
+        // A click in the text says where the next key goes.
+        if msg is .Edit(.Focus { .. } | .Open { .. } | .FocusEnd | .Caret { .. } | .SelectWord { .. } | .SelectBlock) { app.ai_early = false }
+    }
     if app.ai_edit is .Some(_) && !stays_by_prompt(msg) {
         match msg {
             // The field has the keyboard, see `waits_for_prompt`: nothing goes into the text
@@ -128,6 +136,8 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
         .ListRoll { top } => app.roll_list(top)
         .StayInField => app.files[app.active].scroll.wait_for_focus()
         .StayOpen => app.leaving = .None
+        // See `on`.
+        .CaughtUp => {}
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
     }
 }

@@ -442,6 +442,8 @@ extern service AiTool {
     fn started() -> u32 = "shrike_try_started"
     /// How many processes that this one started still do something, as macOS has it.
     fn children() -> u32 = "shrike_try_children"
+    /// Has an input method begin with `text` in that window.
+    fn compose(window: u64, text: [u8]) -> bool = "shrike_try_compose"
     /// The program that ran when input was let through the last time.
     fn fed(mut out: [u8]) -> u64 = "shrike_try_fed"
 }
@@ -980,6 +982,173 @@ test "a press on the arrow sends nothing that an input method is not done with" 
         }
     }
 }
+test "an input method that begins together with the press on the arrow counts as well" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for at_once in [false, true] {
+            let t = shrike.app.Turn {}
+            let h = held_before(true)?
+            defer h.r.close()
+            open_with(mut h, mut t, "base")
+            let (x, y) = middle_of(mut h, shrike.view.prompt_arrow())
+            put(mut h, ui.engine.EV_MOVE, x, y)
+            turns(mut h, mut t)
+            let before = AiTool.started()
+            // All of it waits in the window at once.
+            assert AiTool.compose(h.r.window_handle(ui.app.MAIN), std.bytes.of_str("あ"))
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            if !at_once { turns(mut h, mut t) }
+            put(mut h, ui.engine.EV_UP, x, y)
+            turns(mut h, mut t)
+            assert AiTool.started() == before && h.app.ai_edit is .Some(p) && p.asked is .None && p.draft == "base"
+            assert h.app.file().doc.text == THREE
+        }
+    }
+}
+/// The prompt open with `draft` in it, and everything that waited handled.
+fn open_with(mut h: Held, mut t: shrike.app.Turn, draft: str) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    put_key(mut h, 106, 1)
+    turns(mut h, mut t, 12)
+    put_text(mut h, draft)
+    turns(mut h, mut t)
+    assert !h.app.ai_early && h.app.ai_edit is .Some(p) && p.draft == draft
+}
+/// Has the settings read again, with another time to wait.
+fn change_settings(mut h: Held) {
+    let was = h.app.config.ai.clone()
+    h.app.config.ai.timeout += 1
+    assert h.app.recheck_ai_edit(was) == ""
+    shrike.app.redraw(mut h.r)
+}
+test "a key that is held down sends nothing, in the field and on the arrow" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["field", "arrow", "first"] {
+            let t = shrike.app.Turn {}
+            let h = held_before(true)?
+            defer h.r.close()
+            if way == "first" {
+                // From before the prompt was there.
+                put_key(mut h, 106, 1)
+                put_text(mut h, "exact")
+                put_key(mut h, 13)
+                turns(mut h, mut t, 12)
+            } else {
+                open_with(mut h, mut t, "exact")
+                if way == "field" {
+                    // Pressed for another program than the one that gets it now.
+                    change_settings(mut h)
+                    put_key(mut h, 13)
+                    turns(mut h, mut t, 12)
+                } else {
+                    put_key(mut h, 9)
+                    turns(mut h, mut t)
+                    assert focused_in(mut h) == shrike.view.prompt_arrow()
+                }
+            }
+            let before = AiTool.started()
+            for _ in 0..3 {
+                put_key(mut h, 13, ui.engine.MOD_REPEAT)
+                turns(mut h, mut t, 3)
+            }
+            std.test.assert_eq(way, AiTool.started(), before)
+            std.test.assert_eq(way, if h.app.ai_edit is .Some(p) { "${p.draft}, ${p.asked is .Some(_)}" } else { "" }, "exact, false")
+            // Another press means it.
+            put_key(mut h, 13)
+            turns(mut h, mut t, 1)
+            wait_for_ai(mut h, mut t)
+            std.test.assert_eq(way, h.app.file().doc.text, "one\n\nEXACT\n\nthree")
+        }
+    }
+}
+test "a press on the arrow that began before the user saw who gets the text sends nothing" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (is_first, wait) in [(false, 0u64), (false, 1), (false, 4), (false, 12), (true, 4), (true, 12)] {
+            let t = shrike.app.Turn {}
+            let h = held_before(true)?
+            defer h.r.close()
+            open_with(mut h, mut t, "exact")
+            let (x, y) = middle_of(mut h, shrike.view.prompt_arrow())
+            if is_first {
+                // The arrow is going to be where it was.
+                h.app.cancel_ai_edit()
+                turns(mut h, mut t, 12)
+                put_key(mut h, 106, 1)
+                put_text(mut h, "exact")
+            } else { change_settings(mut h) }
+            shrike.app.show_window(mut h.r, h.app)
+            let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+            // Nobody has looked for the program yet.
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            shrike.app.end_turn(mut h.r, mut h.app, mut t)
+            let before = AiTool.started()
+            turns(mut h, mut t, wait)
+            put(mut h, ui.engine.EV_UP, x, y)
+            turns(mut h, mut t, 12)
+            std.test.assert_eq("${is_first} ${wait}", AiTool.started(), before)
+            assert h.app.ai_edit is .Some(p) && p.asked is .None && p.draft == "exact" && focused_in(mut h) == shrike.view.prompt_field()
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            put(mut h, ui.engine.EV_UP, x, y)
+            turns(mut h, mut t, 1)
+            wait_for_ai(mut h, mut t)
+            std.test.assert_eq("${is_first} ${wait}", h.app.file().doc.text, "one\n\nEXACT\n\nthree")
+        }
+    }
+}
+test "once the footer says why there is no prompt every key is for the text again" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["typed", "clicked", "early click"] {
+            let t = shrike.app.Turn {}
+            let h = held_before(true)?
+            defer h.r.close()
+            h.app.config.ai = shrike.config.AiSettings { provider: .Off }
+            turns(mut h, mut t)
+            let first = seen_at(mut h, shrike.view.block_id(0)).0
+            let (x, y) = (((first.x + first.w - 20.0) * 16.0).to_i32(), ((first.y + 8.0) * 16.0).to_i32())
+            put_key(mut h, 106, 1)
+            // It was drawn in the second turn, and what came until then is behind a mark.
+            if way != "early click" { turns(mut h, mut t, 2) }
+            if way != "typed" {
+                put(mut h, ui.engine.EV_DOWN, x, y)
+                put(mut h, ui.engine.EV_UP, x, y)
+            }
+            put_text(mut h, "x")
+            turns(mut h, mut t, 12)
+            put_text(mut h, "y")
+            turns(mut h, mut t)
+            std.test.assert_eq(way, h.app.file().doc.text, if way == "typed" { "one\n\nxy\n\nthree" } else { "onexy\n\ntwo\n\nthree" })
+        }
+    }
+}
+test "input is early however much of it waits, and whatever it is" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for why in ["fine", "off", "gone"] {
+            // Nothing of it reaches the app but the last key. The queue has room for 255.
+            for many in [191u64, 192, 253] {
+                let t = shrike.app.Turn {}
+                let h = held_before(true, "/z.md")?
+                defer h.r.close()
+                if why == "off" { h.app.config.ai = shrike.config.AiSettings { provider: .Off } }
+                turns(mut h, mut t)
+                if why == "gone" { std.sys.Fs.remove("/z.md")? }
+                let before = AiTool.started()
+                put_key(mut h, 106, 1)
+                if why == "fine" { put_text(mut h, "exact") }
+                shrike.app.show_window(mut h.r, h.app)
+                let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+                for k in 0..many { put(mut h, ui.engine.EV_MODS, 0, 0, if k % 2 == 0 { 2 } else { 0 }) }
+                if why == "fine" { put_key(mut h, 13) } else { put_text(mut h, "b") }
+                shrike.app.end_turn(mut h.r, mut h.app, mut t)
+                turns(mut h, mut t, 14)
+                h.app.save_left()
+                turns(mut h, mut t)
+                let what = "${why} ${many}"
+                std.test.assert_eq(what, AiTool.started(), before)
+                std.test.assert_eq(what, h.app.file().doc.text, THREE)
+                std.test.assert_eq(what, std.sys.Fs.read_text("/z.md") ?? "gone", if why == "gone" { "gone" } else { THREE })
+                assert !h.app.ai_early
+            }
+        }
+    }
+}
 test "a click takes the keyboard from the arrow back into the field, to where it was" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for (inside, draft) in [(9.0f32, "zabcdef"), (34.0, "abczdef")] {
@@ -1215,7 +1384,10 @@ test "a prompt that cannot be shown closes, and takes what was typed for it alon
         put_text(mut h, "def")
         turns(mut h, mut t, 10)
         assert h.app.ai_edit is .Some(p) && p.draft == "" && h.app.file().doc.text == THREE
-        turns(mut h, mut t, 30)
+        for _ in 0..30 { if h.app.ai_edit is .Some(_) { turns(mut h, mut t, 1) } }
+        // It closed, but nobody could see that yet.
+        put_text(mut h, "gh")
+        turns(mut h, mut t)
         assert h.app.ai_edit is .None && h.app.status == shrike.state.CANNOT_OPEN && h.app.file().doc.text == THREE && !h.app.is_scroll_pending()
         put_text(mut h, "x")
         turns(mut h, mut t)

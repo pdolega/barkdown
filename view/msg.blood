@@ -37,6 +37,8 @@ pub enum Msg {
     ListRoll { top: f32 }
     /// A press on what cannot be chosen in it.
     StayInField
+    /// All input has come that waited when the prompt opened, was refused or closed.
+    CaughtUp
     /// Not closing after all.
     StayOpen
     /// The user has read the first problem with the config.

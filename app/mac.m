@@ -264,6 +264,19 @@ bool shrike_try_keyboard(void) {
     }
 }
 
+// For the tests: has an input method begin with `text` in window `host`, through the same
+// view that gets that from macOS. The window's own one cannot be reached from here.
+bool shrike_try_compose(uint64_t host, const uint8_t *text, size_t len) {
+    @autoreleasepool {
+        NSString *marked = ns_str(text, len);
+        NSView<NSTextInputClient> *view = [[NSClassFromString(@"UiMetalView") alloc] initWithFrame:NSZeroRect];
+        if (!marked || !view) return false;
+        [view setValue:@(host) forKey:@"shellHandle"];
+        [view setMarkedText:marked selectedRange:NSMakeRange(marked.length, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+        return true;
+    }
+}
+
 // Opens a file in the app the user has for plain text. The config file has no
 // extension to choose one by. False when it could not be started.
 bool shrike_edit_text(const uint8_t *path, size_t len) {
