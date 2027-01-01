@@ -215,14 +215,23 @@ priv fn put_in(mut blocks: Vec<Block>, move pieces: Vec<Piece>) {
 priv fn definitions(blocks: [Block], text: str, used: Option<view Set<u64>>) -> Option<str> {
     let out = ""
     for b in blocks {
-        if !b.defines || used is .Some(all) && !has_name(text[b.start..b.end], "]:", all) { continue }
-        let line = shrike.source.line_start(text, b.start)
-        let at = std.text.skip_bytes(text, line) { c => c == ' ' }
-        // Further in it is code, or belongs to the list above.
-        if at < b.start || at > line + 3 || b.hidden && text.byte(at) != '[' { return .None }
-        out.push(text[line..b.end])
-        // A rule ends any list or quote, so that what follows is no part of it.
-        out.push(if b.hidden { "\n\n" } else { "\n\n***\n\n" })
+        if !b.defines { continue }
+        let at = shrike.source.line_start(text, b.start)
+        while at < b.end {
+            let from = at
+            // In hidden source a `[` below begins the next one, but in a title or as the address.
+            at = if b.hidden { text[..b.end].find_from("\n[", from) ?? b.end } else { b.end }
+            if b.hidden && (std.bytes.find_byte3(text, from, at, '"', '\'', '(') < at || text[from..at].trim_view().ends_with(":")) { at = b.end }
+            let part = text[from..at]
+            at += 1
+            if used is .Some(all) && !has_name(part, "]:", all) { continue }
+            let depth = std.text.skip_bytes(part, 0) { c => c == ' ' }
+            // Further in it is code, or belongs to the list above.
+            if from + depth < b.start || depth > 3 || b.hidden && part.byte(depth) != '[' { return .None }
+            out.push(part)
+            // A rule ends any list or quote, so that what follows is no part of it.
+            out.push(if b.hidden { "\n\n" } else { "\n\n***\n\n" })
+        }
     }
     .Some(out)
 }
