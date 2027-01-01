@@ -383,7 +383,7 @@ pub fn App.session(app: App, token: str, now: u64) -> Session {
 /// Reads one that was made for this start; none when it is another's or too old.
 pub fn Session.parse(text: str, token: str, now: u64) -> Option<Session> {
     let s = std.json.decode<Session>(text) ?? return .None
-    if token.is_empty() || s.token != token || now < s.created || now - s.created > SESSION_AGE { .None } else { .Some(move s) }
+    if token.is_empty() || s.token != token || s.created > now + SESSION_AGE || now > s.created + SESSION_AGE { .None } else { .Some(move s) }
 }
 
 /// Adds the file at `path`, which was opened on the way out, and has it shown.

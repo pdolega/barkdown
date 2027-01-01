@@ -589,6 +589,34 @@ test "a file that is gone, or no text any more, is not let go without a word" {
         }
     }
 }
+test "closing a file that is gone while an update asks about it does not lose it" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        let d = under_veil("autosave = off")?
+        std.sys.Fs.remove("/d/b.md")?
+        end_veil(mut d, 31)?
+        assert question(d).contains("b.md")
+        // Both before any of it is done.
+        hit(mut d, .Char { ch: 'w' }, CMD)
+        click(mut d, ui.key("root").child("leaving").child("save"))
+        work(mut d)
+        assert read("/d/b.md").contains("/d/b.md") && !d.app.updates.is_installing() && !d.app.quit
+    }
+}
+test "a retry that finds another version still keeps to the settings" {
+    provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
+        for setting in ["off", "notify"] {
+            let d = under_veil()?
+            brings(mut d, 31, "disk")?
+            press_update(mut d, 32)
+            brings(mut d, 33, newest("0.6.0", files_of("0.6.0")))?
+            let _ = calls(mut d)
+            d.app.configure(shrike.config.parse("auto_update = ${setting}"))
+            brings(mut d, 34, DONE)?
+            assert calls(mut d) == "cancel|" && button_text(d) == "Update 0.6.0"
+            std.sys.Fs.remove("${COURIER}/answer") ?? ()
+        }
+    }
+}
 test "an app that another Shrike has replaced meanwhile is left alone" {
     provide { std.sys.MemFs, FakeCourier, ui.desktop.Host.Memory } {
         let d = under_veil()?
@@ -674,7 +702,8 @@ test "a download whose files are gone by its end waits before the next try" {
         std.sys.Fs.remove("${d.app.updates.cache}/Shrike-0.5.0.zip.sha256")?
         let _ = calls(mut d)
         brings(mut d, 20, DONE)?
-        assert calls(mut d) == "" && d.app.updates.memory.wait_until == NOON + 1800
+        brings(mut d, 21, "missing")?
+        assert calls(mut d) == "check Shrike-0.5.0.zip|" && d.app.updates.memory.wait_until == NOON + 1800
     }
 }
 test "trying again counts also while it is looking by itself" {

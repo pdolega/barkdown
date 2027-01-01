@@ -246,9 +246,9 @@ pub fn step_updates(mut app: shrike.state.App, now_ns: u64) -> bool needs { Cour
 /// Whether the settings, which may have been reloaded, do not allow what goes on. A user
 /// who only asked whether there is a newer version has not asked for a download.
 priv fn is_unwelcome(app: shrike.state.App) -> bool {
-    if app.config.updates is .On || !app.updates.wanted.is_empty() { return false }
+    if app.config.updates is .On { return false }
     match app.updates.errand {
-        .Fetch { .. } => true
+        .Fetch { .. } => !app.updates.is_wanted()
         .Check => app.config.updates is .Off && !app.updates.is_asked
         _ => false
     }
@@ -411,10 +411,12 @@ priv fn has_all(app: shrike.state.App) -> bool needs { std.sys.Fs } {
 /// Checks the files of the newest version, which are fetched first when they are not here.
 priv fn obtain(mut app: shrike.state.App) needs { Courier, std.sys.Fs } {
     if app.updates.cache.is_empty() { return stumble(mut app, "disk") }
-    if has_all(app) {
-        app.updates.errand = .Verify
-        Courier.check(zip_path(app))
-    } else { fetch_part(mut app, 0) }
+    if has_all(app) { verify(mut app) } else { fetch_part(mut app, 0) }
+}
+
+priv fn verify(mut app: shrike.state.App) needs { Courier } {
+    app.updates.errand = .Verify
+    Courier.check(zip_path(app))
 }
 
 priv fn fetch_part(mut app: shrike.state.App, part: u64) needs { Courier } {
@@ -434,7 +436,7 @@ priv fn fetched(mut app: shrike.state.App, part: u64, answer: str) needs { Couri
         return settle(mut app)
     }
     if a.status != 200 { return stumble(mut app, if a.trouble.is_empty() { "network" } else { a.trouble }, a.wait) }
-    if part + 1 < shrike.state.PARTS.len() { fetch_part(mut app, part + 1) } else if has_all(app) { obtain(mut app) } else { stumble(mut app, "missing") }
+    if part + 1 < shrike.state.PARTS.len() { fetch_part(mut app, part + 1) } else { verify(mut app) }
 }
 
 priv fn verified(mut app: shrike.state.App, answer: str) needs { Courier, std.sys.Fs } {
@@ -493,7 +495,7 @@ priv fn install(mut app: shrike.state.App) needs { Courier, std.sys.Fs } {
         app.files[app.active].scroll.wait_for_focus()
     }
     app.files[app.active].let_go()
-    app.leaving = .Some(shrike.state.Leaving { only: .None, asking: std.u64.MAX, for_update: true })
+    app.leaving = .Some(shrike.state.Leaving { only: .None, asking: std.u64.MAX, for_update: true, asks_for_gone: true })
     go_on_leaving(mut app)
 }
 
@@ -524,7 +526,7 @@ priv fn see_unpacked(mut app: shrike.state.App, now_ns: u64) -> bool needs { Cou
     if now_ns - app.updates.since < (if app.scrollbar.wish.still { LEAST_STILL_VEIL_NS } else { LEAST_VEIL_NS }) { return false }
     // Much can have happened meanwhile: something was pasted, a file is gone, or another
     // Shrike has replaced this copy.
-    let leaving = shrike.state.Leaving { only: .None, asking: std.u64.MAX, dropped: [d for d in app.updates.dropped], for_update: true }
+    let leaving = shrike.state.Leaving { only: .None, asking: std.u64.MAX, dropped: [d for d in app.updates.dropped], for_update: true, asks_for_gone: true }
     let place = Courier.place(running_text(app))
     if place != 0 || next_unsafe(mut app, leaving) is .Some(_) {
         Courier.discard(app.updates.staged)

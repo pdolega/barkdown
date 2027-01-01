@@ -115,6 +115,9 @@ pub struct Leaving {
     pub dropped: Vec<(u64, u64)> = []
     /// Quitting for an update, which starts the app again.
     pub for_update: bool = false
+    /// Asks about files that are gone from the disk, too: for an update, and for a close or
+    /// quit that came while an update was asking.
+    pub asks_for_gone: bool = false
 }
 
 /// Closes whatever lies over the page; only one box does at a time.

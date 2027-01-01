@@ -446,10 +446,15 @@ enum { UPDATED = 1, PUT_BACK = 2, UNTOUCHED = 3, STUCK = 4, OTHER = 5, SPOILED =
 
 static uint32_t swap_apps(NSString *app, NSString *from, NSString *staged, NSString *to, bool (^starts)(void)) {
     if (!is_version(app, from)) return OTHER;
-    if (check_app(staged, to).length) return SPOILED;
-    if (!change_places(staged, app)) return UNTOUCHED;
-    if (starts()) return UPDATED;
-    return change_places(staged, app) ? PUT_BACK : STUCK;
+    NSString *work = staged.stringByDeletingLastPathComponent;
+    if (!is_work(work) || check_app(staged, to).length) return SPOILED;
+    // Once the old app is in there, no update may tidy it up, whatever happens to this
+    // process: so the mark goes first, and comes back when that app is of no use.
+    NSString *mark = [work stringByAppendingPathComponent:WORK_MARK];
+    if (unlink(mark.fileSystemRepresentation) != 0) return UNTOUCHED;
+    uint32_t went = !change_places(staged, app) ? UNTOUCHED : starts() ? UPDATED : change_places(staged, app) ? PUT_BACK : STUCK;
+    if (went != STUCK) close(open(mark.fileSystemRepresentation, O_WRONLY | O_CREAT | O_CLOEXEC, 0600));
+    return went;
 }
 
 // Two Shrikes with different configs may update the same app. One after the other, and the
@@ -472,10 +477,8 @@ static int take_turn(NSString *folder, int seconds) {
 static uint32_t take_place(NSString *app, NSString *from, NSString *staged, NSString *to, int seconds, bool (^starts)(void)) {
     int turn = take_turn(app.stringByDeletingLastPathComponent, seconds);
     uint32_t went = turn < 0 ? UNTOUCHED : swap_apps(app, from, staged, to, starts);
-    // When it cannot go back, the old app is the only one that works. Without the mark no
-    // update tidies it up.
-    if (went == STUCK) unlink([staged.stringByDeletingLastPathComponent stringByAppendingPathComponent:WORK_MARK].fileSystemRepresentation);
-    else discard(staged);
+    // When it cannot go back, the old app is the only one that works, and stays.
+    if (went != STUCK) discard(staged);
     if (turn >= 0) close(turn);
     return went;
 }
@@ -620,7 +623,7 @@ uint32_t shrike_try_take_place(const uint8_t *app, size_t app_len, const uint8_t
             // Nobody else may have a turn meanwhile.
             int second = take_turn(folder, 0);
             if (second >= 0) close(second);
-            if (how == 2) chmod(folder.fileSystemRepresentation, 0500);
+            if (how == 2) chmod(folder.fileSystemRepresentation, 0400);
             return how == 1 && second < 0;
         });
         chmod(folder.fileSystemRepresentation, 0700);

@@ -4,14 +4,15 @@ namespace shrike.app
 
 /// Closes file `only`, or everything and quits.
 priv fn leave(mut app: shrike.state.App, only: Option<u64>) needs { std.sys.Fs } {
-    app.leaving = .Some(shrike.state.Leaving { only, asking: std.u64.MAX })
+    let asks_for_gone = app.leaving is .Some(l) && l.asks_for_gone
+    app.leaving = .Some(shrike.state.Leaving { only, asking: std.u64.MAX, asks_for_gone })
     go_on_leaving(mut app)
 }
 
 /// Whether the text of the file at `ix` would be gone. An update says that it keeps the
 /// files, so there that goes for one, too, that cannot be read again from the disk.
 priv fn would_lose(app: shrike.state.App, leaving: shrike.state.Leaving, ix: u64) -> bool needs { std.sys.Fs } {
-    !app.files[ix].is_safe() || leaving.for_update && app.files[ix].doc.file.path is .Some(_) && !app.files[ix].doc.is_on_disk()
+    !app.files[ix].is_safe() || leaving.asks_for_gone && app.files[ix].doc.file.path is .Some(_) && !app.files[ix].doc.is_on_disk()
 }
 
 /// The next file whose text would be lost by `leaving`, if there is one.

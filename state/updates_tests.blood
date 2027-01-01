@@ -91,7 +91,7 @@ test "a session is for the start it was made for, and not for long" {
     let text = std.json.encode(app.session("secret", NOON))
     assert shrike.state.Session.parse(text, "secret", NOON + 10) is .Some(s) && s.to == "0.5.0" && s.files.is_empty()
     assert shrike.state.Session.parse(text, "other", NOON + 10) is .None && shrike.state.Session.parse(text, "", NOON) is .None
-    assert shrike.state.Session.parse(text, "secret", NOON + shrike.state.SESSION_AGE + 1) is .None && shrike.state.Session.parse(text, "secret", NOON - 1) is .None
+    assert shrike.state.Session.parse(text, "secret", NOON + shrike.state.SESSION_AGE + 1) is .None && shrike.state.Session.parse(text, "secret", NOON - 1) is .Some(_)
     assert shrike.state.Session.parse("{", "secret", NOON) is .None
 }
 test "updates are set in the config file" {

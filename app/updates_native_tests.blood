@@ -208,10 +208,10 @@ test "an update removes what one before it left, and nothing that is not its own
         assert got.ends_with("/Shrike.app")
         assert std.sys.Fs.exists("${root}/.Shrike-update-notes/mine.txt")? && std.sys.Fs.exists("${root}/.Shrike-update-mine12/mine.txt")?
         assert !std.sys.Fs.exists("${root}/.Shrike-update-abcdef")? && std.sys.Fs.exists("${root}/.Shrike-update-fresh1")?
-        // A staged app in a folder without the mark is not removed with it.
+        // An app in a folder without the mark was not unpacked by an update.
         put_app("${root}/Shrike.app", "0.4.0")?
         put_app("${root}/mine/Shrike.app", "0.5.0")?
-        assert change_places("${root}/Shrike.app", "0.4.0", "${root}/mine/Shrike.app", "0.5.0", 1) == 1
+        assert change_places("${root}/Shrike.app", "0.4.0", "${root}/mine/Shrike.app", "0.5.0", 1) == 6
         assert std.sys.Fs.exists("${root}/mine/Shrike.app")?
     }
 }
