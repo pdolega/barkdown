@@ -129,7 +129,7 @@ priv fn paint_editor(e: shrike.document.Editor, layout: EditorLayout, part: (f32
     if field is .None { fill(ui.Rect.new(layout.caret_x, row.y + (row.h - tall) / 2.0, 1.5, tall), strong(look.light), mut v) }
     if e.ime is .Some(text) { paint_composition(text, style_at(row, e.sel.caret), row, layout.caret_x, look, mut v) }
     v.stack("ed", ui.Box { w: .Fill, h: .Fixed(height) }) { mut v =>
-        if e.is_code() { draw_strip(language, .Some(e.block), field, look, mut v) }
+        if e.is_code() { draw_strip(language, .Some(e.block), field, shrike.layout.STRIP_H * look.scale, look, mut v) }
         // Marks where the caret is, for scrolling to it.
         v.col("caret", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: layout.caret_x, top: row.y } }) { mut v => v.spacer("at", .Fixed(1.0), .Fixed(row.h)) }
         for k in 0..layout.gaps.len() { leave_out("skipped${k}", layout.gaps[k].0, layout.gaps[k].1, mut v) }

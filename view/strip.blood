@@ -10,8 +10,8 @@ priv const LANGUAGES_W: f32 = 220.0
 pub fn strip_id(ix: u64) -> ui.Id { block_id(ix).child("ed").child("lang") }
 pub fn languages_id(ix: u64) -> ui.Id { block_id(ix).child("ed").child("langs").child("list") }
 
-/// With `picks`, a click opens the list for that block; `field` is what is open.
-priv fn draw_strip(language: str, picks: Option<u64>, field: Option<view shrike.state.LanguageField>, look: shrike.state.Look, mut v: ui.View<Msg>) {
+/// It is `h` tall. With `picks`, a click opens the list for that block; `field` is what is open.
+priv fn draw_strip(language: str, picks: Option<u64>, field: Option<view shrike.state.LanguageField>, h: f32, look: shrike.state.Look, mut v: ui.View<Msg>) {
     let light = look.light
     let font = bar_font(look, STRIP_PT * look.scale)
     let name = language.clone()
@@ -21,7 +21,6 @@ priv fn draw_strip(language: str, picks: Option<u64>, field: Option<view shrike.
         hint = if !name.is_empty() { l.hint() } else if language.is_empty() { "language" } else { language.clone() }
     }
     let round = ui.CornerRadii.new(CODE_CORNER, CODE_CORNER, 0.0, 0.0)
-    let h = shrike.layout.STRIP_H * look.scale
     v.col("lang", ui.Box { w: .Fill, h: .Fixed(h), style: v.style(ui.Style { bg: .Some(strip_bg(light)), radii: .Some(round) }) }) { mut v =>
         if picks is .Some(block) { v.on_click(Msg.Language(.Open { block })) }
         v.row("row", ui.Box { w: .Fill, h: .Fixed(h - 1.0), align: .Center, pad: ui.Insets.xy(CODE_PAD_X, 0.0) }) { mut v =>

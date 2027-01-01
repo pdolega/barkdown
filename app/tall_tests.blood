@@ -415,3 +415,38 @@ test "a document saved elsewhere, where a picture is shorter, has text in the fi
         assert hole < 70.0 && seen_at(mut h, shrike.view.block_id(0)).0.h < 9000.0
     }
 }
+/// A page with `body` in a quote, below `n` pictures, and a few lines after it.
+fn deep_in_a_quote(n: u64, zoom: u64, body: str) -> Desk {
+    let app = in_folder("${"> ![pic](p.png)\n>\n".repeat(n)}${body}> \n> before  \n> after  \n> another  \n> end")
+    app.files[0].pictures.push(picture(14000))
+    app.config.zoom = zoom
+    open_in(move app, 800.0, 1700.0)
+}
+test "whatever is drawn far down a block is as tall as it was laid out" {
+    let parts = [
+        (830u64, 80u64, "> > ***\n".repeat(90)),
+        (830, 80, "> > > thing\n> >\n".repeat(90)),
+        (830, 80, "> > >\n> >\n".repeat(90)),
+        (1220, 110, "> - > abc\n".repeat(90)),
+        (1220, 110, "> - ***\n".repeat(90)),
+        (830, 80, "> > ```mermaid\n> > graph LR\n> > A-->B\n> > ```\n".repeat(50)),
+        (1740, 90, "> > ```rust\n> > word\n> > ```\n".repeat(58)),
+        (1740, 90, "> > ```mermaid\n> > junk\n> > ```\n".repeat(48)),
+        (1220, 90, "> | a | b |\n> |---|---|\n> | c | d |\n>\n".repeat(40)),
+    ]
+    for (n, zoom, body) in parts {
+        let d = deep_in_a_quote(n, zoom, body)
+        let bh = d.app.file().page.gap(0, 1)
+        wheel(mut d, bh - 1480.0)
+        assert rect(d, shrike.view.block_id(0)).h == bh
+        wheel(mut d, 300.0)
+        assert rect(d, shrike.view.block_id(0)).h == bh
+        assert click_word(mut d, "after").starts_with("after")
+    }
+}
+test "the lines of a table far down a block are as thick as anywhere" {
+    let d = deep_in_a_quote(1220, 100, "> | a | b |\n> |---|---|\n> | cc | dd |\n> | ee | ff |\n>\n")
+    wheel(mut d, d.app.file().page.gap(0, 1) - 700.0)
+    let table = shrike.view.block_id(0).child("q").child("in").index(1220).child("tbl")
+    assert rect(d, table.child("ln0")).h == 1.0 && rect(d, table.child("ln1")).h == 1.0
+}

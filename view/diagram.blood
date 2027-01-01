@@ -110,9 +110,10 @@ fn Pen.render_diagram(mut p: Pen, text: str, lines: Vec<u64>, language: str, at:
 priv fn draw_diagram_scene(p: Pen, scene: mermaid.Scene, text: str, lines: Vec<u64>, at: Spot, look: shrike.state.Look, mut v: ui.View<Msg>) -> (f32, shrike.layout.RenderedRow) {
     let zoom = std.num.min(look.scale, at.width / scene.width)
     let size = ui.Size { w: scene.width * zoom, h: scene.height * zoom }
+    let h = step(at.y, size.h)
     let inset = (at.width - size.w) / 2.0
-    if !p.is_dry && p.is_near(at.y, size.h) {
-        v.col("diagram", ui.Box { w: .Fixed(at.width), h: .Fixed(size.h), pad: ui.Insets { left: inset } }) { mut v =>
+    if !p.is_dry && p.is_near(at.y, h) {
+        v.col("diagram", ui.Box { w: .Fixed(at.width), h: .Fixed(h), pad: ui.Insets { left: inset } }) { mut v =>
             v.stack("scene", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
                 paint_fills(scene, zoom, mut v)
                 paint_strokes(scene, zoom, size, mut v)
@@ -122,10 +123,10 @@ priv fn draw_diagram_scene(p: Pen, scene: mermaid.Scene, text: str, lines: Vec<u
                 }
             }
         }
-    } else if !p.is_dry { v.spacer("diagram", .Fill, .Fixed(size.h)) }
+    } else if !p.is_dry { v.spacer("diagram", .Fill, .Fixed(h)) }
     let body = text.trim_end_view()
     let span = p.diagram_span(body, lines)
-    (size.h, shrike.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h: size.h, inset, pieces: [shrike.layout.Piece { text: body.to_owned(), src: span, w: size.w, whole: true }] })
+    (h, shrike.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h, inset, pieces: [shrike.layout.Piece { text: body.to_owned(), src: span, w: size.w, whole: true }] })
 }
 
 /// Where the source `body` of a diagram is in the document.

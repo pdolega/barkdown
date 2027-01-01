@@ -138,7 +138,8 @@ fn Pen.has_to_draw(mut p: Pen, step: Step, y: f32, h: f32, mut left: Option<f32>
 }
 
 /// How far something `h` tall reaches from `y` on. Places far down a block are not told
-/// apart that finely, and what is drawn has to add up to them.
+/// apart that finely, and what is drawn has to add up to them. So every height in a block
+/// that is not made of others comes from here.
 fn step(y: f32, h: f32) -> f32 { (y + h) - y }
 
 fn Pen.finish(mut p: Pen) { p.is_noted = false }
@@ -189,7 +190,7 @@ fn Pen.render(mut p: Pen, node: shrike.blocks.Node, at: Spot, mut v: ui.View<Msg
         .Raw { text, lines } => p.render_raw(text, lines, at, mut v)
         .Rule => {
             // As tall as the line it is written on.
-            let h = shrike.layout.LINE_H * scale
+            let h = step(at.y, shrike.layout.LINE_H * scale)
             if p.is_dry { return h }
             v.row("rule", ui.Box { w: .Fill, h: .Fixed(h), align: .Center }) { mut v =>
                 v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(quote_bar(look.light)) }) })
@@ -203,7 +204,7 @@ fn Pen.render(mut p: Pen, node: shrike.blocks.Node, at: Spot, mut v: ui.View<Msg
             noting_in(is_dry, mut v, { mut v => v.open_stack("q", ui.Box { w: .Fixed(at.width), h: .Hug }) }) { mut v =>
                 noting_in(is_dry, mut v, { mut v => v.open_col("in", ui.Box { w: .Fill, pad: ui.Insets { left: shrike.layout.QUOTE_INDENT } }) }) { mut v => h = p.render_all(children, .None, inner, mut v) }
                 // One with nothing in it is a line tall.
-                h = std.num.max(h, shrike.layout.LINE_H * scale)
+                h = std.num.max(h, step(at.y, shrike.layout.LINE_H * scale))
                 if !is_dry { draw_bar(h, look.light, mut v) }
             }
             h
@@ -442,26 +443,27 @@ fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, language: str, note: 
     let rows = text_rows(body, width, true, look, mut v)
     // Code in a list or quote is edited with its fences: nothing to pick there.
     let picks = !p.app.is_reading() && p.app.file().doc.takes_language(p.block)
-    let top = shrike.layout.strip_height(language, picks, look.scale)
+    let top = step(at.y, shrike.layout.strip_height(language, picks, look.scale))
+    let pad = step(at.y, shrike.layout.CODE_PAD_Y)
     let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: CODE_CORNER, clip_children: true })
-    let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + top + shrike.layout.CODE_PAD_Y, width, ..at }
+    let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + top + pad, width, ..at }
     place_rows(mut rows, inner.y)
     let is_dry = p.is_dry
     // Also when not drawn, as clicks know a text by the stretches it is in.
     tint_rows(mut rows, { r => p.is_near(r.y, r.h) }, body, language, look, mut v)
     let h: f32 = 0.0
     noting_in(is_dry, mut v, { mut v => v.open_col("code", ui.Box { w: .Fixed(at.width), style: shell }) }) { mut v =>
-        if top > 0.0 && !is_dry { draw_strip(language, if picks { .Some(p.block) } else { .None }, .None, look, mut v) }
-        noting_in(is_dry, mut v, { mut v => v.open_col("body", ui.Box { w: .Fill, pad: ui.Insets.xy(CODE_PAD_X, shrike.layout.CODE_PAD_Y) }) }) { mut v =>
+        if top > 0.0 && !is_dry { draw_strip(language, if picks { .Some(p.block) } else { .None }, .None, top, look, mut v) }
+        noting_in(is_dry, mut v, { mut v => v.open_col("body", ui.Box { w: .Fill, pad: ui.Insets.xy(CODE_PAD_X, pad) }) }) { mut v =>
             h = p.render_rows(rows, lines, paper(look.light), inner, mut v)
             if !note.is_empty() {
-                let note_h = shrike.layout.CODE_LINE_H * look.scale
+                let note_h = step(at.y, shrike.layout.CODE_LINE_H * look.scale)
                 if !is_dry { v.row("note", ui.Box { h: .Fixed(note_h), align: .End }) { mut v => v.text("t", note, v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, 12.0 * look.scale) })) } }
                 h += note_h
             }
         }
     }
-    top + h + 2.0 * shrike.layout.CODE_PAD_Y
+    top + h + 2.0 * pad
 }
 
 /// HTML, which is not carried out: its source, as the editor lays it out too,
