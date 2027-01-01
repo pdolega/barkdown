@@ -1125,6 +1125,19 @@ test "a heading that becomes another or several blocks keeps the choice also bes
         }
     }
 }
+test "a repeated section at the end keeps the choice when a line above it becomes a heading of its name" {
+    provide { std.sys.MemFs } {
+        let status = "### Status\n\nIn progress."
+        let old = "# Roadmap\n\n## Desktop\n\n${status}\n\n## Mobile\n\n### Sync\n\nStatus\nWaiting.\n\n${status}"
+        let d = with_texts([("a.md", old.clone())])?
+        call_headings(mut d)
+        say(mut d, "status")
+        hit(mut d, .Down, PLAIN)
+        rewritten(mut d, old.replace("Status\nWaiting", "#### Status\nWaiting"))?
+        hit(mut d, .Enter, PLAIN)
+        assert d.app.file().doc.caret_block() == .Some(8)
+    }
+}
 test "headings under each other keep the choice when all of them change at once" {
     provide { std.sys.MemFs } {
         for (new, blocks) in [

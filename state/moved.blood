@@ -116,11 +116,8 @@ priv fn same_blocks(old: Headings, new: Headings) -> Vec<Option<u64>> {
         let k = behind(to, i)
         if k < m && a[i] == b[k] { pair(i, k, mut to, mut taken) }
     }
-    // Behind as many headings as before, or right behind one that is gone, all is what it was,
-    // also what is there more than once.
-    if old.all.len() == new.all.len() || old.all.any({ h => h.block + 1 + tail == n && to[h.block] is .None }) {
-        for k in 1..tail + 1 { pair(n - k, m - k, mut to, mut taken) }
-    }
+    // The end is still the end, also what is there more than once.
+    for k in 1..tail + 1 { pair(n - k, m - k, mut to, mut taken) }
     to
 }
 
