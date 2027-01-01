@@ -57,7 +57,8 @@ fn follow(old: Headings, new: Headings) -> Vec<Option<u64>> {
                 k = parents[k - 1]
             }
         }
-        let place = before(new.all, behind(blocks, old.all[i].block))
+        let after = behind(blocks, old.all[i].block)
+        let place = if after < new.blocks.len() { before(new.all, after) } else { m }
         if place < m { good.insert(place, (good.lookup(place) ?? 0) + SAME_PLACE) }
         for (k, much) in good.entries() { pairs.push((std.u64.MAX - much, i, k)) }
     }
