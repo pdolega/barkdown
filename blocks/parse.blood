@@ -29,9 +29,6 @@ fn Reader.learn(mut r: Reader, text: str) {
     r.knows = true
 }
 
-/// Ends the text that it is in. What links that defines stays known.
-priv fn Reader.start_anew(mut r: Reader) { r.parser.rewind(r.unused.begin_index()) }
-
 /// The blocks of the part of `src` in `at`. Once it was told of links, it also keeps those
 /// that this defines.
 fn Reader.blocks_in(mut r: Reader, src: str, at: md.Span) -> Vec<Block> {
@@ -42,7 +39,7 @@ fn Reader.blocks_in(mut r: Reader, src: str, at: md.Span) -> Vec<Block> {
     // What a link leads to may come below it. The parser waits for that by itself, but
     // then takes longer, and not once it was told of others.
     if !r.knows { r.parser.reset() }
-    if r.knows || !may_define(src[from..at.end]) { r.start_anew() }
+    if r.knows || !may_define(src[from..at.end]) { r.parser.rewind(r.unused.begin_index()) }
     r.parser.feed(src[from..at.end]) { batch, mut inlines => b.read(src, batch, mut inlines) }
     r.parser.finish() { batch, mut inlines => b.read(src, batch, mut inlines) }
     b.push_hidden(src, at.end)

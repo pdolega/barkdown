@@ -52,7 +52,7 @@ pub fn note_shown(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bo
     let is_off = false
     if w.rect_of(shrike.view.scroll_id()) is .Some(area) {
         app.page_h = .Some(area.h)
-        is_off = (area.h - app.file().page.planned_h()).abs() >= 1.0
+        is_off = (area.h - app.file().page.seen.height).abs() >= 1.0
     }
     note_place(w, mut app, w.vp())
     note_field(w, mut app) || is_off

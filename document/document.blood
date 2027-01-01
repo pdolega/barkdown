@@ -137,12 +137,10 @@ pub fn Document.toggle_task(mut d: Document, block: u64, task: u64) {
     if new == d.text[start..end] { return }
     as_step(mut d, .None) { mut d => splice(mut d, start, end, new) }
     // A box keeps its length, so every offset still holds.
-    if d.editor is .Some(e) { d.editor = .Some(editor_again(d, e)) }
-}
-
-/// Editor `e` over the same stretch of the text as it is now.
-priv fn editor_again(d: Document, e: Editor) -> Editor {
-    Editor { text: if e.is_gap() { e.text.clone() } else { d.text[e.start..e.end].clone() }, ime: .None, ..e.clone() }
+    let .Some(e) = std.mem.replace(mut d.editor, .None) else { return }
+    if !e.is_gap() { e.text = d.text[e.start..e.end].clone() }
+    e.ime = .None
+    d.editor = .Some(move e)
 }
 
 // --- The text and its blocks -------------------------------------------------

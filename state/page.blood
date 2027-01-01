@@ -141,7 +141,7 @@ pub struct Page {
     /// The next draw puts this at the upper edge.
     pub to_edge: Option<Edge> = .None
     /// The visible part that the rest was picked for.
-    seen: Visible = Visible { top: 0.0, offset: 0.0, height: 0.0 }
+    pub seen: Visible = Visible { top: 0.0, offset: 0.0, height: 0.0 }
     /// The blocks to draw, as ranges `from..to` in order.
     pub drawn: Vec<(u64, u64)> = []
     /// Recently laid-out Mermaid scenes, reused while text, mode and width match.
@@ -572,9 +572,6 @@ priv fn Page.reach(p: Page, block: u64, room: f64, down: bool, editor: Option<Ed
     }
     i
 }
-
-/// For how tall a visible part the page was picked and scrolled.
-pub fn Page.planned_h(p: Page) -> f32 { p.seen.height }
 
 /// Whether block `i` is drawn. All are as long as nothing was planned.
 pub fn Page.is_drawn(p: Page, i: u64) -> bool { p.version == 0 || p.drawn.any({ r => i >= r.0 && i < r.1 }) }
