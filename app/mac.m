@@ -557,6 +557,21 @@ static bool waits(NSEventMask mask) {
     return [NSApp nextEventMatchingMask:mask untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO] != nil;
 }
 
+// For the tests: behind the next mark the app stands still, and so many keys and Escape come.
+static int32_t try_keys = -1;
+static uint32_t try_ms;
+void shrike_try_hand_over(uint32_t keys, uint32_t ms) {
+    try_keys = (int32_t)keys;
+    try_ms = ms;
+}
+static void hand_over(uint64_t host) {
+    usleep(try_ms * 1000);
+    enum { KEY = 7, REPEAT = 16 };
+    for (int32_t i = 0; i < try_keys; i++) blood_ui_post_event(host, KEY, REPEAT, NSRightArrowFunctionKey, 0);
+    blood_ui_post_event(host, KEY, 0, 27, 0);
+    try_keys = -1;
+}
+
 // Puts `mark`, an event of that `kind`, behind all input that came so far for window `host`.
 // There is no window that macOS has input for in the tests.
 void shrike_mark_input(uint64_t host, uint32_t kind, uint32_t mark, bool at_once) {
@@ -564,6 +579,7 @@ void shrike_mark_input(uint64_t host, uint32_t kind, uint32_t mark, bool at_once
         if (!at_once && app_window && waits(INPUT)) queue_mark(host, kind, mark);
         else put_mark(host, kind, mark);
     }
+    if (try_keys >= 0) hand_over(host);
 }
 
 // There is no window in the tests, but they may press Escape.

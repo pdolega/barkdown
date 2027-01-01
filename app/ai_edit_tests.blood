@@ -572,6 +572,10 @@ extern service AiTool {
     fn mark(window: u64, kind: u32, mark: u32) -> bool = "shrike_try_mark"
     /// Has an input method go on with `text` in that window, or be done when that `is_last`.
     fn compose(window: u64, text: [u8], is_last: bool) -> bool = "shrike_try_compose"
+    /// Has the app stand still behind the next mark, and this many keys and then Escape come.
+    fn hand_over(keys: u32, ms: u32) = "shrike_try_hand_over"
+    /// Has Escape wait in the queue of macOS, or takes it from there.
+    fn escape(waits: bool) = "shrike_try_escape"
     /// The program that ran when input was let through the last time.
     fn fed(mut out: [u8]) -> u64 = "shrike_try_fed"
 }
@@ -772,6 +776,9 @@ fn wait_for_sending(mut h: Held, mut t: shrike.app.Turn) needs { shrike.app.Mac,
         let _ = AiTool.nap(5)
     }
 }
+/// Whether the request still goes on. On a slow machine the answer may be in before a test is
+/// done with what comes ahead of it.
+fn is_running(h: Held) -> bool { h.app.ai_edit is .Some(p) && p.asked is .Some(_) }
 /// Waits until nothing runs, without looking at what came out.
 fn wait_for_end() needs { AiTool } { for _ in 0..2000 { if AiTool.working() > 0 { let _ = AiTool.nap(5) } } }
 test "a file that another program changes or removes meanwhile stays as that left it" {
@@ -1809,6 +1816,7 @@ test "a press where the wheel brings the arrow sends nothing, one on it does" {
 test "a cancellation that waits comes before the text is sent, and before an answer" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         // Before what, with which key ahead of it, how many others, and whether a turn is between.
+        let seen: u64 = 0
         for is_sent in [false, true] { for (key, before, apart) in [(0i32, 0u64, false), (49, 0, false), (49, 0, true), (48, 0, false), (61, 0, true), (0, 70, false), (0, 150, false), (49, 90, true)] { for by_click in [false, true] {
             let what = "${is_sent} ${key} ${before} ${apart} ${by_click}"
             let t = shrike.app.Turn {}
@@ -1824,6 +1832,8 @@ test "a cancellation that waits comes before the text is sent, and before an ans
                 put(mut h, ui.engine.EV_KEY_UP, key, 0, 1)
             }
             if apart { turns(mut h, mut t, 1) }
+            if !is_running(h) || t.ai.next != steps { continue }
+            seen += 1
             for _ in 0..before { put_key(mut h, 63235, ui.engine.MOD_REPEAT) }
             if by_click { click_point(mut h, 330.0, 95.0) } else { put_key(mut h, 27) }
             wait_for_end()
@@ -1836,6 +1846,7 @@ test "a cancellation that waits comes before the text is sent, and before an ans
             std.test.assert_eq(what, h.app.file().reading, false)
             shrike.app.Mac.run_end_all()
         } } }
+        std.test.assert_eq("${seen}", seen >= 16, true)
     }
 }
 test "a cancellation that came while the window stood still is heeded, however long after the mark" {
@@ -1928,6 +1939,7 @@ test "closing the window comes before the text is sent, and before an answer" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         // Before what, whether the page is laid out anew ahead of it, how many turns are
         // between, and how many keys.
+        let seen: u64 = 0
         for is_sent in [false, true] { for anew in [false, true] { for apart in [0u64, 1, 2] { for before in [0u64, 62, 63, 64, 90] {
             let what = "${is_sent} ${anew} ${apart} ${before}"
             let t = shrike.app.Turn {}
@@ -1941,7 +1953,8 @@ test "closing the window comes before the text is sent, and before an answer" {
                 put(mut h, ui.engine.EV_KEY_UP, 49, 0, 1)
             }
             turns(mut h, mut t, apart)
-            if t.ai.next != steps { continue }
+            if !is_running(h) || t.ai.next != steps { continue }
+            seen += 1
             for _ in 0..before { put_key(mut h, 63235, ui.engine.MOD_REPEAT) }
             put(mut h, ui.engine.EV_QUIT, 0, 0)
             wait_for_end()
@@ -1950,6 +1963,7 @@ test "closing the window comes before the text is sent, and before an answer" {
             std.test.assert_eq(what, t.ai.next, steps)
             shrike.app.Mac.run_end_all()
         } } } }
+        std.test.assert_eq("${seen}", seen >= 30, true)
     }
 }
 /// What happens while that is read.
@@ -2050,6 +2064,7 @@ test "a file that is removed while a request waits for input is not written agai
 }
 test "a click where the prompt just was cancels a request, also right behind the mark" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let seen: u64 = 0
         for is_sent in [false, true] { for before in [0u64, 30, 60, 62, 63, 64, 70, 90, 127, 130] {
             let what = "${is_sent} ${before}"
             let t = shrike.app.Turn {}
@@ -2064,10 +2079,11 @@ test "a click where the prompt just was cancels a request, also right behind the
             put(mut h, ui.engine.EV_KEY_UP, 49, 0, 1)
             turns(mut h, mut t, 2)
             let now = seen_at(mut h, shrike.view.prompt_box()).0
-            if t.ai.next != steps || h.app.ai_edit is .None { continue }
+            if !is_running(h) { continue }
             for _ in 0..before { put_key(mut h, 63235, ui.engine.MOD_REPEAT) }
             turns(mut h, mut t, 1)
-            if t.ai.next != steps { continue }
+            if !is_running(h) || t.ai.next != steps { continue }
+            seen += 1
             assert now.x - 10.0 > was.x
             click_point(mut h, now.x - 10.0, now.y + now.h / 2.0)
             wait_for_end()
@@ -2075,6 +2091,66 @@ test "a click where the prompt just was cancels a request, also right behind the
             std.test.assert_eq(what, h.app.file().doc.text, THREE)
             std.test.assert_eq(what, t.ai.next, steps)
             std.test.assert_eq(what, h.app.ai_edit is .None, true)
+            shrike.app.Mac.run_end_all()
+        } }
+        std.test.assert_eq("${seen}", seen >= 10, true)
+    }
+}
+test "Escape that comes right behind the mark ends a request, however much is ahead of it" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // Before what, how many keys, and whether that is the second time that this mark is put:
+        // a full queue dropped it.
+        for is_sent in [false, true] { for (keys, is_again) in [(0u32, false), (30, false), (62, false), (64, false), (70, false), (130, false), (0, true), (70, true)] {
+            let what = "${is_sent} ${keys} ${is_again}"
+            let t = shrike.app.Turn {}
+            let h = held_prompt("whole", mut t)?
+            defer h.r.close()
+            if is_sent { wait_for_sending(mut h, mut t) }
+            let steps = t.ai.next
+            wait_for_end()
+            for _ in 0..20 { if t.ai.after is .None { turns(mut h, mut t, 1) } }
+            assert t.ai.after is .Some(_)
+            if is_again {
+                for more in [255u64, 64] {
+                    for _ in 0..more { put_key(mut h, 63235, ui.engine.MOD_REPEAT) }
+                    turns(mut h, mut t, 1)
+                }
+                // That is so in the next turn.
+                for _ in 0..20 { if t.since_mark < 5 { turns(mut h, mut t, 1) } }
+            }
+            std.test.assert_eq("${what} before", t.ai.next, steps)
+            std.test.assert_eq("${what} lost", t.put_mark > h.app.ai_caught && t.since_mark == 5, is_again)
+            // Then that alone has to do.
+            AiTool.hand_over(keys, if is_again { 0 } else { 120 })
+            turns(mut h, mut t, 20)
+            std.test.assert_eq(what, h.app.file().doc.text, THREE)
+            std.test.assert_eq(what, t.ai.next, steps)
+            std.test.assert_eq(what, h.app.ai_edit is .None && !h.app.file().reading, true)
+            shrike.app.Mac.run_end_all()
+        } }
+    }
+}
+test "a key that comes while the app stands still for long ends a request and keeps the draft" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_sent in [false, true] { for is_pressed in [false, true] {
+            let what = "${is_sent} ${is_pressed}"
+            let t = shrike.app.Turn {}
+            let h = held_prompt("whole", mut t)?
+            defer h.r.close()
+            if is_sent { wait_for_sending(mut h, mut t) }
+            let steps = t.ai.next
+            wait_for_end()
+            let _ = AiTool.nap(2100)
+            AiTool.escape(is_pressed)
+            turns(mut h, mut t, 1)
+            // The window may have dropped it.
+            AiTool.escape(false)
+            turns(mut h, mut t, 20)
+            if is_pressed {
+                std.test.assert_eq(what, t.ai.next, steps)
+                std.test.assert_eq(what, h.app.file().doc.text, THREE)
+                std.test.assert_eq(what, if h.app.ai_edit is .Some(p) { "${p.draft}: ${p.problem}" } else { "" }, "whole: Shrike was busy and may have missed a key. Press Enter to retry.")
+            } else { std.test.assert_eq(what, t.ai.next > steps || h.app.file().doc.text.contains("TWO"), true) }
             shrike.app.Mac.run_end_all()
         } }
     }
