@@ -7,7 +7,7 @@ The website of Shrike: plain files in `public/`, and one [Pages Function](https:
 | `public/` | What is served. `_headers` has the security policy |
 | `public/release.js` | What the page offers, from GitHub's answer about the latest release |
 | `public/film.js` | Runs the film: which one, and when |
-| `public/ink.webp` | Musashi's painting without its paper: only how dark the ink is, as transparency. The page fills it with its own ink colour, light or dark |
+| `public/ink.webp` | Musashi's painting without its paper: only how dark the ink is, as transparency. The page fills it with its own ink colour, light or dark. Made from [Kobokumeigekizu.jpg](https://commons.wikimedia.org/wiki/File:Kobokumeigekizu.jpg) on Wikimedia Commons, marked there as public domain, with no credit required |
 | `public/og.png` | The picture that Slack and others show with a link to the page |
 | `public/favicon.ico`, `public/apple-touch-icon.png` | `icon.svg` as pixels, for those who take no SVG |
 | `pictures/` | What those three are drawn from |

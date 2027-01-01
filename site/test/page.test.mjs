@@ -239,6 +239,11 @@ test("the focus is marked on the film's sign, never as a frame around the film",
   assert.match(css, /\.film button:focus-visible svg \{ outline: 2px solid/);
 });
 
+test("the painting caption names the work and artist without the public domain label", () => {
+  assert.match(html, /<h2><em>Shrike in a Barren Tree<\/em><\/h2>\s*<p class="meta">Miyamoto Musashi<\/p>/);
+  assert.doesNotMatch(html, /Public domain/i);
+});
+
 test("every file that the page names is there", () => {
   const css = readFileSync(new URL("style.css", site), "utf8");
   const files = [...html.matchAll(/(?:href|src)="\/([\w./-]+)"/g), ...css.matchAll(/url\(\/([\w./-]+)\)/g)].map(([, name]) => name).filter((name) => name !== "download");
