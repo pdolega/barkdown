@@ -67,7 +67,8 @@ priv fn App.expect_early(mut app: App) {
     app.take_press_back()
 }
 
-priv fn App.take_press_back(mut app: App) {
+/// Nothing is sent for a press on the arrow that has not done so yet.
+pub fn App.take_press_back(mut app: App) {
     app.ai_hold = false
     app.ai_press = false
 }

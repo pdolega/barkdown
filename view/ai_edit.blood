@@ -64,7 +64,7 @@ priv fn draw_prompt(app: shrike.state.App, p: shrike.state.AiEdit, page_w: f32, 
             v.on_input(|move ev| match ev.kind {
                 .Wheel { dy, .. } => .Send(Msg.Ai(.Roll { dy }))
                 .Down { .. } if is_running => .Take
-                .Down { button: .Left, .. } => .Send(Msg.StayInField)
+                .Down { button: .Left, .. } => .Send(Msg.Ai(.Arrow { on: false }))
                 .Down { .. } | .Key { .. } => .Pass
                 _ => .Take
             })
@@ -77,6 +77,27 @@ priv fn draw_prompt(app: shrike.state.App, p: shrike.state.AiEdit, page_w: f32, 
         .Move => .Take
         _ => .Pass
     })
+}
+
+/// Where the prompt was until just now. A press from before the user could see that it is gone
+/// is not for the text that is there again.
+priv fn draw_prompt_gone(app: shrike.state.App, page_w: f32, mut v: ui.View<Msg>) {
+    let .Some(at) = app.ai_area else { return }
+    if app.ai_tall <= 0.0 { return }
+    let size = ui.Size { w: std.num.max(box_width(page_w), 0.0), h: app.ai_tall }
+    let place = shrike.state.PromptPlace.beside(at, size, ui.Size { w: page_w, h: app.page_h ?? v.vp().h - app.bars })
+    v.stack("gone", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+        v.col("place", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: place.x, top: place.y } }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: v.style(ui.Style { overlay: true }) }) { mut v =>
+                v.on_input(|move ev| match ev.kind {
+                    .Down { .. } => .Send(Msg.StayInField)
+                    .Wheel { dy, .. } => .Send(Msg.Ai(.Roll { dy }))
+                    .Key { .. } => .Pass
+                    _ => .Take
+                })
+            }
+        }
+    }
 }
 
 /// The field, or what was in it while that is carried out.

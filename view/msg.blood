@@ -37,9 +37,8 @@ pub enum Msg {
     ListRoll { top: f32 }
     /// A press on what cannot be chosen in it.
     StayInField
-    /// The mark behind the input that waited has come: the `is_last` one, or the one that
-    /// tells when to put that, see `put_marks`.
-    Mark { is_last: bool }
+    /// The mark behind the input that waited has come, see `put_mark`.
+    CaughtUp
     /// Not closing after all.
     StayOpen
     /// The user has read the first problem with the config.

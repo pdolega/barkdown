@@ -463,6 +463,8 @@ priv fn note_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
 /// that before anybody hears of the press: then it was, until the `is_end` of the turn.
 priv fn note_composing(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, is_end: bool) {
     let is_now = app.ai_edit is .Some(_) && w.focused() == shrike.view.prompt_field() && w.eph.preedit is .Some(_)
+    // The instruction goes on behind a press on the arrow.
+    if is_now { app.take_press_back() }
     app.is_composing = is_now || app.is_composing && !is_end
 }
 

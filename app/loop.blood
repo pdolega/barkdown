@@ -156,6 +156,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     step = move quitting
                     continue
                 }
+                put_mark(mut r, app, mut t)
                 t.is_held = app.waits_to_land() || app.is_opening() || waits_for_prompt(mut r, mut app)
                 if t.is_held { return false }
                 r.reconcile_wakes()
@@ -168,7 +169,6 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 }
                 // A press may take the keyboard from the field before anybody hears of that.
                 with_scene(mut r) { mut w => note_composing(w, mut app, false) }
-                put_marks(mut r, app, mut t)
                 step = r.poll_and_begin_route()
             }
             .Draw { .. } => {
@@ -203,7 +203,6 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 }
                 if msg is .Ai(.Send | .Press) { app.ai_clock = Mac.run_now() }
                 settle_page(mut app)
-                if msg is .Mark { is_last: false } { put_mark(mut r, app, true) }
                 let is_sheet = msg is .Do(.KeyboardShortcuts)
                 on(mut app, move msg, mut cmds)
                 if is_sheet { with_scene(mut r) { mut w => go_on_typing(mut w, mut app) } }
@@ -224,21 +223,17 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
     }
 }
 
-/// Has the mark put behind all input that came until the user could see what happened. That
-/// may still be in the queue of macOS, which the window empties into its own only when it is
-/// asked for input, and not in every turn. So another mark comes first: with that one it was
-/// asked since, and the last one goes behind what it has now. Again after a while, as a queue
-/// that is full may have dropped one.
-priv fn put_marks(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App, mut t: Turn) needs { ui.WindowHost } {
+/// Puts the mark behind all input that came until the user could see what happened. So this
+/// comes right after the page was shown, before anything else can wait. Again after a while,
+/// as a queue that is full may have dropped it; then straight into the window's own queue.
+priv fn put_mark(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App, mut t: Turn) needs { Mac, ui.WindowHost } {
     t.since_mark += 1
-    if !app.awaits_mark() || t.shown_mark != app.ai_mark || t.put_mark == app.ai_mark && t.since_mark < QUEUE_TURNS { return }
-    put_mark(mut r, app, false)
+    let is_again = t.put_mark == app.ai_mark
+    if !app.awaits_mark() || t.shown_mark != app.ai_mark || is_again && t.since_mark < QUEUE_TURNS { return }
     t.put_mark = app.ai_mark
     t.since_mark = 0
-}
-
-priv fn put_mark(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App, is_last: bool) needs { ui.WindowHost } {
-    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_HOTKEY, 0, shrike.view.input_mark(app.ai_mark, is_last).to_i32(), 0) } }
+    if !is_again && Mac.mark_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, app.ai_mark) { return }
+    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_HOTKEY, 0, app.ai_mark.to_i32(), 0) } }
 }
 
 /// Whether input has to wait for the prompt that was just opened. Gives its field the

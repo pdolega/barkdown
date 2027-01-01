@@ -515,6 +515,45 @@ static void place_window(NSWindow *win, NSString *name) {
     }
 }
 
+// Puts `mark`, an event of that `kind`, behind all input that came so far for window `host`.
+// That may still be in the queue of macOS, which the window takes it from later. So the mark
+// goes in there as an event of its own, and into the window's queue only when its turn comes.
+// False without a window that macOS has input for, as in the tests.
+enum { MARK = 0x4d4b };
+
+static void post_mark(uint64_t host, uint32_t kind, uint32_t mark) {
+    static id listener = nil;
+    // Such an event has room for 32 bits only.
+    static uint64_t to_host;
+    static uint32_t of_kind;
+    to_host = host;
+    of_kind = kind;
+    if (!listener) listener = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskSystemDefined handler:^NSEvent *(NSEvent *e) {
+        if (e.subtype != MARK) return e;
+        blood_ui_post_event(to_host, of_kind, 0, (int32_t)e.data1, 0);
+        return nil;
+    }];
+    // Has the queue take in what macOS already holds for it.
+    (void)[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO];
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeSystemDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:MARK data1:(NSInteger)mark data2:0] atStart:NO];
+}
+
+bool shrike_mark_input(uint64_t host, uint32_t kind, uint32_t mark) {
+    if (!app_window) return false;
+    @autoreleasepool { post_mark(host, kind, mark); }
+    return true;
+}
+
+// For the tests: does that without a window, and hands on what waits in the queue of macOS.
+void shrike_try_mark(uint64_t host, uint32_t kind, uint32_t mark) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        post_mark(host, kind, mark);
+        NSEvent *e;
+        while ((e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES])) [NSApp sendEvent:e];
+    }
+}
+
 // What there is to do once, as soon as there is a window.
 void shrike_setup_window(uint64_t window, const uint8_t *name, size_t len) {
     ui_window = window;
