@@ -46,8 +46,16 @@ fn Reader.blocks_in(mut r: Reader, src: str, at: md.Span) -> Vec<Block> {
     without_room(move b.out)
 }
 
-/// Whether there is a `]:` in `text`. To count them is faster than to find one.
-priv fn may_define(text: str) -> bool { std.text.count(text[std.bytes.find_byte(text, 0, text.len(), ']')..], "]:") > 0 }
+/// Whether there is a `]:` in `text`. From one `]` to the next is the fastest way through a
+/// picture or prose, and to count through code that is full of them.
+priv fn may_define(text: str) -> bool {
+    let at: u64 = 0
+    for _ in 0..500 {
+        at = std.bytes.find_byte(text, at, text.len(), ']') + 1
+        if at >= text.len() || text.byte(at) == ':' { return at < text.len() }
+    }
+    std.text.count(text[at..], "]:") > 0
+}
 
 /// The same blocks without the room they were given to grow into, often as much as
 /// they take.

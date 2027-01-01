@@ -215,7 +215,7 @@ priv fn put_in(mut blocks: Vec<Block>, move pieces: Vec<Piece>) {
 priv fn definitions(blocks: [Block], text: str, used: Option<view Set<u64>>) -> Option<str> {
     let out = ""
     for b in blocks {
-        if !b.defines { continue }
+        if !b.defines || used is .Some(all) && !has_name(text[b.start..b.end], "]:", all) { continue }
         let at = shrike.source.line_start(text, b.start)
         while at < b.end {
             let from = at
