@@ -66,11 +66,8 @@ priv fn OpenFile.block_here(f: OpenFile) -> Option<u64> {
     .Some(f.page.find(w.view.top, f.page.drawn_editor(), { _, end => end > line }).0)
 }
 
-/// Which of `all` block `b` is under: the last that starts there or above.
-fn over(all: Vec<shrike.blocks.Heading>, b: u64) -> Option<u64> {
-    let below = std.slice.partition_point(all) { h => h.block <= b }
-    if below == 0 { .None } else { .Some(below - 1) }
-}
+/// How many of `all` come before block `b`.
+fn before(all: Vec<shrike.blocks.Heading>, b: u64) -> u64 { std.slice.partition_point(all) { h => h.block < b } }
 
 // --- The box ------------------------------------------------------------------
 
@@ -150,7 +147,8 @@ pub fn App.headings_told(app: App) -> str {
 pub fn App.refresh_headings(mut app: App) {
     let .Some(h) = std.mem.replace(mut app.headings, .None) else { return }
     if h.version != app.file().doc.version { h.take(app.file()) }
-    h.current = if app.file().block_here() is .Some(b) { over(h.all, b) } else { .None }
+    let count = if app.file().block_here() is .Some(b) { before(h.all, b + 1) } else { 0 }
+    h.current = if count > 0 { .Some(count - 1) } else { .None }
     app.headings = .Some(move h)
 }
 

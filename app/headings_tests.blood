@@ -1111,6 +1111,10 @@ test "a heading that becomes another or several blocks keeps the choice also bes
             ("# Draft chapter\n\nchapter\n\n# Draft", "# Draft\nchapter\n\nchapter\n\n# Draft")
             (twice.clone(), "## Draft\n\n### Part\n\ntext\n\n## Draft chapter\n\ntext")
             (twice, "## Draft\n\nmore\n\n### Part\n\nmore\n\n### Next\n\ntext\n\n## Draft chapter\n\ntext")
+            ("### Draft chapter\n\ntext", "## Draft\n\n### Chapter\n\ntext")
+            ("### Draft chapter\n\n#### Part\n\ntext", "## Draft\n\nchapter\n\n#### Part\n\ntext")
+            ("## Draft chapter\n\n### Part\n\ntext", "## Draft\n\n### Chapter\n\n### Part\n\ntext")
+            ("## Draft chapter\n\ntext", "## Draft\n\n${"### Part\n\n".repeat(200)}text")
         ] {
             let d = with_texts([("a.md", "# Intro\n\n${old}")])?
             call_headings(mut d)
@@ -1118,6 +1122,25 @@ test "a heading that becomes another or several blocks keeps the choice also bes
             rewritten(mut d, "# Intro\n\n${new}")?
             hit(mut d, .Enter, PLAIN)
             assert d.app.file().doc.caret_block() == .Some(1)
+        }
+    }
+}
+test "headings under each other keep the choice when all of them change at once" {
+    provide { std.sys.MemFs } {
+        for (new, blocks) in [
+            ("## Plan\n\n### Piece\n\ntext\n\n### Rest", [1u64, 2, 4])
+            ("# Plan\n\n## Piece\n\ntext\n\n## Rest", [1u64, 2, 4])
+            ("## New\n\nwords\n\n## Plan\n\n### Piece\n\ntext\n\n### Rest", [3u64, 4, 6])
+            ("## New\n\n### Draft\n\n### Part\n\ntext\n\n### End", [2u64, 3, 5])
+        ] {
+            for at in 0..3u64 {
+                let d = with_texts([("a.md", "# Intro\n\n## Draft\n\n### Part\n\ntext\n\n### End")])?
+                call_headings(mut d)
+                for _ in 0..at + 1 { hit(mut d, .Down, PLAIN) }
+                rewritten(mut d, "# Intro\n\n${new}")?
+                hit(mut d, .Enter, PLAIN)
+                assert d.app.file().doc.caret_block() == .Some(blocks[at])
+            }
         }
     }
 }
