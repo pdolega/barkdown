@@ -34,6 +34,11 @@ pub struct AiProgram { pub provider: shrike.ai.Provider, pub path: str, pub is_t
 @derive(Copy, Eq, Show)
 pub struct PromptPlace { pub x: f32, pub y: f32 }
 
+/// A place in the window where the user saw the prompt. What came before the mark with this
+/// number was for the places before.
+@derive(Copy)
+pub struct ShownPrompt { pub mark: u32, pub box: ui.Rect }
+
 /// The selection on the page as it is scrolled now, and the row with the caret.
 @derive(Copy, Show)
 pub struct PickedArea {
@@ -64,8 +69,6 @@ priv const MOST_OPENING: u32 = 30
 priv fn App.expect_early(mut app: App) {
     app.ai_early = true
     app.ai_mark += 1
-    // The next draw notes where the prompt was until then, if there was one.
-    app.ai_box = .None
     app.take_press_back()
 }
 
@@ -76,12 +79,29 @@ pub fn App.take_press_back(mut app: App) {
 }
 
 /// Whether the loop has to put the mark behind the input that waits.
-pub fn App.awaits_mark(app: App) -> bool { app.ai_early || app.ai_press }
+pub fn App.awaits_mark(app: App) -> bool { app.ai_early || app.ai_press || app.has_moved() }
 
-/// All of that has come. An input method that `is_composing` behind a press on the arrow
-/// takes that back.
-pub fn App.caught_up(mut app: App, is_composing: bool) {
+/// The prompt is somewhere else than where a press that comes now may have been for.
+pub fn App.has_moved(app: App) -> bool { app.ai_shown.len() > 1 }
+
+/// The user sees the prompt in `box` now. True when that is another place than before.
+pub fn App.show_prompt(mut app: App, box: ui.Rect) -> bool {
+    let n = app.ai_shown.len()
+    if n > 0 && app.ai_shown[n - 1].box == box { return false }
+    if n > 0 { app.ai_mark += 1 }
+    app.ai_shown.push(ShownPrompt { mark: app.ai_mark, box })
+    n > 0
+}
+
+/// All that came before `mark` is here. An input method that `is_composing` behind a press
+/// on the arrow takes that back.
+pub fn App.caught_up(mut app: App, mark: u32, is_composing: bool) {
+    let from: u64 = 0
+    while from + 1 < app.ai_shown.len() && app.ai_shown[from + 1].mark <= mark { from += 1 }
+    if from > 0 { app.ai_shown = app.ai_shown[from..].to_vec() }
+    if mark != app.ai_mark { return }
     app.ai_early = false
+    if app.ai_edit is .None { app.ai_shown.clear() }
     if app.ai_press && !is_composing { app.send_ai_edit() }
     app.take_press_back()
 }
@@ -90,7 +110,7 @@ pub fn App.caught_up(mut app: App, is_composing: bool) {
 /// method may go on in there.
 pub fn App.hold_ai_arrow(mut app: App) {
     app.set_ai_arrow(false)
-    app.ai_hold = !app.ai_early && !app.is_composing
+    app.ai_hold = !app.ai_early && !app.is_composing && !app.has_moved()
 }
 
 /// It was let go there.
@@ -146,7 +166,7 @@ pub fn App.open_ai_edit(mut app: App) {
     app.box_caret = FieldCaret {}
     app.ai_area = .None
     app.ai_tall = 0.0
-    app.ai_box = .None
+    app.ai_shown.clear()
     app.is_composing = false
     app.ai_early = false
     app.ai_opening = MOST_OPENING
@@ -214,7 +234,7 @@ pub fn App.write_ai_draft(mut app: App, text: str) {
 /// The keyboard goes to the arrow, or to the field.
 pub fn App.set_ai_arrow(mut app: App, on: bool) {
     // What comes next may still be from an input method, and for the field.
-    let is_pressed = app.ai_hold || app.ai_press
+    let is_pressed = app.ai_hold || app.ai_press || app.is_composing
     app.take_press_back()
     on_prompt(mut app) { mut p => p.on_arrow = on && !is_pressed && p.can_send() }
     app.files[app.active].scroll.wait_for_focus()
@@ -260,8 +280,9 @@ pub fn App.fail_ai_edit(mut app: App, why: str) {
 pub fn App.cancel_ai_edit(mut app: App) {
     let .Some(p) = app.ai_edit else { return }
     app.close_ai_edit(if p.asked is .Some(_) { CANCELED } else { "" })
-    // What is typed next is for the text.
+    // What comes next is for the text.
     app.ai_early = false
+    app.ai_shown.clear()
     app.files[app.active].scroll.reveal_caret()
 }
 
@@ -312,6 +333,7 @@ pub fn App.finish_ai_edit(mut app: App, id: u64, text: str) {
     let is_same = shrike.source.unix_lines(app.files[ix].doc.text[from..to].clone()) == text
     app.close_ai_edit(if is_same { NO_CHANGES } else { APPLIED })
     app.ai_early = false
+    app.ai_shown.clear()
     if !is_same { app.files[ix].doc.replace([(from, to)], text) }
     app.files[ix].scroll.reveal_caret()
 }

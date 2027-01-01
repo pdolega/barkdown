@@ -82,8 +82,9 @@ pub struct App {
     pub ai_press: bool = false
     /// How tall the prompt was when it was last drawn.
     pub ai_tall: f32 = 0.0
-    /// Where in the window the prompt is, or was when it closed.
-    pub ai_box: Option<ui.Rect> = .None
+    /// Where in the window the prompt was shown, the last one now or when it closed. Those
+    /// before that are kept as long as a press may come that was for them.
+    pub ai_shown: Vec<ShownPrompt> = []
     /// When the user last asked for a rewrite, by the clock of `child.m`.
     pub ai_clock: u64 = 0
     /// An input method is not done with what is in the prompt's field, or was not when

@@ -2,7 +2,7 @@
 namespace shrike.app
 
 pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
-    if msg is .CaughtUp { is_composing } { return app.caught_up(is_composing) }
+    if msg is .CaughtUp { mark, is_composing } { return app.caught_up(mark, is_composing) }
     let had_box = app.has_box()
     app.follow_edits()
     let is_query = msg is .Find(.Query { .. })

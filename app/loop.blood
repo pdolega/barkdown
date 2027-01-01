@@ -37,6 +37,10 @@ struct Turn {
     since_mark: u64 = 0
     /// For which one the page was asked to be drawn.
     asked_mark: u32 = 0
+    /// For how many turns in a row input has waited as the prompt moved.
+    moves: u64 = 0
+    /// Something lies over the place before, until the mark comes.
+    is_covered: bool = false
     /// Input waits for the place that Back or Forward leads to.
     pub is_held: bool = false
 }
@@ -156,6 +160,11 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     step = move quitting
                     continue
                 }
+                t.is_held = has_moved_prompt(mut r, mut app, mut t)
+                if t.is_held {
+                    redraw(mut r)
+                    return false
+                }
                 put_mark(mut r, app, mut t)
                 t.is_held = app.waits_to_land() || app.is_opening() || waits_for_prompt(mut r, mut app)
                 if t.is_held { return false }
@@ -195,6 +204,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     note_find_caret(w, mut app)
                     note_composing(w, mut app, false)
                     if moves { let _ = note_box_caret(w, mut app) }
+                    // The page was laid out anew since the user saw it.
+                    if msg is .Ai(.Hold) && w.rect_of(shrike.view.prompt_box()) is .Some(box) { let _ = app.show_prompt(box) }
                     // That one comes back when the dialog is cancelled.
                     if msg is .Do(.OpenFile) {
                         let _ = note_box_caret(w, mut app)
@@ -203,18 +214,24 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 }
                 if msg is .Ai(.Send | .Press) { app.ai_clock = Mac.run_now() }
                 settle_page(mut app)
-                let is_over = msg is .CaughtUp { .. } && app.ai_edit is .None
+                let was_moved = app.has_moved()
+                let is_mark = msg is .CaughtUp { .. }
+                let was_settled = app.file().scroll.to_prompt is .None
                 let is_sheet = msg is .Do(.KeyboardShortcuts)
                 on(mut app, move msg, mut cmds)
+                // So that the next press meets the page without what kept it from there, or
+                // as it is shown next.
+                let is_over = is_mark && (app.ai_edit is .None || was_moved && t.is_covered && !app.has_moved())
+                if is_over { t.is_covered = false }
+                let is_moving = app.ai_edit is .Some(_) && was_settled && app.file().scroll.to_prompt is .Some(_)
                 if is_sheet { with_scene(mut r) { mut w => go_on_typing(mut w, mut app) } }
                 // A press where the prompt was took the keyboard from the text.
-                if is_over && app.file().scroll.focus_turns > 0 { with_scene(mut r) { mut w => focus_box(mut w, mut app) } }
+                if is_over && app.ai_edit is .None && app.file().scroll.focus_turns > 0 { with_scene(mut r) { mut w => focus_box(mut w, mut app) } }
                 if moves { with_scene(mut r) { mut w => focus_prompt(mut w, mut app) } }
                 if is_press && t.typing is .Some(typing) { with_scene(mut r) { mut w => give_back(mut w, mut app, typing) } }
                 t.laid_out = false
-                // So that the next press meets the page without that.
-                if is_over { redraw(mut r) }
-                if app.is_going() || app.is_opening() || app.ai_opening > 0 || is_over {
+                if is_over || is_moving { redraw(mut r) }
+                if app.is_going() || app.is_opening() || app.ai_opening > 0 || is_over || is_moving {
                     // What comes after it is for the place it leads to, for after the dialog
                     // or for the prompt or the text behind that, and stays in line until that
                     // has settled.
@@ -228,6 +245,26 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
         }
     }
 }
+
+/// Notes where the user sees the prompt now: this comes right after the page was shown. True
+/// when input has to wait until the page is drawn with something over the place before, which
+/// it may be for. Not forever, and not for the wheel: that only has the page go along.
+priv fn has_moved_prompt(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) -> bool {
+    let moves = std.mem.replace(mut t.moves, 0)
+    if app.ai_edit is .None { return false }
+    let place: Option<ui.Rect> = .None
+    with_scene(mut r) { mut w => place = w.rect_of(shrike.view.prompt_box()) }
+    let .Some(box) = place else { return false }
+    let n = app.ai_shown.len()
+    let is_rolled = n > 0 && app.ai_shown[n - 1].box.x == box.x && app.ai_shown[n - 1].box.w == box.w && app.file().scroll.to_prompt is .None
+    let has_moved = app.show_prompt(box) && !is_rolled
+    if has_moved { t.moves = moves + 1 }
+    t.is_covered = t.is_covered || has_moved
+    t.waits_for_move()
+}
+
+/// Whether input waits in this turn as the prompt has moved.
+priv fn Turn.waits_for_move(t: Turn) -> bool { t.moves > 0 && t.moves < QUEUE_TURNS }
 
 /// Puts the mark behind all input that came until the user could see what happened. So this
 /// comes right after the page was shown, before anything else can wait. Again after a while,
@@ -271,8 +308,10 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
     let cursor = ui.PointerCursor.Default
     with_scene(mut r) { mut w =>
         cursor = pointer_over(w, app)
-        if is_waiting && t.laid_out { after_input(mut w, mut app) }
+        // That comes after the input that waits: who scrolls goes where they want.
+        if is_waiting && t.laid_out && !t.waits_for_move() { after_input(mut w, mut app) }
         if place_prompt(w, mut app) { run_out = true }
+        note_composing(w, mut app, true)
         // A caret that moves in a field has nothing drawn again.
         note_caret(w, mut app)
         let is_news = note_shown(w, mut app)

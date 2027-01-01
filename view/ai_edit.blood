@@ -79,24 +79,27 @@ priv fn draw_prompt(app: shrike.state.App, p: shrike.state.AiEdit, page_w: f32, 
     })
 }
 
-/// Where the prompt was on screen until just now. A press from before the user could see that
-/// it is gone, or elsewhere, is not for what is there now. Lies over the whole window, as the
-/// page may have moved.
+/// Where the prompt was shown until just now. A press from before the user could see that it is
+/// gone, or elsewhere, is not for what is there now. Lies over the whole window, as the page
+/// may have moved.
 priv fn draw_prompt_guard(app: shrike.state.App, mut v: ui.View<Msg>) {
-    let moves = if app.ai_edit is .Some(p) { p.is_stale || app.file().scroll.to_prompt is .Some(_) } else { app.ai_early }
-    let .Some(was) = app.ai_box else { return }
-    if !moves { return }
     let is_open = app.ai_edit is .Some(_)
-    // That blocks nothing: the text keeps the keyboard, and the rest its presses.
-    v.stack("gone", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-        v.col("place", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: std.num.max(was.x, 0.0), top: std.num.max(was.y, 0.0) } }) { mut v =>
-            v.spacer("panel", .Fixed(was.w), .Fixed(was.h))
-            v.on_input(|move ev| match ev.kind {
-                .Down { .. } => .Send(if is_open { Msg.Ai(.Arrow { on: false }) } else { Msg.StayInField })
-                .Wheel { dy, .. } => .Send(Msg.Ai(.Roll { dy }))
-                .Key { .. } => .Pass
-                _ => .Take
-            })
+    if !is_open && !app.ai_early { return }
+    // The last one is the prompt itself.
+    let n = if is_open { std.num.max(app.ai_shown.len(), 1) - 1 } else { app.ai_shown.len() }
+    for i in 0..n {
+        let was = app.ai_shown[i].box
+        // That blocks nothing: the text keeps the keyboard, and the rest its presses.
+        v.stack_ix(i, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+            v.col("place", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: std.num.max(was.x, 0.0), top: std.num.max(was.y, 0.0) } }) { mut v =>
+                v.spacer("panel", .Fixed(was.w), .Fixed(was.h))
+                v.on_input(|move ev| match ev.kind {
+                    .Down { .. } => .Send(if is_open { Msg.Ai(.Arrow { on: false }) } else { Msg.StayInField })
+                    .Wheel { dy, .. } => .Send(Msg.Ai(.Roll { dy }))
+                    .Key { .. } => .Pass
+                    _ => .Take
+                })
+            }
         }
     }
 }
