@@ -150,7 +150,7 @@ pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.Ca
         if app.leaving is .Some(leaving) { draw_leaving(app, leaving, mut v) }
         draw_footer(app, mut v)
     }
-    if app.ai_early && app.ai_edit is .None { draw_prompt_gone(app, mut v) }
+    draw_prompt_guard(app, mut v)
     drawn
 }
 

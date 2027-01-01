@@ -1306,6 +1306,39 @@ test "a press on the arrow while an input method is at work sends nothing, howev
         }
     }
 }
+test "Tab behind a press on the arrow takes that back, and what an input method does then is for the field" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_held in [false, true] {
+            for (before, after, draft) in [("あ", "-", "exact"), ("あ", "愛!", "exact愛"), ("", "", "exact")] {
+                let what = "${is_held} ${before} ${after}"
+                let t = shrike.app.Turn {}
+                let h = held_before(true)?
+                defer h.r.close()
+                open_with(mut h, mut t, "exact")
+                let (x, y) = middle_of(mut h, shrike.view.prompt_arrow())
+                put(mut h, ui.engine.EV_MOVE, x, y)
+                turns(mut h, mut t)
+                let started = AiTool.started()
+                go_on_composing(mut h, before)
+                put(mut h, ui.engine.EV_DOWN, x, y)
+                if !is_held { put(mut h, ui.engine.EV_UP, x, y) }
+                put_key(mut h, 9)
+                go_on_composing(mut h, after)
+                if is_held { put(mut h, ui.engine.EV_UP, x, y) }
+                turns(mut h, mut t, 14)
+                std.test.assert_eq(what, AiTool.started(), started)
+                std.test.assert_eq(what, if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "" }, draft)
+                assert focused_in(mut h) == shrike.view.prompt_field()
+                // Another press means it.
+                put(mut h, ui.engine.EV_DOWN, x, y)
+                put(mut h, ui.engine.EV_UP, x, y)
+                turns(mut h, mut t, 4)
+                std.test.assert_eq(what, AiTool.started() > started, true)
+                shrike.app.Mac.run_end_all()
+            }
+        }
+    }
+}
 test "the mark tells whether an input method is at work behind a press on the arrow" {
     for is_composing in [false, true] {
         let d = prompt_for(THREE, 5, 8)
@@ -1564,6 +1597,55 @@ test "a click where the prompt was is not for the sidebar or the tabs that come 
                 turns(mut h, mut t)
                 std.test.assert_eq("${way} ${x} ${wait}", h.app.active, 0)
                 std.test.assert_eq("${way} ${x} ${wait}", h.app.file().doc.text, "one\n\nxy\n\n- [ ] task")
+            }
+        }
+    }
+}
+test "a click on the prompt as it was before the page moved stays with the prompt" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (way, text, draft) in [("not found", "one\n\nxy\n\nthree", ""), ("other", THREE.clone(), "acbxy"), ("same", THREE.clone(), "acbxy"), ("zoom", THREE.clone(), "acbxy"), ("toggle", THREE.clone(), "acbxy")] {
+            for wait in [0u64, 8] {
+                let what = "${way} ${wait}"
+                let t = shrike.app.Turn {}
+                let h = held_before(true)?
+                defer h.r.close()
+                for k in 1..10i32 {
+                    let f = shrike.state.OpenFile { doc: shrike.document.Document.new("other ${k}"), id: 100 + k.to_u64() }
+                    f.reading = false
+                    h.app.files.push(move f)
+                }
+                h.app.config.sidebar = .Some(false)
+                h.app.config.tabs = false
+                turns(mut h, mut t, 12)
+                open_with(mut h, mut t, "ac")
+                let at = seen_at(mut h, shrike.view.prompt_box()).0
+                let was = h.app.config.ai.clone()
+                match way {
+                    "zoom" => shrike.app.on(mut h.app, .Do(.ZoomIn), mut ui.Cmds.new<shrike.view.Msg>())
+                    "toggle" => shrike.app.on(mut h.app, .Do(.ToggleSidebar), mut ui.Cmds.new<shrike.view.Msg>())
+                    _ => {
+                        // As `reload_settings` does.
+                        h.app.config.sidebar = .Some(true)
+                        if way == "not found" { h.app.config.ai = shrike.config.AiSettings {} }
+                        if way == "other" { h.app.config.ai.timeout += 1 }
+                        let _ = h.app.recheck_ai_edit(was)
+                        h.app.files[0].scroll.to_prompt = .Some(0)
+                    }
+                }
+                shrike.app.redraw(mut h.r)
+                let (x, y) = ((if way == "zoom" { 300.0f32 } else { 125.0 }) * 16.0, (at.y + if way == "zoom" { 1.0 } else { 16.0 }) * 16.0)
+                put(mut h, ui.engine.EV_DOWN, x.to_i32(), y.to_i32())
+                turns(mut h, mut t, wait)
+                put(mut h, ui.engine.EV_UP, x.to_i32(), y.to_i32())
+                // Not for the text, as nobody could see that the prompt is gone.
+                if wait == 0 || way != "not found" { put_text(mut h, "b") }
+                turns(mut h, mut t, 12)
+                put_text(mut h, "xy")
+                turns(mut h, mut t)
+                std.test.assert_eq(what, h.app.active, 0)
+                std.test.assert_eq(what, h.app.files[0].doc.text, text)
+                std.test.assert_eq(what, if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "" }, draft)
+                for k in 1..10u64 { std.test.assert_eq(what, h.app.files[k].doc.text, "other ${k}") }
             }
         }
     }
