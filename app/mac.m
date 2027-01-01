@@ -95,8 +95,10 @@ static uint32_t asked;
 // takes them. There is something, though maybe nothing in it, once one has called.
 static NSMutableData *handed;
 
-// The loop sleeps until something happens in the window.
-static void wake_loop(void) {
+// The loop sleeps until something happens in the window. Also for `child.m`.
+void shrike_wake_loop(void);
+static void wake_loop(void) { shrike_wake_loop(); }
+void shrike_wake_loop(void) {
     [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
         timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
 }

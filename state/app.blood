@@ -57,6 +57,26 @@ pub struct App {
     /// The picture in it, an empty one when it cannot be read; `.None` until
     /// the panel first opens.
     pub painting: Option<ui.ImageId> = .None
+    /// The prompt that has the selected text rewritten, where that text is on the page,
+    /// and the number that its next request gets.
+    pub ai_edit: Option<AiEdit> = .None
+    pub ai_area: Option<PickedArea> = .None
+    next_ask: u64 = 1
+    /// What the footer says about it, as long as `status` is still the same.
+    pub ai_note: str = ""
+    /// How many there were, to tell one from the next.
+    pub ai_notes: u64 = 0
+    /// How tall the prompt was when it was last drawn.
+    /// The prompt was refused just now: keys that came along with that are not for the text.
+    pub ai_refused: bool = false
+    pub ai_tall: f32 = 0.0
+    /// When the user last asked for a rewrite, by the clock of `child.m`.
+    pub ai_clock: u64 = 0
+    /// An input method is not done with what is in the prompt's field, or was not when
+    /// something else took the keyboard from that.
+    pub is_composing: bool = false
+    /// The pointer was held down when that was looked at last.
+    pub is_pressing: bool = false
     /// Where Back and Forward go.
     pub trail: Trail = Trail {}
     /// The page that lists the keyboard shortcuts lies over the text.
@@ -84,6 +104,8 @@ pub enum Work {
     Save
     SaveAs
     Open(u64)
+    /// Looks for the program that edits with AI.
+    FindAi
     /// The conflict bar's two answers.
     KeepMine
     LoadTheirs
@@ -116,9 +138,10 @@ pub fn App.close_boxes(mut app: App) {
     app.palettes_behind.clear()
     app.about = false
     app.shortcuts = false
+    app.ai_edit = .None
 }
 
-pub fn App.has_box(app: App) -> bool { app.switcher is .Some(_) || app.headings is .Some(_) || app.palette is .Some(_) || app.about || app.shortcuts }
+pub fn App.has_box(app: App) -> bool { app.switcher is .Some(_) || app.headings is .Some(_) || app.palette is .Some(_) || app.about || app.shortcuts || app.ai_edit is .Some(_) }
 
 /// Whether the noted caret is one of the find box as it is now.
 pub fn App.is_find_caret_valid(app: App) -> bool {
@@ -173,6 +196,7 @@ pub fn App.is_reading(app: App) -> bool { app.file().reading }
 /// Reading mode on or off for the file being shown.
 pub fn App.set_reading(mut app: App, reading: bool) {
     if app.is_reading() == reading { return }
+    app.ai_edit = .None
     app.hover = ""
     app.status = ""
     app.files[app.active].set_reading(reading)
@@ -228,6 +252,10 @@ pub struct Scroll {
     pub if_hidden: bool = false
     /// Turns that has waited for the caret's block to be on screen.
     pub waited: u64 = 0
+    /// Bring what is to be rewritten into view, with room for the prompt beside it.
+    pub to_prompt: bool = false
+    /// The wheel was turned over what lies on the page.
+    pub wheel: f32 = 0.0
     /// The text may have become shorter than the scroll position.
     pub check_end: bool = false
     /// Move the page itself, whatever the caret does.
@@ -249,9 +277,10 @@ pub struct Travel { pub by: Stretch, pub down: bool }
 pub enum Stretch { Line, Page, All }
 
 /// Whether anything waits for the page to be laid out.
-pub fn App.is_scroll_pending(app: App) -> bool {
-    let s = app.file().scroll
-    app.reveal || s.to_caret || s.check_end || s.focus_turns > 0 || s.travel is .Some(_) || s.drag is .Some(_)
+pub fn App.is_scroll_pending(app: App) -> bool { app.reveal || app.file().scroll.is_pending() }
+
+pub fn Scroll.is_pending(s: Scroll) -> bool {
+    s.to_caret || s.to_prompt || s.wheel != 0.0 || s.check_end || s.focus_turns > 0 || s.travel is .Some(_) || s.drag is .Some(_)
 }
 
 /// The page should move only if the caret is out of sight.

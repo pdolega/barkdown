@@ -56,6 +56,16 @@ extern service Mac {
     fn format_count(n: u64, locale: [u8], mut out: [u8]) -> u64 = "shrike_format_count"
     /// 1 to always show scrollbars, 2 for less motion, 4 for more contrast.
     fn scrollbar_wish() -> u32 = "shrike_scrollbar_wish"
+    /// See `child.m`: starts run `number` of the program at `path`, asks whether it is
+    /// over, takes what it wrote, or ends it.
+    fn run_start(number: u64, kind: u32, who: u64, path: [u8], arguments: [u8], extra: [u8], input: [u8], most: u64, until: u64) = "shrike_run_start"
+    fn run_done(number: u64, mut end: u32, mut who: u64, mut code: i32, mut out_len: u64, mut err_len: u64) -> bool = "shrike_run_done"
+    fn run_take(number: u64, mut out: [u8], mut err: [u8]) = "shrike_run_take"
+    /// The clock of `until`, in nanoseconds.
+    fn run_now() -> u64 = "shrike_run_now"
+    fn run_cancel(number: u64) = "shrike_run_cancel"
+    /// Ends all of them and waits for that.
+    fn run_end_all() = "shrike_run_end_all"
 }
 
 pub fn main() {

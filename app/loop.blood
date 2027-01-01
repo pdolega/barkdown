@@ -23,6 +23,10 @@ struct Turn {
     pictured: Option<(u64, u64, str)> = .None
     /// Those still to load, the next one last.
     wanted: Vec<str> = []
+    /// The request to rewrite text that is under way.
+    ai: AiRun = AiRun {}
+    /// Since when the footer tells how the last one went.
+    ai_note: Option<AiNote> = .None
     /// Input waits for the place that Back or Forward leads to.
     pub is_held: bool = false
 }
@@ -46,12 +50,20 @@ priv fn run(move app: shrike.state.App, name: [u8]) needs { Mac, ui.WindowHost, 
             show_keys(app)
         }
         if pump(mut r, mut app, mut t) { break }
-        finish_turn(mut r, mut app, mut t)
-        // Before the next key: it should find the settings reloaded.
-        take_calls(mut r, mut app, mut t)
+        end_turn(mut r, mut app, mut t)
     }
+    Mac.run_end_all()
     if !app.quit { save_on_exit(mut app) }
     let _ = save_settings(mut app, true)
+}
+
+/// What there is to do once the input is handled, in this order.
+fn end_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    finish_turn(mut r, mut app, mut t)
+    // Before the next key: it should find the settings reloaded.
+    take_calls(mut r, mut app, mut t)
+    // Last, so that whatever else happened comes before an answer.
+    finish_ai(mut r, mut app, mut t, ui.WindowHost.now_ns())
 }
 
 /// Does what was chosen in the menu bar, and opens what others handed over.
@@ -133,9 +145,10 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if t.is_held { return false }
                 r.reconcile_wakes()
                 r.begin_post_route()
-                // A box with a list, the page of shortcuts, or what an Open dialog just left behind
-                // was drawn just now, and the keys that wait are for that already.
-                if app.file().scroll.focus_turns > 0 && (shrike.view.list_field(app) is .Some(_) || app.shortcuts || app.after_open) {
+                // A box with a list, the page of shortcuts, the prompt for AI, or what an Open dialog
+                // just left behind was drawn just now, and the keys that wait are for that already.
+                // So are they for the text once the prompt is gone.
+                if app.file().scroll.focus_turns > 0 && (shrike.view.list_field(app) is .Some(_) || app.shortcuts || app.after_open || app.ai_edit is .Some(_) || app.has_ai_note()) {
                     with_scene(mut r) { mut w => focus_box(mut w, mut app) }
                 }
                 step = r.poll_and_begin_route()
@@ -153,19 +166,25 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
             }
             .On { slot, msg } => {
                 let cmds = r.begin_on_any(slot)
+                // The next key may be there already.
+                let moves = msg is .Do(.AiEdit) | .Ai(.Arrow { .. })
                 let is_press = msg is .Scrollbar(.Press { .. } | .Other)
                 with_scene(mut r) { mut w =>
                     note_find_caret(w, mut app)
+                    note_composing(w, mut app, false)
+                    if moves { let _ = note_box_caret(w, mut app) }
                     // That one comes back when the dialog is cancelled.
                     if msg is .Do(.OpenFile) {
                         let _ = note_box_caret(w, mut app)
                         let _ = note_field(w, mut app)
                     }
                 }
+                if msg is .Ai(.Send) { app.ai_clock = Mac.run_now() }
                 settle_page(mut app)
                 let is_sheet = msg is .Do(.KeyboardShortcuts)
                 on(mut app, move msg, mut cmds)
                 if is_sheet { with_scene(mut r) { mut w => go_on_typing(mut w, mut app) } }
+                if moves { with_scene(mut r) { mut w => focus_prompt(mut w, mut app) } }
                 if is_press && t.typing is .Some(typing) { with_scene(mut r) { mut w => give_back(mut w, mut app, typing) } }
                 t.laid_out = false
                 if app.is_going() || app.is_opening() {
@@ -184,13 +203,20 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
 
 /// Everything that follows from the turn's messages.
 fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    app.ai_refused = false
     // A resize lays out against the previous viewport for one frame; draw
     // again once the size settles, so the column centers.
     let window = r.window(ui.app.MAIN) ?? ui.WindowInfo {}
-    if window.w != t.window.w || window.h != t.window.h { r.invalidate(ui.app.MAIN) }
+    if window.w != t.window.w || window.h != t.window.h {
+        if app.ai_edit is .Some(_) { app.files[app.active].scroll.to_prompt = true }
+        r.invalidate(ui.app.MAIN)
+    }
     tell_choice(mut r, app, mut t)
     // Moving on to another app counts as leaving the file.
-    if t.window.focused && !window.focused { app.save_left() }
+    if t.window.focused && !window.focused {
+        app.pause_ai_edit()
+        app.save_left()
+    }
     t.window = window
     let is_waiting = app.is_scroll_pending()
     let run_out = false
@@ -198,10 +224,11 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
     with_scene(mut r) { mut w =>
         cursor = pointer_over(w, app)
         if is_waiting && t.laid_out { after_input(mut w, mut app) }
+        if place_prompt(w, mut app) { run_out = true }
         // A caret that moves in a field has nothing drawn again.
         note_caret(w, mut app)
         let is_news = note_shown(w, mut app)
-        run_out = has_run_out(w, app) || is_news
+        run_out = run_out || has_run_out(w, app) || is_news
         // After a wheel step, before that is painted.
         if place_thumb(mut w, mut app) { run_out = true }
         show_thumb(mut w, mut app, ui.WindowHost.now_ns())
@@ -267,6 +294,41 @@ fn format_count(n: u64, locale: str) -> str needs { Mac } {
     if text.is_empty() { "${n}" } else { text }
 }
 
+/// Goes on with the request to rewrite text, if there is one.
+fn finish_ai(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn, now: u64) needs { Mac, std.sys.Fs } {
+    let is_news = tend_ai(mut app, mut t.ai)
+    if !drop_ai_note(mut app, mut t, now) && !is_news { return }
+    t.laid_out = false
+    redraw(mut r)
+}
+
+/// How long the footer tells how an edit with AI went.
+priv const NOTE_NS: u64 = 4_000_000_000
+
+/// Since when it does, and after which change to which file.
+@derive(Copy)
+struct AiNote { since: u64, file: u64, version: u64, number: u64 }
+
+/// Takes that back when it was there for long enough, or is no longer right.
+/// True when it does.
+fn drop_ai_note(mut app: shrike.state.App, mut t: Turn, now: u64) -> bool {
+    if !app.has_ai_note() {
+        t.ai_note = .None
+        return false
+    }
+    let note = AiNote { since: now, file: app.file().id, version: app.file().doc.version, number: app.ai_notes }
+    if t.ai_note is .Some(was) && was.number == note.number { note = was }
+    // Cmd+Z undoes something else once there is a later change, or in another file.
+    let is_right = note.file == app.file().id && note.version == app.file().doc.version
+    if is_right && now - note.since < NOTE_NS {
+        t.ai_note = .Some(note)
+        return false
+    }
+    t.ai_note = .None
+    app.status = ""
+    true
+}
+
 /// What the pointer looks like where it is now.
 pub fn pointer_over(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> ui.PointerCursor {
     let over = w.hovered()
@@ -283,7 +345,7 @@ pub fn pointer_over(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> ui.P
 }
 
 /// Draws again right away instead of waiting for the next event.
-priv fn redraw(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>) {
+fn redraw(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>) {
     r.invalidate(ui.app.MAIN)
     r.wake_now()
 }
@@ -305,10 +367,11 @@ fn open_about(mut app: shrike.state.App) {
     if !app.about { on(mut app, .Do(.About), mut ui.Cmds.new<shrike.view.Msg>()) }
 }
 
+
 /// Has a screen reader say what is chosen in a list, when that is another one: it
 /// only follows the keyboard, which stays in the field.
 priv fn tell_choice(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App, mut t: Turn) needs { ui.WindowHost } {
-    let says = if app.palette is .Some(_) { app.palette_told() } else { app.headings_told() }
+    let says = if app.palette is .Some(_) { app.palette_told() } else if app.headings is .Some(_) { app.headings_told() } else { app.ai_told() }
     if says == t.told { return }
     if !says.is_empty() { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.a11y_announce(says, false) } } }
     t.told = move says

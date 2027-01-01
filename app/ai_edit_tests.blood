@@ -1,0 +1,1291 @@
+// The prompt that has the selected text rewritten, from the shortcut to the new text.
+namespace shrike.tests
+
+const THREE: str = "one\n\ntwo\n\nthree"
+const TOOL: str = "app/fixtures/fake_ai.sh"
+
+/// `d` with the prompt open for what is selected from `from` to `to`, as if Claude was
+/// installed.
+fn ask_about(mut d: Desk, from: u64, to: u64) {
+    d.app.files[d.app.active].doc.select(from, to)
+    settle(mut d)
+    hit(mut d, .Char { ch: 'j' }, CMD)
+    find_tool(mut d)
+}
+fn find_tool(mut d: Desk) {
+    for job in move std.mem.take(mut d.app.work) { if job.work is .FindAi { d.app.found_ai(.Some(shrike.state.AiProgram { provider: .Claude, path: "/x/claude" })) } }
+    settle(mut d)
+}
+fn prompt_for(text: str, from: u64, to: u64) -> Desk {
+    let d = open(text)
+    ask_about(mut d, from, to)
+    d
+}
+fn asked(d: Desk) -> Option<u64> { if d.app.ai_edit is .Some(p) { p.asked } else { .None } }
+fn draft_in(d: Desk) -> str { if d.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" } }
+fn trouble(d: Desk) -> str { if d.app.ai_edit is .Some(p) { p.problem.clone() } else { "closed" } }
+fn foot_says(d: Desk) -> str { text_of(d, ui.key("root").child("footer").child("status")) }
+
+test "Cmd+J opens the prompt beside the selection and sends nothing" {
+    let d = prompt_for(THREE, 5, 8)
+    assert is_drawn(d, shrike.view.prompt_box()) && d.w.focused() == shrike.view.prompt_field() && asked(d) is .None
+    assert foot_says(d) == "Claude · selection + document" && text_of(d, shrike.view.prompt_box().child("line").child("who")) == "Claude"
+    let (all, page) = (rect(d, shrike.view.picked_id(shrike.view.block_id(1))), rect(d, shrike.view.scroll_id()))
+    let box = rect(d, shrike.view.prompt_box())
+    assert (box.y - all.y - all.h - 7.0).abs() < 1.0 && box.h == shrike.view.PROMPT_H && box.x >= page.x + 12.0
+    // Again it only gets the keyboard back, with what is written.
+    say(mut d, "shorter")
+    hit(mut d, .Char { ch: 'j' }, CMD)
+    assert draft_in(d) == "shorter" && d.w.focused() == shrike.view.prompt_field() && d.app.file().doc.text == THREE
+}
+fn caret_in(d: Desk) -> ui.Rect { if d.app.file().doc.editor is .Some(e) { rect(d, shrike.view.caret_id(shrike.view.editor_id(e))) } else { ui.Rect.new(0.0, 0.0, 0.0, 0.0) } }
+/// Asks for the prompt where there is none to get.
+fn say_why(mut d: Desk) {
+    hit(mut d, .Char { ch: 'j' }, CMD)
+    assert d.app.ai_edit is .None && d.app.work.is_empty()
+}
+test "without something to rewrite the footer says why" {
+    let d = open("one\n\n   \n\ntwo")
+    d.app.files[0].doc.enter_end()
+    say_why(mut d)
+    assert foot_says(d) == "Select text to edit"
+    d.app.files[0].doc.select(3, 5)
+    say_why(mut d)
+    let blank = open("a\u{a0}b")
+    blank.app.files[0].doc.select(1, 3)
+    say_why(mut blank)
+    assert foot_says(d) == "Select text to edit"
+    d.app.files[0].doc.select(0, 3)
+    d.app.config.ai.provider = .Off
+    say_why(mut d)
+    assert d.app.status == "Set ai_provider in Settings…"
+    d.app.config.ai = shrike.config.AiSettings { is_wrong: true }
+    say_why(mut d)
+    assert d.app.status.starts_with("Correct the AI settings")
+    d.app.config.ai = shrike.config.AiSettings {}
+    d.app.files[0].doc.file.conflict = true
+    say_why(mut d)
+    assert d.app.status.starts_with("Another program")
+    d.app.files[0].doc.file.conflict = false
+    // An input method is at work.
+    d.app.files[0].doc.compose("ka")
+    say_why(mut d)
+    d.app.files[0].doc.compose("")
+    // Reading comes first.
+    d.app.set_reading(true)
+    say_why(mut d)
+    assert d.app.status.starts_with("Reading mode")
+}
+test "too much text is refused before anything is asked" {
+    let d = open("a".repeat(33 * 1024))
+    d.app.files[0].doc.select_all()
+    d.app.open_ai_edit()
+    assert d.app.ai_edit is .None && d.app.status == "Select less text, 32 KB at most"
+    let e = open("ab\n\n${"line\n\n".repeat(50_000)}")
+    e.app.files[0].doc.select(0, 2)
+    e.app.open_ai_edit()
+    assert e.app.ai_edit is .None && e.app.status == "This file is too long to edit with AI, 256 KB at most"
+    let f = prompt_for(THREE, 5, 8)
+    f.app.write_ai_draft("a".repeat(2049))
+    f.app.send_ai_edit()
+    assert asked(f) is .None && trouble(f) == "Shorten the instruction, 2 KB at most."
+    // From the arrow the keyboard goes back to where that can be done.
+    hit(mut f, .Tab, PLAIN)
+    hit(mut f, .Enter, PLAIN)
+    settle(mut f)
+    assert f.w.focused() == shrike.view.prompt_field()
+}
+test "what is typed goes into the prompt, also before it is there" {
+    let d = open(THREE)
+    d.app.files[0].doc.select(5, 8)
+    settle(mut d)
+    let cmds = ui.Cmds.new<shrike.view.Msg>()
+    shrike.app.on(mut d.app, .Do(.AiEdit), mut cmds)
+    shrike.app.on(mut d.app, .Edit(.Typed { text: "shoo" }), mut cmds)
+    shrike.app.on(mut d.app, .Edit(.Key { key: .Backspace, mods: PLAIN }), mut cmds)
+    find_tool(mut d)
+    say(mut d, "rter")
+    assert draft_in(d) == "shorter" && d.app.file().doc.text == THREE
+    // One line, whatever is pasted.
+    d.app.write_ai_draft("a\r\nb\nc")
+    assert draft_in(d) == "a b c"
+}
+test "Return and the arrow send it once, blanks are not sent" {
+    let d = prompt_for(THREE, 5, 8)
+    hit(mut d, .Enter, PLAIN)
+    say(mut d, "  ")
+    hit(mut d, .Enter, PLAIN)
+    let arrow = rect(d, shrike.view.prompt_arrow())
+    click_xy(mut d, arrow.x + 10.0, arrow.y + 10.0)
+    assert asked(d) is .None && d.app.ai_edit is .Some(_)
+    say(mut d, "x")
+    hit(mut d, .Enter, PLAIN)
+    let first = asked(d)
+    assert first is .Some(_) && d.w.focused() == shrike.view.prompt_box() && text_of(d, shrike.view.prompt_box().child("note").index(0).child("text")).starts_with("Generating…")
+    hit(mut d, .Enter, PLAIN)
+    say(mut d, "more")
+    hit(mut d, .Backspace, PLAIN)
+    assert asked(d) == first && draft_in(d) == "  x" && d.app.file().doc.text == THREE
+    let e = prompt_for(THREE, 5, 8)
+    say(mut e, "x")
+    let there = rect(e, shrike.view.prompt_arrow())
+    click_xy(mut e, there.x + 10.0, there.y + 10.0)
+    assert asked(e) is .Some(_)
+}
+test "Tab goes to the arrow and back once there is something to send" {
+    let d = prompt_for(THREE, 5, 8)
+    hit(mut d, .Tab, PLAIN)
+    assert d.w.focused() == shrike.view.prompt_field()
+    say(mut d, "x")
+    hit(mut d, .Tab, PLAIN)
+    assert d.w.focused() == shrike.view.prompt_arrow()
+    hit(mut d, .Tab, PLAIN)
+    assert d.w.focused() == shrike.view.prompt_field()
+    say(mut d, "y")
+    assert draft_in(d) == "xy"
+    hit(mut d, .Tab, PLAIN)
+    hit(mut d, .Enter, PLAIN)
+    assert asked(d) is .Some(_)
+}
+test "Escape and a press on the page cancel, and the selection is as it was" {
+    for running in [false, true] {
+        for way in ["escape", "press"] {
+            // Made backwards.
+            let d = prompt_for(THREE, 8, 5)
+            say(mut d, "x")
+            if running { hit(mut d, .Enter, PLAIN) }
+            if way == "escape" { hit(mut d, .Escape, PLAIN) } else { click_xy(mut d, 400.0, 400.0) }
+            assert d.app.ai_edit is .None && d.app.file().doc.selection() == .Some((8, 5)) && !d.app.is_reading()
+            assert d.app.file().doc.text == THREE && !d.app.file().doc.file.dirty && d.w.focused() == shrike.view.block_id(1)
+            assert d.app.status == (if running { "Canceled · text unchanged" } else { "" })
+            // What was written is gone.
+            hit(mut d, .Char { ch: 'j' }, CMD)
+            find_tool(mut d)
+            assert draft_in(d) == ""
+        }
+    }
+}
+test "the new text takes the place of the selection as one step to undo" {
+    for (from, to) in [(5u64, 8u64), (8, 5)] {
+        let d = prompt_for(THREE, from, to)
+        say(mut d, "x")
+        hit(mut d, .Enter, PLAIN)
+        d.app.finish_ai_edit(asked(d) ?? 0, "2\n\n2b")
+        settle(mut d)
+        assert d.app.file().doc.text == "one\n\n2\n\n2b\n\nthree" && d.app.file().doc.selection() == .Some((10, 10)) && d.app.ai_edit is .None
+        assert foot_says(d) == "Applied · ⌘Z to undo" && d.w.focused() == shrike.view.focus_target(d.app)
+        // The keyboard is in the text again.
+        hit(mut d, .Char { ch: 'z' }, CMD)
+        assert d.app.file().doc.text == THREE
+        hit(mut d, .Char { ch: 'z' }, ui.Mods { cmd: true, shift: true })
+        assert d.app.file().doc.text == "one\n\n2\n\n2b\n\nthree"
+    }
+}
+test "the same text again changes nothing" {
+    let d = prompt_for(THREE, 5, 8)
+    say(mut d, "x")
+    hit(mut d, .Enter, PLAIN)
+    d.app.finish_ai_edit(asked(d) ?? 0, "two")
+    assert d.app.status == "No changes" && d.app.file().doc.selection() == .Some((5, 8)) && !d.app.file().doc.file.dirty && d.app.ai_edit is .None
+}
+test "an answer that comes too late is not let in" {
+    let d = prompt_for(THREE, 5, 8)
+    say(mut d, "x")
+    hit(mut d, .Enter, PLAIN)
+    let old = asked(d) ?? 0
+    hit(mut d, .Escape, PLAIN)
+    d.app.finish_ai_edit(old, "late")
+    hit(mut d, .Char { ch: 'j' }, CMD)
+    find_tool(mut d)
+    d.app.finish_ai_edit(old, "late")
+    say(mut d, "y")
+    hit(mut d, .Enter, PLAIN)
+    d.app.finish_ai_edit(old, "late")
+    assert asked(d) is .Some(now) && now != old && d.app.file().doc.text == THREE
+    d.app.finish_ai_edit(asked(d) ?? 0, "new")
+    d.app.finish_ai_edit(old + 1, "again")
+    assert d.app.file().doc.text == "one\n\nnew\n\nthree"
+}
+test "when the text changed meanwhile nothing goes into it" {
+    for change in ["text", "selection", "conflict"] {
+        let d = prompt_for(THREE, 5, 8)
+        say(mut d, "x")
+        hit(mut d, .Enter, PLAIN)
+        let id = asked(d) ?? 0
+        match change {
+            "text" => d.app.files[0].doc.replace([(0, 3)], "ONE")
+            "selection" => d.app.files[0].doc.select(5, 7)
+            _ => d.app.files[0].doc.file.conflict = true
+        }
+        let before = d.app.file().doc.text.clone()
+        d.app.finish_ai_edit(id, "new")
+        assert d.app.file().doc.text == before && d.app.ai_edit is .None && d.app.status == "Text changed. Select it again."
+    }
+}
+test "what went wrong is told in the prompt, and writing on takes that away" {
+    let d = prompt_for(THREE, 5, 8)
+    say(mut d, "x")
+    hit(mut d, .Enter, PLAIN)
+    let first = asked(d)
+    d.app.fail_ai_edit("Timed out after 60 s. Press Enter to retry.")
+    settle(mut d)
+    assert asked(d) is .None && draft_in(d) == "x" && d.w.focused() == shrike.view.prompt_field() && rect(d, shrike.view.prompt_box()).h > shrike.view.PROMPT_H
+    assert text_of(d, shrike.view.prompt_box().child("note").index(0).child("text")).starts_with("Timed out") && d.app.file().doc.selection() == .Some((5, 8))
+    hit(mut d, .Enter, PLAIN)
+    assert asked(d) is .Some(_) && asked(d) != first
+    d.app.fail_ai_edit("No")
+    settle(mut d)
+    say(mut d, "y")
+    assert draft_in(d) == "xy" && trouble(d) == "" && rect(d, shrike.view.prompt_box()).h == shrike.view.PROMPT_H
+}
+test "how the page looks may change meanwhile, going elsewhere cancels" {
+    let d = prompt_for(THREE, 5, 8)
+    say(mut d, "x")
+    hit(mut d, .Enter, PLAIN)
+    for key in ["theme", "font", "measure", "zoom_in", "files"] { foot(mut d, key) }
+    d.app.files[0].scroll.travel = .Some(shrike.state.Travel { by: .Line, down: true })
+    settle(mut d)
+    assert asked(d) is .Some(_) && is_drawn(d, shrike.view.prompt_box()) && d.w.focused() == shrike.view.prompt_box()
+    let cmds = ui.Cmds.new<shrike.view.Msg>()
+    for command in [shrike.config.Command.Find, .CommandPalette, .SearchFiles, .JumpToHeading, .About, .KeyboardShortcuts, .ToggleReading, .NewFile, .CloseFile, .OpenFile] {
+        let e = prompt_for(THREE, 5, 8)
+        say(mut e, "x")
+        hit(mut e, .Enter, PLAIN)
+        shrike.app.on(mut e.app, .Do(command), mut cmds)
+        assert e.app.ai_edit is .None && (e.app.files[0].doc.text == THREE || command is .NewFile)
+    }
+    for msg in [shrike.view.Msg.Queue(.Quit), .Queue(.Open(0))] {
+        let e = prompt_for(THREE, 5, 8)
+        shrike.app.on(mut e.app, msg.clone(), mut cmds)
+        assert e.app.ai_edit is .None
+    }
+}
+test "opening it closes the find box, and only one box is there" {
+    let d = open(THREE)
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    say(mut d, "two")
+    ask_about(mut d, 5, 8)
+    assert d.app.file().find is .None && d.w.focused() == shrike.view.prompt_field()
+    hit(mut d, .Char { ch: 'k' }, CMD)
+    assert d.app.ai_edit is .None && d.app.palette is .Some(_)
+    say(mut d, "edit selection")
+    let p = d.app.palette
+    assert p is .Some(_) && d.app.palette_told().starts_with("Edit Selection with AI…, Auto, cmd+j")
+    hit(mut d, .Enter, PLAIN)
+    find_tool(mut d)
+    assert d.app.palette is .None && d.w.focused() == shrike.view.prompt_field()
+}
+test "the wheel scrolls the page behind and the prompt goes along" {
+    let d = prompt_for(lines(100), 8, 14)
+    let before = rect(d, shrike.view.prompt_box())
+    send(mut d, ui.Input.Wheel { x: 400.0, y: 500.0, dy: 30.0 })
+    let after = rect(d, shrike.view.prompt_box())
+    assert (scrolled(d) - 30.0).abs() < 0.5 && (before.y - after.y - 30.0).abs() < 1.0
+    // Away from there it stays at the edge.
+    send(mut d, ui.Input.Wheel { x: 400.0, y: 500.0, dy: 700.0 })
+    let page = rect(d, shrike.view.scroll_id())
+    assert (rect(d, shrike.view.prompt_box()).y - page.y - 6.0).abs() < 1.0 && d.w.focused() == shrike.view.prompt_field()
+    // Over the prompt, too.
+    send(mut d, ui.Input.Wheel { x: 400.0, y: page.y + 20.0, dy: -9000.0 })
+    assert scrolled(d) == 0.0 && (rect(d, shrike.view.prompt_box()).y - before.y).abs() < 1.0
+}
+test "at the end of the page there is room for it, or it goes above" {
+    let d = prompt_for(lines(60), 8, 14)
+    d.app.files[0].doc.leave()
+    d.app.ai_edit = .None
+    let text = lines(60)
+    let at = text.find("line 30") ?? 0
+    ask_about(mut d, at, at + 7)
+    let (box, page) = (rect(d, shrike.view.prompt_box()), rect(d, shrike.view.scroll_id()))
+    let up = scrolled(d)
+    assert up > 0.0 && box.y >= page.y + 5.0 && box.y + box.h <= page.y + page.h - 5.0
+}
+test "a narrow page has a narrow prompt with everything to use in it" {
+    let d = open_in(showing(THREE), 360.0, 400.0)
+    ask_about(mut d, 5, 8)
+    let box = rect(d, shrike.view.prompt_box())
+    assert box.w == 336.0 && box.x == 12.0 && !is_drawn(d, shrike.view.prompt_box().child("line").child("who")) && is_drawn(d, shrike.view.prompt_arrow())
+    assert foot_says(d).contains("selection + document")
+    // Also why there is none.
+    let e = open_in(showing(THREE), 360.0, 400.0)
+    shrike.app.on(mut e.app, .Do(.AiEdit), mut ui.Cmds.new<shrike.view.Msg>())
+    redraw(mut e)
+    assert foot_says(e).contains("Select text to edit")
+    e.app.files[0].doc.select(5, 8)
+    e.app.config.ai.provider = .Off
+    shrike.app.on(mut e.app, .Do(.AiEdit), mut ui.Cmds.new<shrike.view.Msg>())
+    redraw(mut e)
+    assert foot_says(e) == "Set ai_provider in Settings…" && e.app.ai_told() == "Set ai_provider in Settings…"
+    // Who gets the text is never cut off.
+    let f = open_in(showing(THREE), 320.0, 400.0)
+    ask_about(mut f, 5, 8)
+    assert foot_says(f) == "Claude · selection + document"
+}
+test "the caret stays in sight and uncovered, whatever becomes of the page" {
+    // Of the row that it is in nothing is selected.
+    let d = prompt_for("hello\nnext", 1, 6)
+    let (caret, box) = (caret_in(d), rect(d, shrike.view.prompt_box()))
+    assert box.y >= caret.y + caret.h || box.y + box.h <= caret.y
+    let e = prompt_for(lines(700), 0, 5000)
+    for command in [shrike.config.Command.ZoomIn, .ZoomIn, .ZoomIn, .CycleWidth, .ToggleFont, .ZoomReset] {
+        shrike.app.on(mut e.app, .Do(command), mut ui.Cmds.new<shrike.view.Msg>())
+        settle(mut e)
+        settle(mut e)
+        let (at, page) = (caret_in(e), rect(e, shrike.view.scroll_id()))
+        assert at.y >= page.y && at.y + at.h <= page.y + page.h
+    }
+    // And is there again after the user looked elsewhere.
+    let f = prompt_for(lines(100), 8, 14)
+    send(mut f, ui.Input.Wheel { x: 400.0, y: 500.0, dy: 1100.0 })
+    assert scrolled(f) > 1000.0
+    hit(mut f, .Escape, PLAIN)
+    settle(mut f)
+    assert f.app.ai_edit is .None && scrolled(f) < 100.0
+}
+/// What is selected from `top` to `bottom`, with the caret in its last row or its first.
+fn area(top: f32, bottom: f32, at_end: bool) -> shrike.state.PickedArea {
+    let caret = if at_end { bottom - 24.0 } else { top }
+    shrike.state.PickedArea { left: 100.0, top, bottom, caret_top: caret, caret_bottom: caret + 24.0 }
+}
+/// Where a prompt for that goes on a page 600 points tall, and how far that scrolls.
+fn place(top: f32, bottom: f32, at_end: bool) -> f32 { shrike.state.PromptPlace.beside(area(top, bottom, at_end), ui.Size { w: 540.0, h: 48.0 }, ui.Size { w: 800.0, h: 600.0 }).y }
+fn way(top: f32, bottom: f32, at_end: bool) -> f32 { area(top, bottom, at_end).way_to_show(48.0, 600.0) }
+test "a prompt is below the selection, else above, else at the edge" {
+    let (prompt, page) = (ui.Size { w: 540.0, h: 48.0 }, ui.Size { w: 800.0, h: 600.0 })
+    assert place(100.0, 124.0, true) == 131.0
+    assert place(540.0, 564.0, true) == 485.0
+    // Of one taller than the page, at the edge that is away from the caret.
+    assert place(-400.0, 590.0, true) == 6.0 && place(10.0, 900.0, false) == 546.0
+    // Out of sight.
+    assert place(-900.0, -800.0, true) == 6.0 && place(900.0, 950.0, true) == 546.0
+    for (left, x) in [(0.0f32, 12.0f32), (100.0, 100.0), (700.0, 248.0)] { assert shrike.state.PromptPlace.beside(shrike.state.PickedArea { left, top: 0.0, bottom: 24.0, caret_top: 0.0, caret_bottom: 24.0 }, prompt, page).x == x }
+}
+test "the page scrolls no further than it takes to show the prompt with the caret" {
+    assert way(100.0, 124.0, true) == 0.0 && way(560.0, 584.0, true) == 0.0
+    assert way(600.0, 624.0, true) == 85.0 && way(-50.0, -26.0, true) == -56.0
+    assert way(-1000.0, 620.0, true) == 81.0 && way(-20.0, 2000.0, false) == -87.0
+}
+test "settings that are read again are heeded, and nothing is sent on its own" {
+    let d = prompt_for(THREE, 5, 8)
+    say(mut d, "x")
+    hit(mut d, .Enter, PLAIN)
+    let was = d.app.config.ai.clone()
+    assert d.app.recheck_ai_edit(was) == "" && asked(d) is .Some(_)
+    d.app.config.ai.provider = .Codex
+    assert d.app.recheck_ai_edit(was) == "" && asked(d) is .None && draft_in(d) == "x" && d.app.work.any({ j => j.work is .FindAi })
+    let codex = d.app.config.ai.clone()
+    d.app.config.ai.provider = .Off
+    assert d.app.recheck_ai_edit(codex) == "Set ai_provider in Settings…" && d.app.ai_edit is .None
+}
+test "Claude is taken before Codex, and the one that is named in any case" {
+    provide { std.sys.MemFs } {
+        let app = showing("one")
+        app.home = "/h"
+        assert shrike.app.find_ai(app) is .None
+        std.sys.Fs.make_dir_all("/usr/local/bin")?
+        std.sys.write_text("/usr/local/bin/codex", "")?
+        assert shrike.app.find_ai(app) == .Some(shrike.state.AiProgram { provider: .Codex, path: "/usr/local/bin/codex" })
+        for dir in ["/h/.local/bin", "/opt/homebrew/bin"] {
+            std.sys.Fs.make_dir_all(dir)?
+            std.sys.write_text("${dir}/claude", "")?
+        }
+        assert shrike.app.find_ai(app) == .Some(shrike.state.AiProgram { provider: .Claude, path: "/h/.local/bin/claude" })
+        app.config.ai.provider = .Codex
+        app.config.ai.codex_bin = "/no/codex"
+        assert shrike.app.find_ai(app) == .Some(shrike.state.AiProgram { provider: .Codex, path: "/no/codex", is_there: false })
+        app.config.ai.provider = .Off
+        assert shrike.app.find_ai(app) is .None
+    }
+}
+
+/// Only the tests ask for this, so it is no part of `shrike.app.Mac`.
+extern service AiTool {
+    /// Has programs run that are not signed, 1, and outside of the sandbox, 2.
+    fn lenient(what: u32) = "shrike_try_lenient"
+    /// Waits, and tells the time, both in milliseconds.
+    fn nap(ms: u32) -> u64 = "shrike_try_nap"
+    /// How many runs are not over yet, also of those that nobody waits for any more.
+    fn working() -> u32 = "shrike_try_working"
+    /// Has the thread of each run hang this long: 1 before the program is started, 2 right
+    /// after, 3 once it waited in vain. 0 is nowhere.
+    fn lag(ms: u32, at: u32) = "shrike_try_lag"
+    /// How many of the programs still do something.
+    fn alive() -> u32 = "shrike_try_alive"
+}
+/// Runs it with `arguments` and answers how it ended, its code, and what it wrote.
+fn run_tool(number: u64, arguments: [str], input: str = "", most: u64 = 100_000, ms: u64 = 20_000, extra: str = "", path: str = TOOL) -> (u32, i32, str, str) needs { shrike.app.Mac, AiTool } {
+    start_tool(number, arguments, input, most, ms, extra, path)
+    for _ in 0..3000 {
+        if ended(number) is .Some(r) { return r }
+        let _ = AiTool.nap(10)
+    }
+    (99, 0, "", "")
+}
+fn start_tool(number: u64, arguments: [str], input: str = "", most: u64 = 100_000, ms: u64 = 20_000, extra: str = "", path: str = TOOL, who: u64 = 0) needs { shrike.app.Mac } {
+    let line = std.bytes.Bytes.new()
+    for a in arguments {
+        line.push_str(a)
+        line.push_byte(0)
+    }
+    shrike.app.Mac.run_start(number, 1, who, std.bytes.of_str(path), line.view_of(), std.bytes.of_str(extra), std.bytes.of_str(input), most, shrike.app.Mac.run_now() + ms * 1_000_000)
+}
+fn ended(number: u64) -> Option<(u32, i32, str, str)> needs { shrike.app.Mac } {
+    let (end, who, code, out_len, err_len) = (0u32, 0u64, 0i32, 0u64, 0u64)
+    if !shrike.app.Mac.run_done(number, mut end, mut who, mut code, mut out_len, mut err_len) { return .None }
+    let (raw_out, raw_err) = (std.bytes.Bytes.zeroed(out_len), std.bytes.Bytes.zeroed(err_len))
+    let out: [u8] = raw_out.slice_mut(0, out_len)
+    let err: [u8] = raw_err.slice_mut(0, err_len)
+    shrike.app.Mac.run_take(number, mut out, mut err)
+    .Some((end, code, raw_out.to_str() ?? "", raw_err.to_str() ?? ""))
+}
+
+test "a program gets its arguments and input as they are, and nothing of ours" {
+    provide { shrike.app.Mac, AiTool } {
+        AiTool.lenient(3)
+        let input = "ż \"$$HOME\" `id`\n".repeat(20_000)
+        let (end, code, out, err) = run_tool(1, ["tell", "", "a b", "$$HOME; id", "ż"], input, 1_000_000)
+        assert end == 0 && code == 0 && err == "" && out.starts_with("[]\n[a b]\n[$$HOME; id]\n[ż]\nin /") && out.ends_with(input)
+        // It runs in an empty folder, with only these variables.
+        let lines = out[0..out.len() - input.len()].lines()
+        assert lines[4].ends_with("/empty")
+        for line in lines[5..] { assert ["HOME=", "USER=", "LOGNAME=", "TMPDIR=", "PATH=/usr/bin:/bin:", "LANG=", "TERM=dumb", "NO_COLOR=1", "CLAUDE_CODE_", "DISABLE_AUTOUPDATER=1", "PWD=", "SHLVL=", "_=", "OLDPWD="].any({ v => line.starts_with(v) }) }
+        let (_, _, models, _) = run_tool(2, ["model", "<models>"], "", 100_000, 20_000, "the list")
+        assert models == "the list"
+        // Both are gone afterwards.
+        provide { std.sys.SystemFs } { assert !(std.sys.Fs.exists(lines[4][3..].clone()) ?? true) }
+    }
+}
+test "how a program ended is told, whatever it does" {
+    provide { shrike.app.Mac, AiTool } {
+        AiTool.lenient(3)
+        let (end, code, out, err) = run_tool(10, ["code", "7"])
+        assert end == 0 && code == 7 && out == "said\n" && err == "wrong\n"
+        // It does not read all of it: what it says is about something else then.
+        assert run_tool(11, ["deaf"], "a".repeat(1_000_000)).0 == 5 && run_tool(17, ["deaf"]).0 == 0
+        let (stopped, seven, _, _) = run_tool(18, ["deaf2"], "a".repeat(1_000_000))
+        assert stopped == 0 && seven == 7
+        // There is no time left.
+        assert run_tool(19, ["code", "0"], "", 1000, 0).0 == 3
+        assert run_tool(12, ["flood"]).0 == 4 && run_tool(13, ["flood2"]).0 == 4
+        assert run_tool(14, ["sleep"], "", 1000, 200).0 == 3 && run_tool(15, ["stubborn"], "", 1000, 200).0 == 3
+        assert run_tool(16, [], "", 1000, 1000, "", "/no/such/program").0 == 1
+    }
+}
+test "nothing a program started stays" {
+    provide { shrike.app.Mac, AiTool } {
+        AiTool.lenient(3)
+        let (end, _, pid, _) = run_tool(20, ["leaves"])
+        assert end == 0 && !pid.trim().is_empty() && run_tool(21, ["alive", pid.trim().clone()]).1 != 0
+    }
+}
+test "a canceled run is over at once and never heard of" {
+    provide { shrike.app.Mac, AiTool } {
+        AiTool.lenient(3)
+        start_tool(30, ["stubborn"])
+        start_tool(31, ["sleep"])
+        shrike.app.Mac.run_cancel(31)
+        shrike.app.Mac.run_cancel(31)
+        shrike.app.Mac.run_cancel(999)
+        let before = AiTool.nap(0)
+        shrike.app.Mac.run_end_all()
+        assert AiTool.nap(0) - before < 1900 && ended(30) is .None && ended(31) is .None
+    }
+}
+test "a program that is not the real one, or that others could change, is not run" {
+    provide { shrike.app.Mac, AiTool } {
+        AiTool.lenient(0)
+        assert run_tool(40, ["code", "0"]).0 == 2 && run_tool(41, [], "", 100, 1000, "", "/bin/ls").0 == 2
+        AiTool.lenient(3)
+        // A folder is no program, nor is a file that cannot be run.
+        assert run_tool(42, [], "", 100, 1000, "", "/usr/bin").0 == 2 && run_tool(43, [], "", 100, 1000, "", "/etc/hosts").0 == 2
+    }
+}
+
+test "only the program that was looked at is run" {
+    provide { shrike.app.Mac, AiTool } {
+        AiTool.lenient(3)
+        let (end, who, code, out_len, err_len) = (0u32, 0u64, 0i32, 0u64, 0u64)
+        start_tool(50, ["code", "0"])
+        while !shrike.app.Mac.run_done(50, mut end, mut who, mut code, mut out_len, mut err_len) { let _ = AiTool.nap(5) }
+        assert end == 0 && who != 0
+        for (number, wanted, ends) in [(51u64, who, 0u32), (52, who + 1000, 7)] {
+            start_tool(number, ["code", "0"], "", 1000, 20_000, "", TOOL, wanted)
+            let how: Option<(u32, i32, str, str)> = .None
+            for _ in 0..2000 {
+                how = ended(number)
+                if how is .Some(_) { break }
+                let _ = AiTool.nap(5)
+            }
+            assert how is .Some(h) && h.0 == ends && (h.2 == "said\n") == (ends == 0)
+        }
+    }
+}
+test "in the sandbox a program can do nothing but reach a server" {
+    provide { shrike.app.Mac, AiTool, std.sys.SystemFs } {
+        // A shell can try without starting anything. It is signed by somebody else.
+        AiTool.lenient(1)
+        let here = std.sys.Fs.resolve("README.md")?
+        assert run_tool(60, ["-c", "echo x > \"$$TMPDIR/x\" && read -r a < \"$$TMPDIR/x\" && echo $$a"], "", 1000, 20_000, "", "/bin/bash").2 == "x\n"
+        let number: u64 = 61
+        for tries in [
+            "read -r a < '${here}'", "echo x > '${here}.probe'", "echo x > /private/tmp/shrike-probe", "/bin/ls /", "/usr/bin/open -h", "/usr/bin/osascript -e 1"
+            "exec 3<>/dev/tcp/127.0.0.1/22", "read -r a < ~/.zshrc", "echo x > ~/shrike-probe"
+        ] {
+            number += 1
+            let (end, code, out, _) = run_tool(number, ["-c", "if ${tries}; then echo done; else echo refused; fi"], "", 100_000, 20_000, "", "/bin/bash")
+            std.test.assert_eq(tries, out, "refused\n")
+            assert end == 0 && code == 0
+        }
+    }
+}
+
+/// A window with the prompt open for "two", with the fake program behind it.
+fn held_prompt(instruction: str, mut t: shrike.app.Turn, path: str = "", codex: bool = false, text: str = THREE, from: u64 = 5, to: u64 = 8) -> Held needs { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.Fs, ui.desktop.Host } fails { std.sys.IoError } {
+    AiTool.lenient(3)
+    let app = if path.is_empty() { showing(text) } else { opened(path, text)? }
+    app.files[0].reading = false
+    app.config.ai = shrike.config.AiSettings { provider: if codex { .Codex } else { .Claude }, claude_bin: TOOL.clone(), codex_bin: "app/fixtures/fake_codex.sh" }
+    app.files[0].doc.select(from, to)
+    let h = running(move app)
+    shrike.app.on(mut h.app, .Do(.AiEdit), mut ui.Cmds.new<shrike.view.Msg>())
+    turns(mut h, mut t)
+    shrike.app.on(mut h.app, .Ai(.Write { text: instruction.clone() }), mut ui.Cmds.new<shrike.view.Msg>())
+    shrike.app.on(mut h.app, .Ai(.Send), mut ui.Cmds.new<shrike.view.Msg>())
+    // Only the one that starts the checks: by the next they may be over.
+    turns(mut h, mut t, 1)
+    h
+}
+/// Turns until nothing is under way any more.
+fn wait_for_ai(mut h: Held, mut t: shrike.app.Turn) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host, AiTool } {
+    for _ in 0..3000 {
+        if !(h.app.ai_edit is .Some(p) && p.asked is .Some(_)) { break }
+        turns(mut h, mut t, 1)
+        let _ = AiTool.nap(5)
+    }
+    turns(mut h, mut t)
+}
+test "from the shortcut to the new text through the window and a program" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (instruction, text, status, problem) in [("louder", "one\n\nTWO\n\nthree", "Applied · ⌘Z to undo", "closed"), ("same", THREE.clone(), "No changes", "closed"), ("fail", THREE.clone(), "", "Edit failed. Check your CLI in Terminal."), ("babble", THREE.clone(), "", "No usable rewrite. Adjust the instruction and retry.")] {
+            let t = shrike.app.Turn {}
+            let h = held_prompt(instruction, mut t)?
+            defer h.r.close()
+            assert h.app.ai_edit is .Some(p) && p.asked is .Some(_)
+            wait_for_ai(mut h, mut t)
+            std.test.assert_eq(instruction, h.app.file().doc.text, text)
+            assert h.app.status == status
+            assert (if h.app.ai_edit is .Some(p) { p.problem.clone() } else { "closed" }) == problem
+            if instruction == "louder" {
+                // Cmd+Z would now undo something else.
+                shrike.app.on(mut h.app, .Edit(.Key { key: .Char { ch: 'z' }, mods: CMD }), mut ui.Cmds.new<shrike.view.Msg>())
+                turns(mut h, mut t)
+                assert h.app.file().doc.text == THREE && h.app.status == ""
+            }
+        }
+    }
+}
+test "both get the instruction, the selection and the whole document" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for codex in [false, true] {
+            let t = shrike.app.Turn {}
+            let h = held_prompt("whole", mut t, "", codex)?
+            defer h.r.close()
+            wait_for_ai(mut h, mut t)
+            assert h.app.file().doc.text == "one\n\nTWO\n\nthree" && h.app.status == "Applied · ⌘Z to undo"
+            // Every blank of it.
+            let u = shrike.app.Turn {}
+            let e = held_prompt("edges", mut u, "", codex, "  one\n\nżó  \ntwo\n", 7, 13)?
+            defer e.r.close()
+            wait_for_ai(mut e, mut u)
+            assert e.app.file().doc.text == "  one\n\nŻÓ  \ntwo\n"
+        }
+    }
+}
+/// Turns until the text was sent.
+fn wait_for_sending(mut h: Held, mut t: shrike.app.Turn) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host, AiTool } {
+    for _ in 0..2000 {
+        if t.ai.runs.any({ r => r.step == .Ask }) { return }
+        turns(mut h, mut t, 1)
+        let _ = AiTool.nap(5)
+    }
+}
+/// Waits until nothing runs, without looking at what came out.
+fn wait_for_end() needs { AiTool } { for _ in 0..2000 { if AiTool.working() > 0 { let _ = AiTool.nap(5) } } }
+test "a file that another program changes or removes meanwhile stays as that left it" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for sent in [false, true] { for change in ["text", "conflict", "gone"] {
+            std.sys.write_text("/a.md", THREE)?
+            let t = shrike.app.Turn {}
+            let h = held_prompt("wait", mut t, "/a.md")?
+            defer h.r.close()
+            if sent { wait_for_sending(mut h, mut t) }
+            let before = t.ai.next
+            if change == "conflict" { h.app.files[0].doc.file.dirty = true }
+            if change == "gone" { std.sys.Fs.remove("/a.md")? } else { std.sys.write_text("/a.md", "other")? }
+            wait_for_end()
+            // The look that is taken every second is not what notices.
+            shrike.app.finish_ai(mut h.r, mut h.app, mut t, ui.WindowHost.now_ns())
+            std.test.assert_eq("${change} ${sent}", h.app.status, "Text changed. Select it again.")
+            assert h.app.ai_edit is .None && t.ai.next == before && !h.app.file().doc.text.contains("TWO")
+            shrike.app.finish_ai(mut h.r, mut h.app, mut t, ui.WindowHost.now_ns())
+            assert t.ai.runs.is_empty() && t.ai.id is .None
+            h.app.save_left()
+            turns(mut h, mut t)
+            if change == "gone" { assert !std.sys.Fs.exists("/a.md")? } else { assert std.sys.Fs.read_text("/a.md")? == "other" }
+        } }
+    }
+}
+test "other settings, a paste or no time left come before an answer that is there" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory, AppMenu } {
+        for what in ["settings", "paste", "late"] {
+            let t = shrike.app.Turn {}
+            let h = held_prompt("whole", mut t)?
+            defer h.r.close()
+            if what == "late" { wait_for_end() } else {
+                wait_for_sending(mut h, mut t)
+                wait_for_end()
+            }
+            let before = t.ai.next
+            match what {
+                "settings" => {
+                    let was = h.app.config.clone()
+                    h.app.configure(move was, CONFIG)
+                    write_config("ai_provider = off\n")?
+                    let raw = std.bytes.Bytes.zeroed(1024)
+                    let out: [u8] = raw.slice_mut(0, 1024)
+                    let _ = AppMenu.choose(3, std.bytes.of_str("cmd+/"), mut out)
+                }
+                "paste" => {
+                    shrike.app.paste(mut h.app, h.app.file().id, "different")
+                    assert h.app.ai_edit is .None && h.app.status == "Text changed. Select it again."
+                }
+                _ => t.ai.until = 0
+            }
+            // The order is that of the window loop.
+            shrike.app.end_turn(mut h.r, mut h.app, mut t)
+            assert t.ai.next == before && !h.app.file().doc.text.contains("TWO")
+            match what {
+                "settings" => assert h.app.status == "Set ai_provider in Settings…"
+                "paste" => assert h.app.file().doc.text == "one\n\ndifferent\n\nthree" && h.app.ai_edit is .None
+                _ => assert h.app.ai_edit is .Some(p) && p.problem.starts_with("Timed out") && p.draft == "whole"
+            }
+        }
+    }
+}
+test "the first Cmd+Z after the new text is there undoes it" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = held_prompt("whole", mut t)?
+        defer h.r.close()
+        wait_for_sending(mut h, mut t)
+        wait_for_end()
+        shrike.app.finish_ai(mut h.r, mut h.app, mut t, ui.WindowHost.now_ns())
+        assert h.app.file().doc.text.contains("TWO")
+        put(mut h, ui.engine.EV_KEY, 122, 0, 1)
+        turns(mut h, mut t)
+        assert h.app.file().doc.text == THREE
+    }
+}
+test "nothing is sent while an input method is at work in the field" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = held_prompt(" ", mut t)?
+        defer h.r.close()
+        shrike.app.on(mut h.app, .Ai(.Write { text: "x" }), mut ui.Cmds.new<shrike.view.Msg>())
+        turns(mut h, mut t)
+        compose(mut h, "あ")
+        put(mut h, ui.engine.EV_KEY, 13, 0)
+        turns(mut h, mut t)
+        assert h.app.ai_edit is .Some(p) && p.asked is .None
+        compose(mut h, "")
+        put(mut h, ui.engine.EV_KEY, 13, 0)
+        turns(mut h, mut t, 2)
+        assert h.app.ai_edit is .Some(p) && p.asked is .Some(_)
+        shrike.app.Mac.run_end_all()
+    }
+}
+fn compose(mut h: Held, text: str) {
+    let slot = h.r.find_slot(ui.app.MAIN) ?? 0
+    if move h.r.take_slot(slot) is .Some(lease) {
+        defer h.r.restore_slot(slot, move lease)
+        lease.session.scene.input_with(mut h.app, ui.Input.Preedit { text: text.clone(), cursor_start: text.len().to_u32(), cursor_end: text.len().to_u32() }, shrike.view.draw, shrike.app.on_cmd)
+    }
+}
+test "a program that was installed since is found, one that was there is not swapped" {
+    provide { std.sys.MemFs } {
+        // Nothing is run here: the paths may be real ones on this machine.
+        let app = showing(THREE)
+        app.home = "/h"
+        app.config.ai.provider = .Claude
+        let .Some(missing) = shrike.app.find_ai(app) else { assert false; return }
+        assert !missing.is_there && shrike.app.located(app, missing) == missing
+        for dir in ["/usr/local/bin", "/h/.local/bin"] {
+            std.sys.Fs.make_dir_all(dir)?
+            std.sys.write_text("${dir}/claude", "")?
+            assert shrike.app.located(app, missing).path == "${dir}/claude" && shrike.app.located(app, missing).is_there
+        }
+        let .Some(there) = shrike.app.find_ai(app) else { assert false; return }
+        std.sys.Fs.remove("/h/.local/bin/claude")?
+        assert there.path == "/h/.local/bin/claude" && shrike.app.located(app, there) == there
+        // One that the settings name is looked for just there.
+        app.config.ai.claude_bin = "/opt/claude"
+        let .Some(named) = shrike.app.find_ai(app) else { assert false; return }
+        assert shrike.app.located(app, named) == named && !named.is_there
+    }
+}
+test "the prompt keeps to the program that a request found" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = held_prompt("x", mut t)?
+        defer h.r.close()
+        h.app.found_ai(shrike.app.find_ai(h.app))
+        h.app.fail_ai_edit("")
+        turns(mut h, mut t, 1)
+        std.sys.Fs.make_dir_all("app/fixtures")?
+        std.sys.write_text(TOOL, "")?
+        h.app.send_ai_edit()
+        turns(mut h, mut t, 1)
+        assert h.app.ai_edit is .Some(p) && p.found is .Some(f) && f.is_there && f.path == TOOL
+        wait_for_ai(mut h, mut t)
+    }
+}
+test "Escape ends the program, and what the footer says is not there for long" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = held_prompt("slow", mut t)?
+        defer h.r.close()
+        for _ in 0..200 {
+            turns(mut h, mut t, 1)
+            let _ = AiTool.nap(5)
+        }
+        assert h.app.ai_edit is .Some(p) && p.asked is .Some(_)
+        post(mut h, ui.engine.EV_KEY, 27, 0)
+        turns(mut h, mut t)
+        assert h.app.ai_edit is .None && h.app.status == "Canceled · text unchanged" && h.app.file().doc.text == THREE
+        let now = ui.WindowHost.now_ns()
+        assert !shrike.app.drop_ai_note(mut h.app, mut t, now + 3_000_000_000) && shrike.app.drop_ai_note(mut h.app, mut t, now + 4_100_000_000) && h.app.status == ""
+        // The program itself is gone, too.
+        let before = AiTool.nap(0)
+        wait_for_end()
+        assert AiTool.nap(0) - before < 1900 && AiTool.working() == 0
+    }
+}
+test "leaving the window stops a request and keeps what was written" {
+    let d = prompt_for(THREE, 5, 8)
+    say(mut d, "x")
+    d.app.pause_ai_edit()
+    assert trouble(d) == ""
+    hit(mut d, .Enter, PLAIN)
+    d.app.pause_ai_edit()
+    assert asked(d) is .None && draft_in(d) == "x" && trouble(d).contains("Press Enter")
+}
+
+/// `text` with `from..to` rewritten to `new`, taken back, and done again. The rest of it and
+/// what is saved stay the same byte for byte.
+fn goes_round(text: str, from: u64, to: u64, new: str) -> Desk needs { std.test.Asserts } {
+    let d = prompt_for(text, from, to)
+    say(mut d, "x")
+    hit(mut d, .Enter, PLAIN)
+    assert d.app.file().doc.selected_part() == .Some((from, to))
+    d.app.finish_ai_edit(asked(d) ?? 0, new)
+    settle(mut d)
+    let after = "${text[0..from]}${new}${text[to..]}"
+    std.test.assert_eq("new", d.app.file().doc.text, after)
+    hit(mut d, .Char { ch: 'z' }, CMD)
+    std.test.assert_eq("undone", d.app.file().doc.text, text)
+    hit(mut d, .Char { ch: 'z' }, ui.Mods { cmd: true, shift: true })
+    std.test.assert_eq("again", d.app.file().doc.text, after)
+    d
+}
+test "a rewrite and taking it back touch nothing else, also around code blocks" {
+    let _ = goes_round("title\n~~~", 0, 5, "~~~md")
+    let _ = goes_round("left\n\n~~~md\n~~~", 0, 15, "right")
+    let _ = goes_round("left\n\n~~~md\n~~~", 0, 4, "right")
+    let _ = goes_round("a\n\n```\nb\n```\n\nc\n", 0, 12, "a\n\n```\n```")
+    let _ = goes_round("a\n\n```\nb\n```\n\nc\n", 7, 8, "B\n\nB")
+    // What is typed then has a line of its own in the empty block.
+    let d = goes_round("left", 0, 4, "~~~md\n~~~")
+    say(mut d, "x")
+    assert d.app.file().doc.text == "~~~md\nx\n~~~"
+}
+test "what is typed into an empty code block brings its line along and takes it back" {
+    let texts = ["title\n~~~\n\nafter", "left\n\n~~~md\n~~~"]
+    // After a rewrite that was done again, and after ordinary typing that was undone.
+    for ai in [true, false] {
+        for how in ["type", "tab", "enter", "paste", "bold"] {
+            let d = if ai { goes_round(texts[0], 0, 5, "~~~md") } else {
+                let e = open(texts[1])
+                e.app.files[0].doc.select_all()
+                let _ = e.app.files[0].doc.paste("right")
+                let _ = e.app.files[0].doc.key(.Char { ch: 'z' }, CMD)
+                e
+            }
+            let before = d.app.file().doc.text.clone()
+            std.test.assert_eq("before", before, if ai { "~~~md\n~~~\n\nafter" } else { texts[1] })
+            match how {
+                "type" => { let _ = d.app.files[0].doc.type_text("x") }
+                "tab" => { let _ = d.app.files[0].doc.key(.Tab, PLAIN) }
+                "enter" => { let _ = d.app.files[0].doc.key(.Enter, PLAIN) }
+                "bold" => { let _ = d.app.files[0].doc.key(.Char { ch: 'b' }, CMD) }
+                _ => { let _ = d.app.files[0].doc.paste("x\ny") }
+            }
+            let typed = match how { "type" => "x\n", "tab" => "    \n", "enter" => "\n\n", "paste" => "x\ny\n", _ => "" }
+            std.test.assert_eq("${how} ${ai}", d.app.file().doc.text, before.replace("~~~md\n", "~~~md\n${typed}"))
+            if how == "bold" { continue }
+            { let _ = d.app.files[0].doc.key(.Char { ch: 'z' }, CMD) }
+            std.test.assert_eq("${how} ${ai} undone", d.app.file().doc.text, before)
+        }
+    }
+}
+test "a file that is gone before the first step is not brought back" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for late in [false, true] {
+            let t = shrike.app.Turn {}
+            let h = held_prompt("whole", mut t, "/a.md")?
+            defer h.r.close()
+            h.app.fail_ai_edit("")
+            turns(mut h, mut t, 1)
+            let before = t.ai.next
+            if late { h.app.send_ai_edit() }
+            std.sys.Fs.remove("/a.md")?
+            if !late {
+                turns(mut h, mut t)
+                h.app.send_ai_edit()
+            }
+            turns(mut h, mut t)
+            assert h.app.ai_edit is .None && h.app.status == "Text changed. Select it again." && t.ai.next == before
+            h.app.save_left()
+            turns(mut h, mut t)
+            assert !std.sys.Fs.exists("/a.md")? && h.app.file().doc.text == THREE
+            // Nor does the prompt open for it.
+            h.app.files[0].doc.select(5, 8)
+            shrike.app.on(mut h.app, .Do(.AiEdit), mut ui.Cmds.new<shrike.view.Msg>())
+            turns(mut h, mut t)
+            assert h.app.ai_edit is .None && h.app.status == "This file is gone from disk. Save it first"
+        }
+    }
+}
+test "a prompt that waits for the user closes when the file is another one" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = held_prompt("x", mut t, "/a.md")?
+        defer h.r.close()
+        h.app.fail_ai_edit("")
+        turns(mut h, mut t, 1)
+        std.sys.write_text("/a.md", "other")?
+        assert shrike.app.check_files(mut h.app)
+        shrike.app.finish_ai(mut h.r, mut h.app, mut t, ui.WindowHost.now_ns())
+        assert h.app.ai_edit is .None && h.app.status == "Text changed. Select it again."
+    }
+}
+test "the time counts from when the user asked, and is one for all steps" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = held_prompt("wait", mut t)?
+        defer h.r.close()
+        // The text itself gets what the checks have left.
+        t.ai.until = shrike.app.Mac.run_now() + 400_000_000
+        wait_for_ai(mut h, mut t)
+        assert h.app.ai_edit is .Some(p) && p.problem.starts_with("Timed out") && h.app.file().doc.text == THREE
+        // The loop only got to it when the time was over.
+        h.app.config.ai.timeout = 5
+        h.app.ai_clock = shrike.app.Mac.run_now() - 5_100_000_000
+        h.app.send_ai_edit()
+        shrike.app.finish_ai(mut h.r, mut h.app, mut t, ui.WindowHost.now_ns())
+        wait_for_ai(mut h, mut t)
+        assert h.app.ai_edit is .Some(p) && p.problem.starts_with("Timed out after 5 s") && h.app.file().doc.text == THREE
+        // A press of Return says when that was.
+        h.app.ai_clock = 0
+        put(mut h, ui.engine.EV_KEY, 13, 0)
+        turns(mut h, mut t, 1)
+        assert h.app.ai_clock > 0 && t.ai.until == h.app.ai_clock + 5_000_000_000
+        shrike.app.Mac.run_end_all()
+    }
+}
+/// Where the middle of `id` is, as the window's events have it.
+fn middle_of(mut h: Held, id: ui.Id) -> (i32, i32) {
+    let r = seen_at(mut h, id).0
+    (((r.x + r.w / 2.0) * 16.0).to_i32(), ((r.y + r.h / 2.0) * 16.0).to_i32())
+}
+/// A prompt with `draft` in it that nobody has sent yet.
+fn held_draft(draft: str, mut t: shrike.app.Turn) -> Held needs { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.Fs, ui.desktop.Host } fails { std.sys.IoError } {
+    let h = held_prompt(draft, mut t)?
+    h.app.fail_ai_edit("")
+    turns(mut h, mut t)
+    // The program that was started for that would be left behind.
+    wait_for_end()
+    h
+}
+test "a press on the arrow sends nothing that an input method is not done with" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for at_once in [false, true] {
+            let t = shrike.app.Turn {}
+            // Typed through the window, which makes the arrow one that can be pressed.
+            let h = held_before(true)?
+            defer h.r.close()
+            put_key(mut h, 106, 1)
+            turns(mut h, mut t, 12)
+            put_text(mut h, "base")
+            turns(mut h, mut t)
+            compose(mut h, "あ")
+            turns(mut h, mut t, 2)
+            assert h.app.is_composing
+            let (x, y) = middle_of(mut h, shrike.view.prompt_arrow())
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            if !at_once { turns(mut h, mut t) }
+            put(mut h, ui.engine.EV_UP, x, y)
+            turns(mut h, mut t)
+            assert h.app.ai_edit is .Some(p) && p.asked is .None
+            assert h.app.ai_edit is .Some(p) && p.draft == "base"
+            assert focused_in(mut h) == shrike.view.prompt_field()
+            // Another press means it.
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            put(mut h, ui.engine.EV_UP, x, y)
+            turns(mut h, mut t, 2)
+            assert h.app.ai_edit is .Some(p) && p.asked is .Some(_)
+            shrike.app.Mac.run_end_all()
+        }
+    }
+}
+test "a click takes the keyboard from the arrow back into the field, to where it was" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (inside, draft) in [(9.0f32, "zabcdef"), (34.0, "abczdef")] {
+            let h = held_before(true)?
+            defer h.r.close()
+            let t = shrike.app.Turn {}
+            put_key(mut h, 106, 1)
+            turns(mut h, mut t, 12)
+            put_text(mut h, "abcdef")
+            turns(mut h, mut t)
+            put_key(mut h, 9)
+            turns(mut h, mut t)
+            assert focused_in(mut h) == shrike.view.prompt_arrow()
+            let r = seen_at(mut h, shrike.view.prompt_field()).0
+            let (x, y) = (((r.x + inside) * 16.0).to_i32(), ((r.y + r.h / 2.0) * 16.0).to_i32())
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            put(mut h, ui.engine.EV_UP, x, y)
+            turns(mut h, mut t)
+            assert focused_in(mut h) == shrike.view.prompt_field()
+            put_text(mut h, "z")
+            turns(mut h, mut t)
+            std.test.assert_eq("${inside}", if h.app.ai_edit is .Some(p) { "${p.draft} ${p.on_arrow}" } else { "" }, "${draft} false")
+        }
+    }
+}
+/// A window with THREE where "two" is selected and Cmd+J was not pressed yet. Its CLI is there
+/// or not.
+fn held_before(has_tool: bool, path: str = "") -> Held needs { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.Fs, ui.desktop.Host } fails { std.sys.IoError } {
+    AiTool.lenient(3)
+    let app = if path.is_empty() { showing(THREE) } else { opened(path, THREE)? }
+    app.files[0].reading = false
+    app.home = "/h"
+    app.config.ai = if has_tool { shrike.config.AiSettings { provider: .Claude, claude_bin: TOOL.clone() } } else { shrike.config.AiSettings {} }
+    app.files[0].doc.select(5, 8)
+    // The text has the keyboard, as when somebody selected it.
+    app.files[0].scroll.wait_for_focus()
+    let h = running(move app)
+    assert focused_in(mut h) == shrike.view.focus_target(h.app)
+    h
+}
+fn put_text(mut h: Held, text: str) needs { ui.WindowHost } { for c in text.chars() { put(mut h, ui.engine.EV_TEXT, 0, c.to_i32()) } }
+fn put_key(mut h: Held, key: i32, mods: u32 = 0) needs { ui.WindowHost } { put(mut h, ui.engine.EV_KEY, key, 0, mods) }
+test "the keys right after Cmd+J go into the prompt, in order" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for apart in [false, true] {
+            let h = held_before(true)?
+            defer h.r.close()
+            let t = shrike.app.Turn {}
+            turns(mut h, mut t)
+            put_key(mut h, 106, 1)
+            if apart { turns(mut h, mut t, 1) }
+            put_text(mut h, "def")
+            put_key(mut h, 127)
+            turns(mut h, mut t, 12)
+            assert h.app.ai_edit is .Some(p) && p.draft == "de" && p.asked is .None && h.app.file().doc.text == THREE
+            put_text(mut h, "x")
+            turns(mut h, mut t)
+            assert h.app.ai_edit is .Some(p) && p.draft == "dex"
+            put_key(mut h, 27)
+            turns(mut h, mut t)
+            // Escape right behind it closes it again.
+            put_key(mut h, 106, 1)
+            put_key(mut h, 27)
+            turns(mut h, mut t, 12)
+            assert h.app.ai_edit is .None && h.app.file().doc.text == THREE
+        }
+    }
+}
+test "when the prompt cannot open the keys behind Cmd+J go nowhere" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for why in ["none", "gone", "other"] {
+            let h = held_before(why != "none", if why == "none" { "" } else { "/z.md" })?
+            defer h.r.close()
+            let t = shrike.app.Turn {}
+            turns(mut h, mut t)
+            if why == "gone" { std.sys.Fs.remove("/z.md")? }
+            if why == "other" { std.sys.write_text("/z.md", "other")? }
+            put_key(mut h, 106, 1)
+            put_text(mut h, "def")
+            turns(mut h, mut t, 12)
+            h.app.save_left()
+            turns(mut h, mut t)
+            assert !h.app.file().doc.text.contains("def")
+            if why == "none" { assert h.app.ai_edit is .None && h.app.file().doc.text == THREE && !h.app.file().doc.file.dirty }
+            if why == "gone" { assert !std.sys.Fs.exists("/z.md")? }
+            if why == "other" { assert std.sys.Fs.read_text("/z.md")? == "other" }
+        }
+    }
+}
+test "when the prompt is refused at once the keys behind Cmd+J go nowhere, later ones do" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for gone in [false, true] {
+            let h = held_before(true, "/z.md")?
+            defer h.r.close()
+            h.app.config.ai = shrike.config.AiSettings { provider: .Off }
+            let t = shrike.app.Turn {}
+            turns(mut h, mut t)
+            if gone { std.sys.Fs.remove("/z.md")? }
+            put_key(mut h, 106, 1)
+            put_text(mut h, "def")
+            put_key(mut h, 127)
+            turns(mut h, mut t)
+            h.app.save_left()
+            turns(mut h, mut t)
+            assert h.app.ai_edit is .None && h.app.file().doc.text == THREE && std.sys.Fs.exists("/z.md")? != gone
+            if gone { continue }
+            put_text(mut h, "x")
+            turns(mut h, mut t)
+            assert h.app.file().doc.text == "one\n\nx\n\nthree"
+        }
+    }
+}
+test "Backspace right behind Cmd+J takes a whole letter" {
+    let d = prompt_for(THREE, 5, 8)
+    d.app.write_ai_draft("ae\u{301}")
+    shrike.app.on(mut d.app, .Edit(.Key { key: .Backspace, mods: PLAIN }), mut ui.Cmds.new<shrike.view.Msg>())
+    assert draft_in(d) == "a"
+}
+test "keys in one go with those that move the keyboard go where that leads" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for back in [9i32, 106] {
+            for apart in [false, true] {
+                let h = held_before(true)?
+                defer h.r.close()
+                let t = shrike.app.Turn {}
+                put_key(mut h, 106, 1)
+                turns(mut h, mut t, 12)
+                put_text(mut h, "abc")
+                turns(mut h, mut t)
+                put_key(mut h, 9)
+                turns(mut h, mut t)
+                assert focused_in(mut h) == shrike.view.prompt_arrow()
+                put_key(mut h, back, if back == 9 { 0 } else { 1 })
+                if apart { turns(mut h, mut t) }
+                put_text(mut h, "def")
+                put_key(mut h, 13)
+                turns(mut h, mut t, 2)
+                std.test.assert_eq("${back} ${apart}", if h.app.ai_edit is .Some(p) { "${p.draft} ${p.asked is .Some(_)}" } else { "" }, "abcdef true")
+                shrike.app.Mac.run_end_all()
+            }
+        }
+    }
+}
+test "an idle prompt has nothing drawn again, and leaves the page to the wheel" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for runs in [false, true] {
+            let t = shrike.app.Turn {}
+            let h = held_prompt("slow", mut t, "", false, lines(200), 8, 14)?
+            defer h.r.close()
+            if !runs { h.app.fail_ai_edit("") }
+            turns(mut h, mut t, 12)
+            // Every draw begins without the prompt laid out: that is no other height.
+            for _ in 0..6 {
+                turns(mut h, mut t, 1)
+                assert !h.app.is_scroll_pending() && h.app.ai_tall > 0.0
+            }
+            put(mut h, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+            put(mut h, ui.engine.EV_SCROLL, 0, -1100 * 16)
+            turns(mut h, mut t, 12)
+            let there = seen_at(mut h, shrike.view.scroll_id()).1
+            assert there > 1000.0
+            turns(mut h, mut t, 12)
+            assert seen_at(mut h, shrike.view.scroll_id()).1 == there && !h.app.is_scroll_pending()
+            shrike.app.Mac.run_end_all()
+        }
+    }
+}
+test "a key in the field sends nothing while an input method is at work, whatever the pointer does" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for released in [false, true] {
+            let t = shrike.app.Turn {}
+            let h = held_draft("base", mut t)?
+            defer h.r.close()
+            let (x, y) = middle_of(mut h, shrike.view.prompt_field())
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            turns(mut h, mut t)
+            compose(mut h, "あ")
+            turns(mut h, mut t, 2)
+            if released { put(mut h, ui.engine.EV_UP, x, y) }
+            put_key(mut h, 13)
+            turns(mut h, mut t)
+            assert h.app.ai_edit is .Some(p) && p.asked is .None
+        }
+        // Tab to the arrow ends the composition, and that means it.
+        let t = shrike.app.Turn {}
+        let h = held_draft("base", mut t)?
+        defer h.r.close()
+        compose(mut h, "あ")
+        turns(mut h, mut t, 2)
+        put_key(mut h, 9)
+        turns(mut h, mut t)
+        put_key(mut h, 13)
+        turns(mut h, mut t, 2)
+        assert h.app.ai_edit is .Some(p) && p.asked is .Some(_)
+        shrike.app.Mac.run_end_all()
+    }
+}
+test "with another program in the settings nothing is left of what the first one said" {
+    let d = prompt_for(THREE, 5, 8)
+    say(mut d, "x")
+    d.app.fail_ai_edit("Sign in with claude auth login in Terminal, then retry.")
+    settle(mut d)
+    assert d.app.ai_told().starts_with("Sign in with claude") && d.app.ai_told().ends_with("Claude · selection + document")
+    let was = d.app.config.ai.clone()
+    d.app.config.ai.provider = .Codex
+    assert d.app.recheck_ai_edit(was) == "" && trouble(d) == "" && draft_in(d) == "x"
+    d.app.found_ai(.Some(shrike.state.AiProgram { provider: .Codex, path: "/x/codex" }))
+    settle(mut d)
+    assert foot_says(d) == "Codex · selection + document" && d.app.ai_told() == "Codex · selection + document" && asked(d) is .None
+}
+test "a screen reader hears at the field who gets what" {
+    let d = prompt_for(THREE, 5, 8)
+    for draft in ["", "x"] {
+        if !draft.is_empty() { say(mut d, draft) }
+        assert d.w.a11y.speak(shrike.view.prompt_field()).starts_with("Describe how to edit the text. Claude gets the selection and the document")
+    }
+}
+test "a larger page or note does not cover the caret either" {
+    let d = prompt_for(lines(700), 0, 5000)
+    d.app.config.zoom = 200
+    d.app.files[0].scroll.to_prompt = true
+    for _ in 0..3 { settle(mut d) }
+    let (at, page) = (caret_in(d), rect(d, shrike.view.scroll_id()))
+    assert at.y >= page.y && at.y + at.h <= page.y + page.h
+    // However much room there is, the note is no surprise to what scrolls the page.
+    for step in 0..14 {
+        for (from, to) in [(8u64, 14u64), (40, 46)] {
+            let app = showing(lines(100))
+            app.config.zoom = 200
+            let e = open_in(move app, 320.0, 290.0 + 10.0 * step.to_f32())
+            let _ = shrike.app.note_shown(e.w, mut e.app)
+            ask_about(mut e, from, to)
+            e.app.fail_ai_edit(shrike.ai.Problem.TooNew.text(.Claude, 60))
+            for _ in 0..4 {
+                settle(mut e)
+                let _ = shrike.app.note_shown(e.w, mut e.app)
+            }
+            let (caret, box) = (caret_in(e), rect(e, shrike.view.prompt_box()))
+            std.test.assert_eq("${step} ${from}: ${caret.y}+${caret.h} ${box.y}+${box.h}", box.h > shrike.view.PROMPT_H && (box.y >= caret.y + caret.h || box.y + box.h <= caret.y), true)
+        }
+    }
+}
+test "in the window loop a taller note moves the page by itself" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // The last lines of the page: there is only just room for the prompt alone.
+        let t = shrike.app.Turn {}
+        let text = lines(100)
+        let h = held_prompt("x", mut t, "", false, text, 160, 166)?
+        defer h.r.close()
+        h.app.fail_ai_edit("")
+        turns(mut h, mut t)
+        let low = seen_at(mut h, shrike.view.prompt_box()).0
+        h.app.fail_ai_edit("one two three four five six seven eight nine ten ".repeat(8))
+        // Nobody touches the window, and what is shown is right after a few turns.
+        shrike.app.redraw(mut h.r)
+        turns(mut h, mut t)
+        let around = if h.app.file().doc.editor is .Some(e) { shrike.view.editor_id(e) } else { ui.Id.none() }
+        let (box, caret) = (seen_at(mut h, shrike.view.prompt_box()).0, seen_at(mut h, shrike.view.caret_id(around)).0)
+        assert box.h > low.h + 20.0 && (box.y >= caret.y + caret.h || box.y + box.h <= caret.y)
+        let (at, drawn) = (h.app.ai_area, caret.y)
+        turns(mut h, mut t)
+        assert h.app.ai_area is .Some(a) && at is .Some(b) && a.top == b.top && seen_at(mut h, shrike.view.caret_id(around)).0.y == drawn
+    }
+}
+test "an answer like the text shows what stays selected" {
+    let d = prompt_for(lines(100), 8, 14)
+    say(mut d, "x")
+    hit(mut d, .Enter, PLAIN)
+    send(mut d, ui.Input.Wheel { x: 400.0, y: 500.0, dy: 1100.0 })
+    assert scrolled(d) > 1000.0
+    d.app.finish_ai_edit(asked(d) ?? 0, d.app.file().doc.text[8..14].clone())
+    settle(mut d)
+    settle(mut d)
+    assert d.app.status == "No changes" && d.app.file().doc.selection() == .Some((8, 14)) && scrolled(d) < 100.0
+}
+test "how it went is seen over a link, and each time for as long" {
+    let d = prompt_for(THREE, 5, 8)
+    say(mut d, "x")
+    hit(mut d, .Enter, PLAIN)
+    d.app.hover = "https://example.com"
+    d.app.finish_ai_edit(asked(d) ?? 0, "TWO")
+    settle(mut d)
+    d.app.hover = "https://example.com"
+    redraw(mut d)
+    assert foot_says(d) == "Applied · ⌘Z to undo"
+    let (app, t) = (showing(THREE), shrike.app.Turn {})
+    app.say_ai("one")
+    assert !shrike.app.drop_ai_note(mut app, mut t, 1_000) && !shrike.app.drop_ai_note(mut app, mut t, 3_900_000_000)
+    app.say_ai("two")
+    assert !shrike.app.drop_ai_note(mut app, mut t, 3_900_000_000) && !shrike.app.drop_ai_note(mut app, mut t, 7_800_000_000) && shrike.app.drop_ai_note(mut app, mut t, 7_900_000_001)
+}
+test "a selection that was turned around is another one" {
+    let d = prompt_for(THREE, 5, 8)
+    say(mut d, "x")
+    hit(mut d, .Enter, PLAIN)
+    d.app.files[0].doc.select(8, 5)
+    d.app.finish_ai_edit(asked(d) ?? 0, "new")
+    assert d.app.file().doc.text == THREE && d.app.status == "Text changed. Select it again."
+}
+test "at the end nothing is left, even if the thread of a program hangs" {
+    provide { shrike.app.Mac, AiTool, std.sys.SystemFs, std.sys.SystemEnv } {
+        AiTool.lenient(3)
+        defer AiTool.lag(0, 0)
+        let dir = std.test.TempDir.new()?
+        defer dir.close_quiet()
+        let left = dir.join("left")?
+        for kind in ["stubborn", "leaves2"] {
+            AiTool.lag(4000, 2)
+            start_tool(80, [kind.clone(), left.clone()])
+            for _ in 0..400 { if (if kind == "stubborn" { AiTool.alive() == 0 } else { (std.sys.Fs.read_text(left) ?? "").is_empty() }) { let _ = AiTool.nap(5) } }
+            let before = AiTool.nap(0)
+            shrike.app.Mac.run_end_all()
+            assert AiTool.alive() == 0 && AiTool.nap(0) - before < 3500
+            AiTool.lag(0, 0)
+            // What the program itself left behind is gone, too.
+            if kind == "leaves2" { assert run_tool(82, ["alive", std.sys.Fs.read_text(left)?.trim().clone()]).1 != 0 }
+            wait_for_end()
+        }
+        // One that is only about to start does not, and nobody waits for that before the end.
+        AiTool.lag(700, 1)
+        start_tool(83, ["stubborn"])
+        let _ = AiTool.nap(300)
+        let now = AiTool.nap(0)
+        shrike.app.Mac.run_cancel(83)
+        assert AiTool.nap(0) - now < 200
+        shrike.app.Mac.run_end_all()
+        assert AiTool.alive() == 0 && AiTool.working() == 0
+    }
+}
+test "it counts when a program ended, not when that was seen" {
+    provide { shrike.app.Mac, AiTool } {
+        AiTool.lenient(3)
+        defer AiTool.lag(0, 0)
+        // Too late, though it is over when its thread looks.
+        AiTool.lag(1200, 3)
+        let (end, _, _, _) = run_tool(90, ["late", "1.1"], "", 1000, 600)
+        assert end == 3
+        // In time, though its thread looks only later.
+        AiTool.lag(2300, 2)
+        assert run_tool(91, ["code", "0"], "", 1000, 2000).0 == 0
+    }
+}

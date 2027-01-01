@@ -28,6 +28,7 @@ priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, m
             app.back_to_find = .No
             open_find(mut app.files[app.active], command is .Replace, mut cmds)
         }
+        .AiEdit => if app.is_reading() { app.say_ai(reading_hint(app)) } else { app.open_ai_edit() }
         .ToggleReading => {
             app.set_reading(!app.is_reading())
             // The next file opens the same way; a page not on disk says nothing
@@ -50,6 +51,6 @@ priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, m
     // A box that has just opened gets the keyboard. For one that has it, asking would
     // lose the caret.
     let target = shrike.view.focus_target(app)
-    if app.has_box() && target != was { cmds.focus(target) }
+    if app.has_box() && app.ai_edit is .None && target != was { cmds.focus(target) }
     if app.is_reading() { app.files[app.active].scroll.wait_for_focus() }
 }

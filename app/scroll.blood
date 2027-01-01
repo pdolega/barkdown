@@ -178,6 +178,37 @@ pub fn turn_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     follow_thumb(mut w, mut app)
     plan_page(mut w, mut app)
     app.refresh_headings()
+    let _ = place_prompt(w, mut app)
+}
+
+/// Takes note of where the text to be rewritten is now, for the prompt beside it. True
+/// when that is somewhere else than where it was drawn.
+fn place_prompt(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
+    if app.ai_edit is .None { return false }
+    // While it is not laid out, its height is not known.
+    let tall = if w.rect_of(shrike.view.prompt_box()) is .Some(box) { box.h } else { app.ai_tall }
+    let is_other = std.mem.replace(mut app.ai_tall, tall) != tall
+    let .Some(now) = picked_area(w, app) else { return is_other }
+    // With another note it is taller, or not any more: the caret should not be under it.
+    // Who scrolled away from there stays where they are.
+    if is_other && w.rect_of(shrike.view.scroll_id()) is .Some(view) && now.caret_bottom > 0.0 && now.caret_top < view.h { app.files[app.active].scroll.to_prompt = true }
+    let is_same = app.ai_area is .Some(was) && (was.left - now.left).abs() < 0.5 && (was.top - now.top).abs() < 0.5 && (was.bottom - now.bottom).abs() < 0.5 && (was.caret_top - now.caret_top).abs() < 0.5
+    app.ai_area = .Some(now)
+    !is_same || is_other
+}
+
+/// Where the selection is on the visible part of the page. What was laid out may have
+/// been scrolled since.
+priv fn picked_area(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> Option<shrike.state.PickedArea> {
+    let e = app.file().doc.editor?
+    let _ = w.rect_of(shrike.view.page_mark(app.file()))?
+    let view = w.rect_of(shrike.view.scroll_id())?
+    let column = w.rect_of(shrike.view.column_id())?
+    let around = shrike.view.editor_id(e)
+    let all = w.rect_of(shrike.view.picked_id(around))?
+    let caret = w.rect_of(shrike.view.caret_id(around))?
+    let up = column.y + w.scroll_of(shrike.view.scroll_id())
+    .Some(shrike.state.PickedArea { left: all.x - view.x, top: all.y - up, bottom: all.y + all.h - up, caret_top: caret.y - up, caret_bottom: caret.y + caret.h - up })
 }
 
 /// The find box needs room above the text. The page scrolls by as much, so what
@@ -228,6 +259,17 @@ pub fn after_input(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) 
         }
     }
     if asked.to_caret && !app.file().scroll.to_caret { app.arrived() }
+    if asked.to_prompt && app.ai_edit is .Some(_) {
+        if picked_area(w, app) is .Some(at) {
+            let tall = if w.rect_of(shrike.view.prompt_box()) is .Some(box) { box.h } else { shrike.view.PROMPT_H }
+            let dy = at.way_to_show(tall, view.h)
+            if dy != 0.0 { roll_page(mut w, mut app, dy) }
+        } else if asked.waited < MAX_WAIT {
+            app.files[app.active].scroll.to_prompt = true
+            app.files[app.active].scroll.waited = asked.waited + 1
+        }
+    }
+    if asked.wheel != 0.0 { roll_page(mut w, mut app, asked.wheel) }
     if asked.drag is .Some((x, y)) && app.file().dragging { follow_drag(mut w, mut app, x, y, asked.behind, view, column) }
     if asked.travel is .Some(way) && app.shortcuts { return travel_sheet(mut w, mut app, way) }
     if asked.travel is .Some(way) {
@@ -250,6 +292,14 @@ priv fn travel_step(way: shrike.state.Travel, line: f32, view_h: f32, all_h: f32
         .All => all_h + view_h
     }
     if way.down { step } else { -step }
+}
+
+/// Scrolls the page by `dy` at once, up to its ends. A wheel step would only reach what
+/// lies over it.
+priv fn roll_page(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, dy: f32) {
+    let page = shrike.view.scroll_id()
+    let most = app.file().page.range(visible(w, app, w.vp())).most
+    scroll_to(mut w, page, std.num.clamp(w.scroll_of(page) + dy, 0.0, most))
 }
 
 /// Moves the page of shortcuts, which lies over the text. Not by a wheel step: that is
@@ -304,8 +354,9 @@ priv fn hand_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, 
     if settled && app.back_to_find == .Done { app.back_to_find = .No }
     if settled || !id.is_none() && w.control(id) is .Some(_) {
         app.files[app.active].scroll.focus_turns = 0
-    } else if is_for_box(app) {
-        // Never fall back to an editor then.
+    } else if app.ai_edit is .None && is_for_box(app) {
+        // Never fall back to an editor while a Find field or overlay owns the keyboard. What
+        // is typed there while the prompt opens goes into its instruction.
         return
     } else {
         // No caret, or its block is out of sight, maybe for good. Any block in
@@ -325,7 +376,9 @@ priv fn hand_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, 
 /// dialog just left behind.
 fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     let after_open = std.mem.replace(mut app.after_open, false)
-    if after_open && is_for_box(app) && w.control(shrike.view.focus_target(app)) is .None {
+    let target = shrike.view.focus_target(app)
+    if !after_open && (target.is_none() || w.control(target) is .None) { return }
+    if after_open && is_for_box(app) && w.control(target) is .None {
         // Drop stale focus from any shared block id so buffered keys cannot edit the doc.
         w.eph.focus = ui.Id.none()
         w.eph.focus_owner = .None
@@ -388,8 +441,49 @@ priv fn is_in_find(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool 
 /// box, for when something else has had the keyboard. The first keeps it while its
 /// box is open.
 priv fn note_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
-    if shrike.view.list_field(app) is .Some(_) && !note_box_caret(w, mut app) && app.file().scroll.focus_turns == 0 && app.leaving is .None { app.files[app.active].scroll.wait_for_focus() }
+    note_composing(w, mut app, true)
+    // The user clicked back into the field, where the caret is now.
+    if app.ai_edit is .Some(p) && p.on_arrow && app.file().scroll.focus_turns == 0 && w.focused() == shrike.view.prompt_field() {
+        app.leave_ai_arrow()
+    }
+    // The prompt comes only once its program was found.
+    if shrike.view.list_field(app) is .Some(field) && !note_box_caret(w, mut app) && (app.ai_edit is .None || w.control(field) is .Some(_)) && app.file().scroll.focus_turns == 0 && app.leaving is .None { app.files[app.active].scroll.wait_for_focus() }
+    // The prompt keeps the keyboard, too: a button in the footer may have taken it.
+    if app.ai_edit is .Some(p) && (p.on_arrow || p.asked is .Some(_)) && app.file().scroll.focus_turns == 0 && app.leaving is .None {
+        let id = shrike.view.focus_target(app)
+        if w.focused() != id && w.control(id) is .Some(_) { app.files[app.active].scroll.wait_for_focus() }
+    }
     note_find_caret(w, mut app)
+}
+
+/// Whether an input method is at work in the prompt's field. A press on something else ends
+/// that before anybody hears of the press: then it was, until the press is let go and what
+/// that does is done. A press may also begin and end within one turn, so only the
+/// `is_end` of a turn tells that it is over.
+priv fn note_composing(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, is_end: bool) {
+    let is_now = app.ai_edit is .Some(_) && w.focused() == shrike.view.prompt_field() && w.eph.preedit is .Some(_)
+    if !is_end {
+        app.is_composing = is_now || app.is_composing
+        return
+    }
+    let is_held = w.eph.grip is .Some(_)
+    let was_held = std.mem.replace(mut app.is_pressing, is_held)
+    app.is_composing = is_now || app.is_composing && (is_held || was_held)
+}
+
+/// Gives the keyboard to the prompt's field or its arrow at once, if they are there.
+priv fn focus_prompt(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    let .Some(p) = app.ai_edit else { return }
+    let id = if p.on_arrow { shrike.view.prompt_arrow() } else { shrike.view.prompt_field() }
+    if w.control(id) is .None { return }
+    app.files[app.active].scroll.focus_turns = 0
+    if w.focused() == id { return }
+    w.eph.focus = id
+    w.eph.focus_owner = .None
+    if !p.on_arrow && app.box_caret.of == id {
+        w.eph.caret = app.box_caret.caret
+        w.eph.selection = app.box_caret.selection
+    }
 }
 
 /// The part of that for the field over a list. False when that has not the keyboard.
