@@ -1104,8 +1104,8 @@ test "a press on the arrow sends nothing that an input method is not done with" 
             put(mut h, ui.engine.EV_DOWN, x, y)
             put(mut h, ui.engine.EV_UP, x, y)
             turns(mut h, mut t, 4)
-            assert h.app.ai_edit is .Some(p) && p.asked is .Some(_)
-            shrike.app.Mac.run_end_all()
+            wait_for_ai(mut h, mut t)
+            std.test.assert_eq("${at_once} ${wait}", h.app.file().doc.text, "one\n\nTWO\n\nthree")
         }
     }
 }
