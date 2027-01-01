@@ -37,8 +37,8 @@ pub fn update_places(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Pla
 /// The last block starting at or before `at`, the first one if none does.
 pub fn block_at(blocks: Vec<Block>, at: u64) -> u64 { std.num.max(std.slice.partition_point(blocks) { b => b.start <= at }, 1) - 1 }
 
-/// Whether it is as well to read all of `text` as parts of it that come to `bytes`: more
-/// than all, as one that grows is read again.
+/// Whether to read all of `text` rather than parts of it that come to `bytes`. They may come
+/// to more than all, as one that grows is read again.
 priv fn is_long(bytes: u64, text: str) -> bool { bytes > text.len() / 2 * 3 + 4000 }
 
 /// Parses `new` around `places`. Along with it come the definitions that are other
@@ -145,11 +145,11 @@ priv fn around(blocks: Vec<Block>, old: str, place: Place, head: u64, done: u64,
     (first, next, limit)
 }
 
-/// The first block from `i` on that starts anew after `below`, or the end, and from where on
-/// the text has to be the same for that.
+/// The first block from `i` on that starts anew, or the end, and from where on the text has to
+/// be the same for that: after `below`.
 priv fn next_anew(blocks: Vec<Block>, text: str, i: u64, below: u64) -> (u64, u64) {
     for next in i..blocks.len() {
-        if blocks[next].start > below && starts_anew(blocks, next, text) is .Some(at) { return (next, at) }
+        if blocks[next].start > below && starts_anew(blocks, next, text) is .Some(at) && at > below { return (next, at) }
     }
     (blocks.len(), text.len() + 1)
 }
@@ -261,8 +261,8 @@ priv fn redefine(mut blocks: Vec<Block>, text: str, changed: str) -> bool {
         if !blocks[i].refers || !has_name(text[blocks[i].start..blocks[i].end], "]", known) { continue }
         // A list may go on in hidden source, which can make it a loose one.
         if blocks[i].kind is .List && i + 1 < blocks.len() && blocks[i + 1].hidden { return false }
-        // Each takes as long to start on as some 50 bytes to read.
-        bytes += blocks[i].end - blocks[i].start + 50
+        // To start on each takes time, too.
+        bytes += blocks[i].end - blocks[i].start + 12
         if is_long(bytes, text) { return false }
         add_names(text[blocks[i].start..blocks[i].end], "]", mut used)
         users.push(i)

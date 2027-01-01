@@ -32,8 +32,8 @@ fn Reader.learn(mut r: Reader, text: str) {
 /// Ends the text that it is in. What links that defines stays known.
 priv fn Reader.start_anew(mut r: Reader) { r.parser.rewind(r.unused.begin_index()) }
 
-/// The blocks of the part of `src` in `at`. What that defines is left out once it was told
-/// of others.
+/// The blocks of the part of `src` in `at`. Once it was told of links, it also keeps those
+/// that this defines.
 fn Reader.blocks_in(mut r: Reader, src: str, at: md.Span) -> Vec<Block> {
     let from = if at.start == 0 { front_matter_end(src) } else { at.start }
     let b = Builder { from, end: at.end, at: from }
@@ -49,12 +49,8 @@ fn Reader.blocks_in(mut r: Reader, src: str, at: md.Span) -> Vec<Block> {
     without_room(move b.out)
 }
 
-/// Whether there is a `]:` in `text`. Looking for one byte is much faster than for two.
-priv fn may_define(text: str) -> bool {
-    let at = std.bytes.find_byte(text, 0, text.len(), ']') + 1
-    while at < text.len() && text.byte(at) != ':' { at = std.bytes.find_byte(text, at, text.len(), ']') + 1 }
-    at < text.len()
-}
+/// Whether there is a `]:` in `text`. To count them is faster than to find one.
+priv fn may_define(text: str) -> bool { std.text.count(text[std.bytes.find_byte(text, 0, text.len(), ']')..], "]:") > 0 }
 
 /// The same blocks without the room they were given to grow into, often as much as
 /// they take.
