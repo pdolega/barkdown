@@ -1,0 +1,78 @@
+/// Which part of each rendered block is drawn: what of it is near the visible part, as
+/// with whole blocks. A single one may be thousands of lines long.
+namespace shrike.state
+
+/// A part that everything is in.
+pub const WHOLE: (f32, f32) = (-1.0e30, 1.0e30)
+/// One that nothing is in.
+pub const NOTHING: (f32, f32) = (1.0e30, 1.0e30)
+
+/// Goes down the page block by block while that is drawn. What was drawn on the way is
+/// as tall as it came out, so this knows where `Page.learn` will scroll the page to.
+pub struct Reach {
+    editor: Option<Edited>
+    /// Where the next block starts, and where the page will be scrolled to: to the
+    /// pinned place, but no further than it goes.
+    y: f64
+    pinned: f64
+    last: f64
+    /// The blocks that were measured before the first one was drawn, from the top on, how
+    /// tall they are, and how many of them the way down went past.
+    known: Vec<(u64, f32)> = []
+    passed: u64 = 0
+}
+
+/// The start of the way down, with this `editor` on the page.
+pub fn Page.reach_down(p: Page, editor: Option<Edited>) -> Reach {
+    let tall = p.with_height(editor)
+    Reach { editor, y: p.seen.top.to_f64(), pinned: p.pinned(p.seen, tall, []), last: p.start_of(p.seen.top, p.heights.len(), tall) + p.seen.beyond.to_f64() }
+}
+
+/// The blocks to measure before any is drawn: where the visible part is hangs on how tall
+/// those down to the pinned place are, and of these that is only a guess. Not those that
+/// show their `source`. The document has `n` blocks, which may be fewer than when the page
+/// was planned.
+pub fn Page.unmeasured(p: Page, n: u64, source: Option<Edited>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let .Some(pin) = p.pin else { return out }
+    for (a, b) in p.drawn { for i in a..std.num.min(std.num.min(b, n), pin.block + 1) { if !p.measured[i] && !(source is .Some(e) && e.has(i)) { out.push(i) } } }
+    out
+}
+
+/// Block `i`, not drawn yet, will be `height` tall. They come from the top on.
+pub fn Reach.expect(mut r: Reach, p: Page, i: u64, height: f32) {
+    if p.version == 0 || i >= p.heights.len() { return }
+    r.correct(p, i, p.height_of(i, r.editor), height.to_f64())
+    r.known.push((i, height))
+}
+
+/// Block `i` was drawn `height` tall. They come from the top on.
+pub fn Reach.learn(mut r: Reach, p: Page, i: u64, height: f32) {
+    if p.version == 0 || i >= p.heights.len() { return }
+    while r.passed < r.known.len() && r.known[r.passed].0 < i { r.passed += 1 }
+    let was = if r.passed < r.known.len() && r.known[r.passed].0 == i { r.known[r.passed].1.to_f64() } else { p.height_of(i, r.editor) }
+    r.correct(p, i, was, height.to_f64())
+}
+
+priv fn Reach.correct(mut r: Reach, p: Page, i: u64, was: f64, now: f64) {
+    if now == was { return }
+    if p.pin is .Some(pin) {
+        if pin.block > i { r.pinned += now - was } else if pin.block == i { r.pinned += pin.above_in(now) - pin.above_in(was) }
+    }
+    r.last += now - was
+}
+
+/// Goes on below what is `height` tall.
+pub fn Reach.pass(mut r: Reach, height: f64) { r.y += height }
+
+/// Goes on below blocks `from..to`, which are not drawn.
+pub fn Reach.pass_over(mut r: Reach, p: Page, from: u64, to: u64) { r.y += p.sum(from, to) }
+
+/// From where to where the next block is drawn, from its upper end. All of it as long as
+/// nothing was planned.
+pub fn Reach.part(r: Reach, p: Page) -> (f32, f32) {
+    if p.version == 0 { return WHOLE }
+    let upper = std.num.max(std.num.min(r.pinned, r.last), 0.0) - r.y
+    let view_h = p.seen.room()
+    ((upper - view_h * BEYOND).to_f32(), (upper + view_h * (1.0 + BEYOND)).to_f32())
+}

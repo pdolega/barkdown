@@ -189,8 +189,9 @@ priv fn is_marked(app: shrike.state.App, ix: u64) -> bool {
 }
 
 /// Over the text, so see-through: where its rows are is known only once drawn.
-/// A match gets an outline, a selection the usual shade.
-priv fn draw_marks(app: shrike.state.App, ix: u64, rows: Vec<shrike.layout.RenderedRow>, mut v: ui.View<Msg>) {
+/// A match gets an outline, a selection the usual shade. Only those in `part` of the block
+/// are drawn, and the first one, which the page is scrolled to.
+priv fn draw_marks(app: shrike.state.App, ix: u64, rows: Vec<shrike.layout.RenderedRow>, part: (f32, f32), mut v: ui.View<Msg>) {
     let doc = app.file().doc
     let light = app.look().light
     let .Some((lo, hi)) = selected_in(doc, ix) else { return }
@@ -199,6 +200,7 @@ priv fn draw_marks(app: shrike.state.App, ix: u64, rows: Vec<shrike.layout.Rende
     let boxes = shrike.layout.marked(rows, lo, hi, is_match)
     v.stack("marks", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         for k in 0..boxes.len() {
+            if k > 0 && (boxes[k].y + boxes[k].h <= part.0 || boxes[k].y >= part.1) { continue }
             // The outline stands a little off the letters.
             let b = if is_match { boxes[k].inset_xy(-2.0, 1.0) } else { boxes[k] }
             v.col_ix(k, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: b.x, top: b.y } }) { mut v => v.rect("m", ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), style }) }
