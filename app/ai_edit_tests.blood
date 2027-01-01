@@ -1113,7 +1113,7 @@ test "a press on the arrow sends nothing that an input method is not done with" 
 test "an input method that begins together with the press on the arrow counts as well" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         // What comes before the press, while it is held, and after it.
-        for (before, held, after, at_once, draft) in [("あ", "", "", false, "base"), ("あ", "", "", true, "base"), ("あ", "あい", "", false, "base"), ("あ", "あい", "", true, "base"), ("", "あ", "", true, "base"), ("あ", "愛!", "", false, "base愛"), ("あ", "愛!", "", true, "base愛"), ("あ", "", "愛!", true, "base愛"), ("", "", "愛!", true, "base愛")] {
+        for (before, held, after, at_once, draft) in [("あ", "", "", false, "base"), ("あ", "", "", true, "base"), ("あ", "あい", "", false, "base"), ("あ", "あい", "", true, "base"), ("", "あ", "", true, "base"), ("あ", "愛!", "", false, "base愛"), ("あ", "愛!", "", true, "base愛"), ("あ", "", "愛!", true, "base愛"), ("", "", "愛!", true, "base愛"), ("あ", "-", "", true, "base"), ("あ", "-", "", false, "base"), ("あ", "", "-", true, "base"), ("あ", "", "-", false, "base")] {
             let t = shrike.app.Turn {}
             let h = held_before(true)?
             defer h.r.close()
@@ -1137,9 +1137,14 @@ test "an input method that begins together with the press on the arrow counts as
         }
     }
 }
-/// An input method shows `text`, or is done with it if that ends with "!".
+/// An input method shows `text`, or is done with it if that ends with "!". It takes back what
+/// it had for "-".
 fn go_on_composing(mut h: Held, text: str) needs { shrike.app.Mac, AiTool, ui.WindowHost } {
     if text.is_empty() { return }
+    if text == "-" {
+        assert AiTool.compose(h.r.window_handle(ui.app.MAIN), std.bytes.of_str(""), false)
+        return
+    }
     let is_last = text.ends_with("!")
     assert AiTool.compose(h.r.window_handle(ui.app.MAIN), std.bytes.of_str(if is_last { text[..text.len() - 1].clone() } else { text.clone() }), is_last)
 }
@@ -1524,6 +1529,42 @@ test "right behind the mark the place where the prompt was is the text's again" 
             put_text(mut h, "y")
             turns(mut h, mut t)
             std.test.assert_eq(way, h.app.file().doc.text, if way == "click" { "one\n\ntwo\n\nthreexy" } else { "one\n\nxy\n\nthree" })
+        }
+    }
+}
+test "a click where the prompt was is not for the sidebar or the tabs that come just then" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // The sidebar over its left end, and the very edge of it below tabs.
+        for (way, x) in [("sidebar", 125.0f32), ("sidebar", 178.0), ("files", 125.0), ("files", 178.0), ("tabs", 179.0)] {
+            for wait in [0u64, 8] {
+                let t = shrike.app.Turn {}
+                let h = held_text("one\n\ntwo\n\n- [ ] task", 5, 8)
+                defer h.r.close()
+                if way != "sidebar" {
+                    for k in 1..10i32 {
+                        let f = shrike.state.OpenFile { doc: shrike.document.Document.new("other ${k}"), id: 100 + k.to_u64() }
+                        h.app.files.push(move f)
+                    }
+                    h.app.config.sidebar = .Some(false)
+                    h.app.config.tabs = way == "tabs"
+                }
+                turns(mut h, mut t, 12)
+                open_with(mut h, mut t, "ac")
+                let at = seen_at(mut h, shrike.view.prompt_box()).0
+                if way == "tabs" { h.app.config.zoom = 75 } else { h.app.config.sidebar = .Some(true) }
+                close_by_settings(mut h)
+                let (px, py) = ((x * 16.0).to_i32(), ((if way == "tabs" { at.y } else { at.y + 16.0 }) * 16.0).to_i32())
+                put(mut h, ui.engine.EV_DOWN, px, py)
+                turns(mut h, mut t, wait)
+                put(mut h, ui.engine.EV_UP, px, py)
+                turns(mut h, mut t, 12)
+                put_text(mut h, "x")
+                turns(mut h, mut t, 5)
+                put_text(mut h, "y")
+                turns(mut h, mut t)
+                std.test.assert_eq("${way} ${x} ${wait}", h.app.active, 0)
+                std.test.assert_eq("${way} ${x} ${wait}", h.app.file().doc.text, "one\n\nxy\n\n- [ ] task")
+            }
         }
     }
 }

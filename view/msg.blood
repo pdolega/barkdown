@@ -127,6 +127,8 @@ pub enum AiMsg {
     /// The pointer on the arrow goes down, and up again.
     Hold
     Press
+    /// An input method took back what it had in the field.
+    Composed
     /// Escape, or a press beside it.
     Cancel
     /// Tab: to the arrow or back to the field.

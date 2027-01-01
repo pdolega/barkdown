@@ -79,17 +79,14 @@ priv fn draw_prompt(app: shrike.state.App, p: shrike.state.AiEdit, page_w: f32, 
     })
 }
 
-/// Where the prompt was until just now, in a page with so much `beside` it. A press from before
-/// the user could see that it is gone is not for the text that is there again.
-priv fn draw_prompt_gone(app: shrike.state.App, beside: f32, mut v: ui.View<Msg>) {
+/// Where the prompt was until just now. A press from before the user could see that it is gone
+/// is not for what is there again. Lies over the whole window, as the page may have moved.
+priv fn draw_prompt_gone(app: shrike.state.App, mut v: ui.View<Msg>) {
     let .Some(was) = app.ai_box else { return }
-    // The page may have moved meanwhile.
-    let left = std.num.max(was.x - beside, 0.0)
-    let top = std.num.max(was.y - TITLE_H - if app.config.tabs && app.files.len() > 1 { TAB_H } else { 0.0 }, 0.0)
-    // No overlay: that would keep the keyboard from the text, and every press from the page.
-    v.stack("gone", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("place", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left, top } }) { mut v =>
-            v.spacer("panel", .Fixed(std.num.max(was.x + was.w - beside - left, 0.0)), .Fixed(was.h))
+    // That blocks nothing: the text keeps the keyboard, and the rest its presses.
+    v.stack("gone", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.col("place", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: std.num.max(was.x, 0.0), top: std.num.max(was.y, 0.0) } }) { mut v =>
+            v.spacer("panel", .Fixed(was.w), .Fixed(was.h))
             v.on_input(|move ev| match ev.kind {
                 .Down { .. } => .Send(Msg.StayInField)
                 .Wheel { dy, .. } => .Send(Msg.Ai(.Roll { dy }))
@@ -121,6 +118,8 @@ priv fn draw_instruction(app: shrike.state.App, p: shrike.state.AiEdit, page_w: 
     // One that is only held down may be from before the user saw who gets the text.
     v.on_input(|move ev| match ev.kind {
         .Key { key: .Enter, repeat } if ev.mods == (ui.Mods {}) => if repeat { .Take } else { .Send(Msg.Ai(.Send)) }
+        // `ui` clears the field. What was there before may not have come here, see `put_mark`.
+        .Composing { text, .. } if text.is_empty() => .Send(Msg.Ai(.Composed))
         // Only the innermost of the box gets that.
         .Wheel { dy, .. } => .Send(Msg.Ai(.Roll { dy }))
         _ => .Pass
