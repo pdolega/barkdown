@@ -2187,22 +2187,49 @@ test "what was pressed for a request that the app broke off does not send it aga
         } } }
     }
 }
+test "what was pressed before the user could see that a request went wrong sends nothing" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_late in [false, true] { for way in ["return", "ring", "text"] {
+            let t = shrike.app.Turn {}
+            let h = held_prompt(if is_late { "whole" } else { "fail" }, mut t)?
+            defer h.r.close()
+            if is_late { turns(mut h, mut t, 1) } else { wait_for_sending(mut h, mut t) }
+            let at = seen_at(mut h, shrike.view.prompt_box()).0
+            let steps = t.ai.next
+            wait_for_end()
+            if is_late { t.ai.until = 0 }
+            for _ in 0..20 { if h.app.ai_edit is .Some(p) && p.asked is .Some(_) { turns(mut h, mut t, 1) } }
+            std.test.assert_eq(way, h.app.ai_edit is .Some(p) && p.problem.starts_with(if is_late { "Timed out" } else { "Edit failed" }), true)
+            // That is not on screen yet.
+            if way == "ring" { click_point(mut h, at.x + at.w - 24.0, at.y + 21.0) }
+            if way == "text" { put_text(mut h, "x") }
+            if way != "ring" { put_key(mut h, 13) }
+            turns(mut h, mut t, 12)
+            std.test.assert_eq(way, t.ai.next, steps)
+            std.test.assert_eq(way, h.app.ai_edit is .Some(p) && p.asked is .None, true)
+            put_key(mut h, 13)
+            turns(mut h, mut t, 4)
+            std.test.assert_eq("${way} again", t.ai.next > steps, true)
+            shrike.app.Mac.run_end_all()
+        } }
+    }
+}
 test "an app that stands still again and again with keys waiting ends a request" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        // The last one is a turn without any between them.
-        for way in ["long", "short", "apart"] {
+        // With shorter ones between them, only such, and with a turn in which no key waits.
+        for way in ["long", "uneven", "short", "apart"] {
             let t = shrike.app.Turn {}
             let h = held_prompt("slow", mut t)?
             defer h.r.close()
             wait_for_sending(mut h, mut t)
             turns(mut h, mut t, 4)
             for k in 0..5u64 {
-                let _ = AiTool.nap(if way == "short" { 300 } else { 700 })
+                let _ = AiTool.nap(if way == "short" || way == "uneven" && k % 2 == 1 { 300 } else { 750 })
                 AiTool.escape(way != "apart" || k != 2)
                 turns(mut h, mut t, 1)
             }
             AiTool.escape(false)
-            std.test.assert_eq(way, h.app.ai_edit is .Some(p) && p.asked is .Some(_), way != "long")
+            std.test.assert_eq(way, h.app.ai_edit is .Some(p) && p.asked is .Some(_), way == "short" || way == "apart")
             shrike.app.Mac.run_end_all()
         }
     }

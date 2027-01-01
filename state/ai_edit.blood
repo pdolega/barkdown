@@ -321,7 +321,7 @@ pub fn App.cancel_ai_edit(mut app: App) {
 /// The user went to another window: nothing should come from here meanwhile.
 pub fn App.pause_ai_edit(mut app: App) {
     app.take_press_back()
-    if app.ai_edit is .Some(p) && p.asked is .Some(_) { app.fail_ai_edit("Stopped when you left the window. Press Enter to retry.") }
+    if app.ai_edit is .Some(p) && p.asked is .Some(_) { app.break_ai_edit("Stopped when you left the window. Press Enter to retry.") }
 }
 
 /// The settings were read again and may name another program. Nothing goes there before
@@ -335,7 +335,7 @@ pub fn App.recheck_ai_edit(mut app: App, was: shrike.config.AiSettings) -> str {
         return why
     }
     // What was in the way before is about the other program.
-    app.fail_ai_edit(if p.asked is .Some(_) { "The AI settings changed. Press Enter to retry." } else { "" })
+    if p.asked is .Some(_) { app.break_ai_edit("The AI settings changed. Press Enter to retry.") } else { app.fail_ai_edit("") }
     // The field stays, with what was done in it.
     on_prompt(mut app) { mut p => p.is_stale = true }
     app.queue(.FindAi)

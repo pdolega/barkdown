@@ -115,7 +115,7 @@ fn tend_ai(mut app: shrike.state.App, mut run: AiRun, input: Waiting) -> bool ne
     let .Some(program) = run.program else { return false }
     // An answer was in time, however late it is seen. The text is not sent any more.
     if Mac.run_now() >= run.until && run.are_checks() {
-        app.fail_ai_edit(shrike.ai.Problem.TimedOut.text(program.provider, app.config.ai.timeout))
+        app.break_ai_edit(shrike.ai.Problem.TimedOut.text(program.provider, app.config.ai.timeout))
         return true
     }
     // The user may have ended it, which waits in the window's queue. What came since the mark
@@ -132,7 +132,7 @@ fn tend_ai(mut app: shrike.state.App, mut run: AiRun, input: Waiting) -> bool ne
     }
     run.after = .None
     let runs = std.mem.take(mut run.runs)
-    if take_step(mut app, mut run, program.clone(), id, runs) is .Some(why) { app.fail_ai_edit(why.text(program.provider, app.config.ai.timeout)) }
+    if take_step(mut app, mut run, program.clone(), id, runs) is .Some(why) { app.break_ai_edit(why.text(program.provider, app.config.ai.timeout)) }
     !(app.ai_edit is .Some(p) && p.asked == .Some(id))
 }
 
