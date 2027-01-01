@@ -89,6 +89,17 @@ fn rect(d: Desk, id: ui.Id) -> ui.Rect { d.w.rect_of(id) ?? ui.Rect.new(-1.0, -1
 
 fn is_drawn(d: Desk, id: ui.Id) -> bool { rect(d, id).x >= 0.0 }
 
+/// Where the line under a `row` of a table is painted.
+fn line_under(d: Desk, row: ui.Id) -> Option<ui.Rect> {
+    let decl = d.w.slab.v.decl
+    for p in decl.paints {
+        if decl.id[p.node.to_u64()] != row || !(p.mark.pin_y is .End) { continue }
+        let r = rect(d, row)
+        return .Some(ui.Rect.new(r.x + p.mark.at.x, r.y + r.h - p.mark.at.h, p.mark.at.w, p.mark.at.h))
+    }
+    .None
+}
+
 fn word_rect(d: Desk, word: str) -> ui.Rect {
     for i in 0..d.w.slab.v.decl.id.len() { if text_at(d, i) == word { return rect(d, d.w.slab.v.decl.id[i]) } }
     ui.Rect.new(-1.0, -1.0, 0.0, 0.0)

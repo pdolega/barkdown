@@ -368,9 +368,9 @@ test "code in a known language gets its colours, any other stays in one ink" {
     let d = open("```rust\n${CODE_LINES}\n```")
     click_block(mut d, 0)
     hit(mut d, .Escape, PLAIN)
-    // Each stretch of one colour is a text of its own.
-    assert word_rect(d, "let ").h > 0.0 && word_rect(d, "// note").h > 0.0
-    click_word(mut d, "let ")
+    // Each stretch of one colour is painted by itself, over one text that can be read out.
+    assert word_rect(d, CODE_LINES).h > 0.0 && paints(d, "let ") && paints(d, "// note")
+    click_word(mut d, CODE_LINES)
     let (word, plain, string, note) = (live_ink(d, "let"), live_ink(d, "a"), live_ink(d, "\"text\""), live_ink(d, "note"))
     assert word != plain && string != plain && note != plain && word != string && string != note
     let e = open("```zig\n${CODE_LINES}\n```")
