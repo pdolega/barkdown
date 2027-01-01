@@ -30,10 +30,8 @@ struct Turn {
     ai: AiRun = AiRun {}
     /// Since when the footer tells how the last one went.
     ai_note: Option<AiNote> = .None
-    /// An earlier turn left input, which comes before what waits in the window.
-    has_left: bool = false
-    /// Which `ai_mark` the page shows that is on screen, which one was put behind the input
-    /// that waited, and how many turns ago.
+    /// Which `ai_mark` the page shows that is on screen, which one was put last, and how many
+    /// turns ago.
     shown_mark: u32 = 0
     put_mark: u32 = 0
     since_mark: u64 = 0
@@ -77,7 +75,7 @@ fn end_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.
     // Last, so that whatever else happened comes before an answer.
     finish_ai(mut r, mut app, mut t, ui.WindowHost.now_ns())
     // The mark comes only after what the user sees.
-    if app.ai_early && t.asked_mark != app.ai_mark {
+    if app.awaits_mark() && t.asked_mark != app.ai_mark {
         t.asked_mark = app.ai_mark
         redraw(mut r)
     }
@@ -170,9 +168,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 }
                 // A press may take the keyboard from the field before anybody hears of that.
                 with_scene(mut r) { mut w => note_composing(w, mut app, false) }
-                let is_left = std.mem.replace(mut t.has_left, false)
+                put_marks(mut r, app, mut t)
                 step = r.poll_and_begin_route()
-                if !is_left { put_mark(mut r, app, mut t) }
             }
             .Draw { .. } => {
                 with_scene(mut r) { mut w =>
@@ -180,7 +177,9 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     if !w.draft.is_probe { let _ = write_count(mut app, t.locale, false) }
                     if w.draft.is_probe && w.focused() != shrike.view.scrollbar_id() { t.typing = typing_in(w, app) }
                     note_composing(w, mut app, false)
-                    if !w.draft.is_probe && app.ai_early { t.shown_mark = app.ai_mark }
+                    // The caret, too.
+                    if app.ai_edit is .Some(_) { let _ = note_box_caret(w, mut app) }
+                    if !w.draft.is_probe && app.awaits_mark() { t.shown_mark = app.ai_mark }
                     give_find_back(mut w, mut app)
                     draw_page(mut w, mut app)
                 }
@@ -190,7 +189,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
             .On { slot, msg } => {
                 let cmds = r.begin_on_any(slot)
                 // The next key may be there already.
-                let moves = msg is .Do(.AiEdit) | .Ai(.Arrow { .. })
+                let moves = msg is .Do(.AiEdit) | .Ai(.Arrow { .. } | .Hold)
                 let is_press = msg is .Scrollbar(.Press { .. } | .Other)
                 with_scene(mut r) { mut w =>
                     note_find_caret(w, mut app)
@@ -202,8 +201,9 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                         let _ = note_field(w, mut app)
                     }
                 }
-                if msg is .Ai(.Send) { app.ai_clock = Mac.run_now() }
+                if msg is .Ai(.Send | .Press) { app.ai_clock = Mac.run_now() }
                 settle_page(mut app)
+                if msg is .Mark { is_last: false } { put_mark(mut r, app, true) }
                 let is_sheet = msg is .Do(.KeyboardShortcuts)
                 on(mut app, move msg, mut cmds)
                 if is_sheet { with_scene(mut r) { mut w => go_on_typing(mut w, mut app) } }
@@ -214,7 +214,6 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     // What comes after it is for the place it leads to, for after the dialog
                     // or for the prompt, and stays in line until that has settled.
                     t.is_held = true
-                    t.has_left = true
                     r.abort_turn()
                     return false
                 }
@@ -225,18 +224,21 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
     }
 }
 
-/// Puts the mark behind all input that came until the user could see what happened, which is
-/// in the window's queue now. It comes back as `Msg.CaughtUp`. Again after a while, as a queue
-/// that is full may have dropped it.
-priv fn put_mark(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App, mut t: Turn) needs { ui.WindowHost } {
+/// Has the mark put behind all input that came until the user could see what happened. That
+/// may still be in the queue of macOS, which the window empties into its own only when it is
+/// asked for input, and not in every turn. So another mark comes first: with that one it was
+/// asked since, and the last one goes behind what it has now. Again after a while, as a queue
+/// that is full may have dropped one.
+priv fn put_marks(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App, mut t: Turn) needs { ui.WindowHost } {
     t.since_mark += 1
-    if !app.ai_early || t.shown_mark != app.ai_mark || t.put_mark == app.ai_mark && t.since_mark < QUEUE_TURNS { return }
-    let is_put = false
-    let _ = r.with_window(ui.app.MAIN) { mut sh => is_put = sh.post_event(ui.engine.EV_HOTKEY, 0, app.ai_mark.to_i32(), 0) }
-    if is_put {
-        t.put_mark = app.ai_mark
-        t.since_mark = 0
-    }
+    if !app.awaits_mark() || t.shown_mark != app.ai_mark || t.put_mark == app.ai_mark && t.since_mark < QUEUE_TURNS { return }
+    put_mark(mut r, app, false)
+    t.put_mark = app.ai_mark
+    t.since_mark = 0
+}
+
+priv fn put_mark(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App, is_last: bool) needs { ui.WindowHost } {
+    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_HOTKEY, 0, shrike.view.input_mark(app.ai_mark, is_last).to_i32(), 0) } }
 }
 
 /// Whether input has to wait for the prompt that was just opened. Gives its field the
@@ -254,7 +256,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shri
     // again once the size settles, so the column centers.
     let window = r.window(ui.app.MAIN) ?? ui.WindowInfo {}
     if window.w != t.window.w || window.h != t.window.h {
-        if app.ai_edit is .Some(_) { app.files[app.active].scroll.to_prompt = true }
+        if app.ai_edit is .Some(_) { app.files[app.active].scroll.to_prompt = .Some(0) }
         r.invalidate(ui.app.MAIN)
     }
     tell_choice(mut r, app, mut t)

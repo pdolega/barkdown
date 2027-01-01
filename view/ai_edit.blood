@@ -51,7 +51,7 @@ priv fn draw_prompt(app: shrike.state.App, p: shrike.state.AiEdit, page_w: f32, 
                     if page_w >= PROMPT_WIDE {
                         v.text("who", found.provider.name(), v.style(ui.Style { color: .Some(hint(light)), font: small }))
                     }
-                    if is_running { draw_ring(app, mut v) } else { draw_arrow(app, p, light, mut v) }
+                    if is_running { draw_ring(app, mut v) } else { draw_arrow(p, light, mut v) }
                 }
                 if !lines.is_empty() {
                     v.col("note", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(PROMPT_LEFT, 0.0) }) { mut v =>
@@ -114,7 +114,7 @@ priv fn name_field(name: str, mut v: ui.View<Msg>) {
     v.decl.marks[v.decl.marks.len() - 1].field_label = .Some((at, name.len().to_u32()))
 }
 
-priv fn draw_arrow(app: shrike.state.App, p: shrike.state.AiEdit, light: bool, mut v: ui.View<Msg>) {
+priv fn draw_arrow(p: shrike.state.AiEdit, light: bool, mut v: ui.View<Msg>) {
     let is_on = p.can_send()
     let face = ui.Style { radius: ARROW / 2.0, bg: .Some(if is_on { strong(light) } else { sel(light) }) }
     if is_on { face.hover_bg = .Some(link(light)) }
@@ -131,13 +131,14 @@ priv fn draw_arrow(app: shrike.state.App, p: shrike.state.AiEdit, light: bool, m
             v.decorative()
         }
     }
-    // A press or a key that is held from before the user saw who gets the text is none for
-    // that. Others pass here while the field still has the keyboard, which shows whether an
-    // input method is at work there.
+    // That `on_click` is for the keys only. One that is held down may be from before the user
+    // saw who gets the text.
     if is_on {
         v.on_input(|move ev| match ev.kind {
-            .Down { .. } if app.ai_early => .Send(Msg.StayInField)
-            .Key { key: .Enter, repeat: true } => .Take
+            .Down { button: .Left, .. } => .Send(Msg.Ai(.Hold))
+            .Up { button: .Left } if ev.x >= 0.0 && ev.y >= 0.0 && ev.x < ev.rect.w && ev.y < ev.rect.h => .Send(Msg.Ai(.Press))
+            .Up { .. } => .Take
+            .Key { key: .Enter | .Space, repeat: true } => .Take
             .Wheel { dy, .. } => .Send(Msg.Ai(.Roll { dy }))
             _ => .Pass
         })

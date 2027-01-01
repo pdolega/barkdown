@@ -37,8 +37,9 @@ pub enum Msg {
     ListRoll { top: f32 }
     /// A press on what cannot be chosen in it.
     StayInField
-    /// All input has come that waited when the prompt opened, was refused or closed.
-    CaughtUp
+    /// The mark behind the input that waited has come: the `is_last` one, or the one that
+    /// tells when to put that, see `put_marks`.
+    Mark { is_last: bool }
     /// Not closing after all.
     StayOpen
     /// The user has read the first problem with the config.
@@ -123,6 +124,9 @@ pub enum AiMsg {
     /// What is in its field now.
     Write { text: str }
     Send
+    /// The pointer on the arrow goes down, and up again.
+    Hold
+    Press
     /// Escape, or a press beside it.
     Cancel
     /// Tab: to the arrow or back to the field.

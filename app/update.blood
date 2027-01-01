@@ -2,8 +2,8 @@
 namespace shrike.app
 
 pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
-    if msg is .CaughtUp {
-        app.ai_early = false
+    if msg is .Mark { is_last } {
+        if is_last { app.caught_up() }
         return
     }
     let had_box = app.has_box()
@@ -51,11 +51,7 @@ priv fn is_jump_command(command: shrike.config.Command) -> bool {
 }
 
 priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
-    if app.ai_early && app.ai_edit is .None {
-        if msg is .Edit(.Typed { .. } | .Key { .. } | .Compose { .. }) { return }
-        // A click in the text says where the next key goes.
-        if msg is .Edit(.Focus { .. } | .Open { .. } | .FocusEnd | .Caret { .. } | .SelectWord { .. } | .SelectBlock) { app.ai_early = false }
-    }
+    if app.ai_early && app.ai_edit is .None && msg is .Edit(.Typed { .. } | .Key { .. } | .Compose { .. }) { return }
     if app.ai_edit is .Some(_) && !stays_by_prompt(msg) {
         match msg {
             // The field has the keyboard, see `waits_for_prompt`: nothing goes into the text
@@ -66,7 +62,7 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
         }
     }
     // The text will be laid out anew, and may take the prompt out of sight.
-    if app.ai_edit is .Some(_) && msg is .Do(.ToggleSidebar | .ToggleFont | .CycleWidth | .ZoomIn | .ZoomOut | .ZoomReset) | .ResizeSidebar { .. } { app.files[app.active].scroll.to_prompt = true }
+    if app.ai_edit is .Some(_) && msg is .Do(.ToggleSidebar | .ToggleFont | .CycleWidth | .ZoomIn | .ZoomOut | .ZoomReset) | .ResizeSidebar { .. } { app.files[app.active].scroll.to_prompt = .Some(0) }
     // The caret has moved on since it was noted.
     if msg is .Find(_) && !app.has_box() && app.back_to_find == .Due { app.back_to_find = .No }
     // Writing and finding go on where they are seen, and so does a question about
@@ -137,7 +133,7 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
         .StayInField => app.files[app.active].scroll.wait_for_focus()
         .StayOpen => app.leaving = .None
         // See `on`.
-        .CaughtUp => {}
+        .Mark { .. } => {}
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
     }
 }
@@ -156,6 +152,8 @@ priv fn on_ai_edit(mut app: shrike.state.App, msg: shrike.view.AiMsg) {
     match msg {
         .Write { text } => app.write_ai_draft(text)
         .Send => app.send_ai_edit()
+        .Hold => app.hold_ai_arrow()
+        .Press => app.press_ai_arrow()
         .Cancel => app.cancel_ai_edit()
         .Arrow { on } => app.set_ai_arrow(on)
         .Roll { dy } => app.files[app.active].scroll.wheel += dy

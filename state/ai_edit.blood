@@ -64,6 +64,37 @@ priv const MOST_OPENING: u32 = 30
 priv fn App.expect_early(mut app: App) {
     app.ai_early = true
     app.ai_mark += 1
+    app.take_press_back()
+}
+
+priv fn App.take_press_back(mut app: App) {
+    app.ai_hold = false
+    app.ai_press = false
+}
+
+/// Whether the loop has to put the mark behind the input that waits.
+pub fn App.awaits_mark(app: App) -> bool { app.ai_early || app.ai_press }
+
+/// All of that has come.
+pub fn App.caught_up(mut app: App) {
+    app.ai_early = false
+    if app.ai_press { app.send_ai_edit() }
+    app.take_press_back()
+}
+
+/// The pointer is down on the arrow. The field has the keyboard all the while: an input
+/// method may go on in there.
+pub fn App.hold_ai_arrow(mut app: App) {
+    app.set_ai_arrow(false)
+    app.take_press_back()
+    app.ai_hold = !app.ai_early && !app.is_composing
+}
+
+/// It was let go there.
+pub fn App.press_ai_arrow(mut app: App) {
+    if !std.mem.replace(mut app.ai_hold, false) { return }
+    app.ai_press = true
+    app.ai_mark += 1
 }
 
 /// Whether the keys behind the one that opened the prompt have to wait: they are for its
@@ -72,7 +103,12 @@ priv fn App.expect_early(mut app: App) {
 pub fn App.waits_for_prompt(mut app: App, is_ready: bool) -> bool {
     if app.ai_opening == 0 { return false }
     app.ai_opening -= 1
-    if app.ai_edit is .Some(_) && !is_ready && app.ai_opening > 0 { return true }
+    // It is closed already, which was told.
+    if app.ai_edit is .None {
+        app.ai_opening = 0
+        return false
+    }
+    if !is_ready && app.ai_opening > 0 { return true }
     app.ai_opening = 0
     app.expect_early()
     if !is_ready { app.close_ai_edit(CANNOT_OPEN) }
@@ -103,12 +139,11 @@ pub fn App.open_ai_edit(mut app: App) {
     app.back_to_find = .No
     app.files[ix].find = .None
     app.files[ix].in_find = false
-    app.files[ix].scroll.to_prompt = true
+    app.files[ix].scroll.to_prompt = .Some(0)
     app.box_caret = FieldCaret {}
     app.ai_area = .None
     app.ai_tall = 0.0
     app.is_composing = false
-    app.is_pressing = false
     app.ai_early = false
     app.ai_opening = MOST_OPENING
     app.ai_edit = .Some(move prompt)
@@ -164,6 +199,7 @@ priv fn on_prompt(mut app: App, change: |mut AiEdit| -> ()) {
 /// Takes over what is in the field now. It is one line.
 pub fn App.write_ai_draft(mut app: App, text: str) {
     let line = ui.field_single_line(text)
+    app.take_press_back()
     on_prompt(mut app) { mut p => if p.asked is .None && p.draft != line {
         p.draft = line.clone()
         p.problem = ""
@@ -188,11 +224,7 @@ pub fn App.send_ai_edit(mut app: App) {
     let .Some(p) = app.ai_edit else { return }
     // Nobody has seen yet who gets the text.
     if !p.can_send() || app.ai_early { return }
-    if app.is_composing {
-        // A press on the arrow took the keyboard from the field, which is not done.
-        app.files[app.active].scroll.wait_for_focus()
-        return
-    }
+    if app.is_composing { return }
     if p.draft.len() > shrike.ai.MOST_INSTRUCTION { return app.fail_ai_edit("Shorten the instruction, ${shrike.ai.MOST_INSTRUCTION / 1024} KB at most.") }
     let id = app.next_ask
     let now = app.ai_clock
@@ -208,6 +240,7 @@ pub fn App.send_ai_edit(mut app: App) {
 
 /// Ends the request, if there is one, and says why. The prompt stays for another try.
 pub fn App.fail_ai_edit(mut app: App, why: str) {
+    app.take_press_back()
     on_prompt(mut app) { mut p => {
         p.asked = .None
         p.problem = why.clone()
@@ -226,7 +259,10 @@ pub fn App.cancel_ai_edit(mut app: App) {
 }
 
 /// The user went to another window: nothing should come from here meanwhile.
-pub fn App.pause_ai_edit(mut app: App) { if app.ai_edit is .Some(p) && p.asked is .Some(_) { app.fail_ai_edit("Stopped when you left the window. Press Enter to retry.") } }
+pub fn App.pause_ai_edit(mut app: App) {
+    app.take_press_back()
+    if app.ai_edit is .Some(p) && p.asked is .Some(_) { app.fail_ai_edit("Stopped when you left the window. Press Enter to retry.") }
+}
 
 /// The settings were read again and may name another program. Nothing goes there before
 /// the user has seen that. Answers why the prompt was closed, if it was.

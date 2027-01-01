@@ -193,7 +193,7 @@ fn reload_settings(mut app: shrike.state.App) needs { std.sys.Fs } {
             app.configure(move c, path)
             let closed = app.recheck_ai_edit(was)
             // The text may be larger now, or wider.
-            app.files[app.active].scroll.to_prompt = app.ai_edit is .Some(_)
+            app.files[app.active].scroll.to_prompt = if app.ai_edit is .Some(_) { .Some(0) } else { .None }
             app.status = match wrong {
                 0 => "Reloaded"
                 1 => "Reloaded, but 1 line is wrong"

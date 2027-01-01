@@ -103,6 +103,11 @@ test "what is typed goes into the prompt as one line, and never into the text be
     d.app.write_ai_draft("a\r\nb\nc")
     assert draft_in(d) == "a b c"
 }
+/// All input has come that waited, as the loop tells.
+fn send_mark(mut d: Desk) {
+    shrike.app.on(mut d.app, .Mark { is_last: true }, mut ui.Cmds.new<shrike.view.Msg>())
+    settle(mut d)
+}
 test "Return and the arrow send it once, blanks are not sent" {
     let d = prompt_for(THREE, 5, 8)
     hit(mut d, .Enter, PLAIN)
@@ -123,7 +128,20 @@ test "Return and the arrow send it once, blanks are not sent" {
     say(mut e, "x")
     let there = rect(e, shrike.view.prompt_arrow())
     click_xy(mut e, there.x + 10.0, there.y + 10.0)
+    // That waits for what was typed with it.
+    assert asked(e) is .None && e.w.focused() == shrike.view.prompt_field()
+    send_mark(mut e)
     assert asked(e) is .Some(_)
+    // Not when it is let go elsewhere, or something is typed.
+    for way in ["elsewhere", "typed"] {
+        let f = prompt_for(THREE, 5, 8)
+        say(mut f, "x")
+        send(mut f, ui.Input.Down { x: there.x + 10.0, y: there.y + 10.0 })
+        send(mut f, ui.Input.Up { x: there.x + if way == "typed" { 10.0 } else { -60.0 }, y: there.y + 10.0 })
+        if way == "typed" { say(mut f, "y") }
+        send_mark(mut f)
+        std.test.assert_eq(way, asked(f) is .None && draft_in(f) == (if way == "typed" { "xy" } else { "x" }), true)
+    }
 }
 test "Tab goes to the arrow and back once there is something to send" {
     let d = prompt_for(THREE, 5, 8)
@@ -319,7 +337,7 @@ test "zooming and resizing keep the selection by the prompt, however tall the bl
         let code = "```\n${std.text.join(["word${i}" for i in 0..380], "\n")}\n```"
         let between = "${code}\n\nsome words here\n\n${code}"
         for (text, word) in [(between, "some wo"), (code, "word295")] {
-            for way in ["larger", "smaller", "twice", "narrow", "low"] {
+            for way in ["larger", "smaller", "twice", "in steps of 1", "in steps of 2", "shrunk", "narrow", "low"] {
                 let t = shrike.app.Turn {}
                 let at = text.find(word) ?? 0
                 let h = held_text(text, at, at + word.len())
@@ -336,6 +354,19 @@ test "zooming and resizing keep the selection by the prompt, however tall the bl
                     "larger" => put_key(mut h, 61, 1)
                     "smaller" => put_key(mut h, 45, 1)
                     "twice" => for _ in 0..2 { put_key(mut h, 61, 1) }
+                    // The last one comes just when that has waited longest for the first.
+                    "in steps of 1" => for _ in 0..5 {
+                        put_key(mut h, 61, 1)
+                        turns(mut h, mut t, 1)
+                    }
+                    "in steps of 2" => for _ in 0..3 {
+                        put_key(mut h, 61, 1)
+                        turns(mut h, mut t, 2)
+                    }
+                    "shrunk" => for k in 1..6i32 {
+                        put(mut h, ui.engine.EV_RESIZE, (820 - 80 * k) * 16, (640 - 50 * k) * 16)
+                        turns(mut h, mut t, 1)
+                    }
                     "narrow" => put(mut h, ui.engine.EV_RESIZE, 420 * 16, 390 * 16)
                     _ => put(mut h, ui.engine.EV_RESIZE, 820 * 16, 300 * 16)
                 }
@@ -368,6 +399,13 @@ test "who scrolls right after zooming is not taken back to the prompt" {
             put(mut h, ui.engine.EV_SCROLL, 0, -1500 * 16, ui.engine.WHEEL_PRECISE)
             turns(mut h, mut t, 14)
             std.test.assert_eq("${wait}", sight_of(mut h) != "seen" && h.app.ai_edit is .Some(_), true)
+            // Nor the other way than they scroll, when it was out of sight before.
+            put_key(mut h, 61, 1)
+            turns(mut h, mut t, wait)
+            let up = seen_at(mut h, shrike.view.scroll_id()).1
+            put(mut h, ui.engine.EV_SCROLL, 0, -200 * 16, ui.engine.WHEEL_PRECISE)
+            turns(mut h, mut t, 14)
+            std.test.assert_eq("${wait}, later", seen_at(mut h, shrike.view.scroll_id()).1 > up + 150.0, true)
         }
     }
 }
@@ -522,8 +560,8 @@ extern service AiTool {
     fn started() -> u32 = "shrike_try_started"
     /// How many processes that this one started still do something, as macOS has it.
     fn children() -> u32 = "shrike_try_children"
-    /// Has an input method begin with `text` in that window.
-    fn compose(window: u64, text: [u8]) -> bool = "shrike_try_compose"
+    /// Has an input method go on with `text` in that window, or be done when that `is_last`.
+    fn compose(window: u64, text: [u8], is_last: bool) -> bool = "shrike_try_compose"
     /// The program that ran when input was let through the last time.
     fn fed(mut out: [u8]) -> u64 = "shrike_try_fed"
 }
@@ -1056,7 +1094,7 @@ test "a press on the arrow sends nothing that an input method is not done with" 
             // Another press means it.
             put(mut h, ui.engine.EV_DOWN, x, y)
             put(mut h, ui.engine.EV_UP, x, y)
-            turns(mut h, mut t, 2)
+            turns(mut h, mut t, 4)
             assert h.app.ai_edit is .Some(p) && p.asked is .Some(_)
             shrike.app.Mac.run_end_all()
         }
@@ -1064,7 +1102,8 @@ test "a press on the arrow sends nothing that an input method is not done with" 
 }
 test "an input method that begins together with the press on the arrow counts as well" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for at_once in [false, true] {
+        // What comes before the press, while it is held, and after it.
+        for (before, held, after, at_once, draft) in [("あ", "", "", false, "base"), ("あ", "", "", true, "base"), ("あ", "あい", "", false, "base"), ("あ", "あい", "", true, "base"), ("", "あ", "", true, "base"), ("あ", "愛!", "", false, "base愛"), ("あ", "愛!", "", true, "base愛"), ("あ", "", "愛!", true, "base愛"), ("", "", "愛!", true, "base愛")] {
             let t = shrike.app.Turn {}
             let h = held_before(true)?
             defer h.r.close()
@@ -1072,17 +1111,27 @@ test "an input method that begins together with the press on the arrow counts as
             let (x, y) = middle_of(mut h, shrike.view.prompt_arrow())
             put(mut h, ui.engine.EV_MOVE, x, y)
             turns(mut h, mut t)
-            let before = AiTool.started()
+            let started = AiTool.started()
             // All of it waits in the window at once.
-            assert AiTool.compose(h.r.window_handle(ui.app.MAIN), std.bytes.of_str("あ"))
+            go_on_composing(mut h, before)
             put(mut h, ui.engine.EV_DOWN, x, y)
+            go_on_composing(mut h, held)
             if !at_once { turns(mut h, mut t) }
             put(mut h, ui.engine.EV_UP, x, y)
+            go_on_composing(mut h, after)
             turns(mut h, mut t)
-            assert AiTool.started() == before && h.app.ai_edit is .Some(p) && p.asked is .None && p.draft == "base"
-            assert h.app.file().doc.text == THREE
+            let what = "${before} ${held} ${after} ${at_once}"
+            std.test.assert_eq(what, AiTool.started(), started)
+            std.test.assert_eq(what, if h.app.ai_edit is .Some(p) { "${p.draft}, ${p.asked is .Some(_)}" } else { "" }, "${draft}, false")
+            assert h.app.file().doc.text == THREE && focused_in(mut h) == shrike.view.prompt_field()
         }
     }
+}
+/// An input method shows `text`, or is done with it if that ends with "!".
+fn go_on_composing(mut h: Held, text: str) needs { shrike.app.Mac, AiTool, ui.WindowHost } {
+    if text.is_empty() { return }
+    let is_last = text.ends_with("!")
+    assert AiTool.compose(h.r.window_handle(ui.app.MAIN), std.bytes.of_str(if is_last { text[..text.len() - 1].clone() } else { text.clone() }), is_last)
 }
 /// The prompt open with `draft` in it, and everything that waited handled.
 fn open_with(mut h: Held, mut t: shrike.app.Turn, draft: str) needs { shrike.app.Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
@@ -1167,26 +1216,97 @@ test "a press on the arrow that began before the user saw who gets the text send
             assert h.app.ai_edit is .Some(p) && p.asked is .None && p.draft == "exact" && focused_in(mut h) == shrike.view.prompt_field()
             put(mut h, ui.engine.EV_DOWN, x, y)
             put(mut h, ui.engine.EV_UP, x, y)
-            turns(mut h, mut t, 1)
+            turns(mut h, mut t, 4)
             wait_for_ai(mut h, mut t)
             std.test.assert_eq("${is_first} ${wait}", h.app.file().doc.text, "one\n\nEXACT\n\nthree")
         }
     }
 }
-test "once the footer says why there is no prompt every key is for the text again" {
+test "what is typed behind a press that was too early goes into the field, and Space sends nothing" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for way in ["typed", "clicked", "early click"] {
+        for (way, draft) in [("text", "exacter"), ("space", "exact"), ("tab, space", "exact")] {
             let t = shrike.app.Turn {}
             let h = held_before(true)?
             defer h.r.close()
-            h.app.config.ai = shrike.config.AiSettings { provider: .Off }
+            open_with(mut h, mut t, "exact")
+            let (x, y) = middle_of(mut h, shrike.view.prompt_arrow())
+            change_settings(mut h)
+            shrike.app.show_window(mut h.r, h.app)
+            let _ = shrike.app.pump(mut h.r, mut h.app, mut t)
+            let before = AiTool.started()
+            if way == "tab, space" { put_key(mut h, 9) }
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            put(mut h, ui.engine.EV_UP, x, y)
+            if way == "text" { put_text(mut h, "er") } else { put_key(mut h, 32) }
+            shrike.app.end_turn(mut h.r, mut h.app, mut t)
+            turns(mut h, mut t, 12)
+            if way != "text" {
+                for _ in 0..3 {
+                    put_key(mut h, 32, ui.engine.MOD_REPEAT)
+                    turns(mut h, mut t, 4)
+                }
+            }
+            std.test.assert_eq(way, AiTool.started(), before)
+            std.test.assert_eq(way, if h.app.ai_edit is .Some(p) { "${p.draft.trim()}, ${p.asked is .Some(_)}" } else { "" }, "${draft}, false")
+            assert focused_in(mut h) == shrike.view.prompt_field()
+        }
+    }
+}
+test "keys and clicks for a prompt that is not there do not let the next key into the text" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for why in ["off", "gone", "closed"] {
+            for way in ["home", "end", "field", "arrow"] {
+                let what = "${why} ${way}"
+                let t = shrike.app.Turn {}
+                let h = held_before(true, "/z.md")?
+                defer h.r.close()
+                open_with(mut h, mut t, "ac")
+                let (x, y) = middle_of(mut h, if way == "arrow" { shrike.view.prompt_arrow() } else { shrike.view.prompt_field() })
+                if why == "closed" {
+                    let was = h.app.config.ai.clone()
+                    h.app.config.ai = shrike.config.AiSettings { provider: .Off }
+                    h.app.say_ai(h.app.recheck_ai_edit(was))
+                    shrike.app.redraw(mut h.r)
+                } else {
+                    h.app.cancel_ai_edit()
+                    turns(mut h, mut t, 12)
+                    if why == "off" { h.app.config.ai = shrike.config.AiSettings { provider: .Off } } else { std.sys.Fs.remove("/z.md")? }
+                    put_key(mut h, 106, 1)
+                    put_text(mut h, "ac")
+                }
+                match way {
+                    "home" => put_key(mut h, 63273)
+                    "end" => put_key(mut h, 63275)
+                    _ => {
+                        put(mut h, ui.engine.EV_DOWN, x, y)
+                        put(mut h, ui.engine.EV_UP, x, y)
+                    }
+                }
+                put_text(mut h, "b")
+                turns(mut h, mut t, 12)
+                h.app.save_left()
+                turns(mut h, mut t)
+                std.test.assert_eq(what, h.app.file().doc.text, THREE)
+                std.test.assert_eq(what, std.sys.Fs.read_text("/z.md") ?? "gone", if why == "gone" { "gone" } else { THREE })
+                assert h.app.ai_edit is .None && !h.app.ai_early
+            }
+        }
+    }
+}
+test "once the footer says why there is no prompt every key is for the text again" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["typed", "clicked", "early click", "not found"] {
+            let t = shrike.app.Turn {}
+            let h = held_before(true)?
+            defer h.r.close()
+            h.app.config.ai = if way == "not found" { shrike.config.AiSettings {} } else { shrike.config.AiSettings { provider: .Off } }
             turns(mut h, mut t)
             let first = seen_at(mut h, shrike.view.block_id(0)).0
             let (x, y) = (((first.x + first.w - 20.0) * 16.0).to_i32(), ((first.y + 8.0) * 16.0).to_i32())
             put_key(mut h, 106, 1)
             // It was drawn in the second turn, and what came until then is behind a mark.
             if way != "early click" { turns(mut h, mut t, 2) }
-            if way != "typed" {
+            if way.contains("click") {
                 put(mut h, ui.engine.EV_DOWN, x, y)
                 put(mut h, ui.engine.EV_UP, x, y)
             }
@@ -1194,7 +1314,7 @@ test "once the footer says why there is no prompt every key is for the text agai
             turns(mut h, mut t, 12)
             put_text(mut h, "y")
             turns(mut h, mut t)
-            std.test.assert_eq(way, h.app.file().doc.text, if way == "typed" { "one\n\nxy\n\nthree" } else { "onexy\n\ntwo\n\nthree" })
+            std.test.assert_eq(way, h.app.file().doc.text, if way == "clicked" { "onexy\n\ntwo\n\nthree" } else if way == "early click" { "oney\n\ntwo\n\nthree" } else { "one\n\nxy\n\nthree" })
         }
     }
 }
@@ -1651,7 +1771,7 @@ test "a screen reader hears at the field who gets what" {
 test "a larger page or note does not cover the caret either" {
     let d = prompt_for(lines(700), 0, 5000)
     d.app.config.zoom = 200
-    d.app.files[0].scroll.to_prompt = true
+    d.app.files[0].scroll.to_prompt = .Some(0)
     for _ in 0..3 { settle(mut d) }
     let (at, page) = (caret_in(d), rect(d, shrike.view.scroll_id()))
     assert at.y >= page.y && at.y + at.h <= page.y + page.h

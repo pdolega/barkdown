@@ -264,15 +264,17 @@ bool shrike_try_keyboard(void) {
     }
 }
 
-// For the tests: has an input method begin with `text` in window `host`, through the same
+// For the tests: has an input method go on with `text` in window `host`, or be done with it
+// when that `is_last`, through the same
 // view that gets that from macOS. The window's own one cannot be reached from here.
-bool shrike_try_compose(uint64_t host, const uint8_t *text, size_t len) {
+bool shrike_try_compose(uint64_t host, const uint8_t *text, size_t len, bool is_last) {
     @autoreleasepool {
         NSString *marked = ns_str(text, len);
         NSView<NSTextInputClient> *view = [[NSClassFromString(@"UiMetalView") alloc] initWithFrame:NSZeroRect];
         if (!marked || !view) return false;
         [view setValue:@(host) forKey:@"shellHandle"];
-        [view setMarkedText:marked selectedRange:NSMakeRange(marked.length, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+        if (is_last) [view insertText:marked replacementRange:NSMakeRange(NSNotFound, 0)];
+        else [view setMarkedText:marked selectedRange:NSMakeRange(marked.length, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
         return true;
     }
 }

@@ -191,7 +191,7 @@ fn place_prompt(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool
     let .Some(now) = picked_area(w, app) else { return is_other }
     // With another note it is taller, or not any more: the caret should not be under it.
     // Who scrolled away from there stays where they are.
-    if is_other && w.rect_of(shrike.view.scroll_id()) is .Some(view) && now.caret_bottom > 0.0 && now.caret_top < view.h { app.files[app.active].scroll.to_prompt = true }
+    if is_other && w.rect_of(shrike.view.scroll_id()) is .Some(view) && now.caret_bottom > 0.0 && now.caret_top < view.h { app.files[app.active].scroll.to_prompt = .Some(0) }
     let is_same = app.ai_area is .Some(was) && now.is_near(was)
     app.ai_area = .Some(now)
     !is_same || is_other
@@ -259,21 +259,19 @@ pub fn after_input(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) 
         }
     }
     if asked.to_caret && !app.file().scroll.to_caret { app.arrived() }
-    if asked.to_prompt && app.ai_edit is .Some(_) {
+    // Who scrolls goes where they want.
+    if asked.to_prompt is .Some(waited) && app.ai_edit is .Some(_) && asked.wheel == 0.0 {
         // After zooming or in a window of another size the page may be scrolled for how it was
         // just drawn, while everything is still where it was before. Two turns agree once that
-        // is over. Who scrolls meanwhile goes where they want.
+        // is over.
         let now = picked_area(w, app)
         let was = std.mem.replace(mut app.ai_seen, now)
-        let is_settled = asked.waited > 0 && now is .Some(at) && was is .Some(before) && at.is_near(before)
-        if now is .Some(at) && (is_settled || asked.waited == MAX_WAIT) {
+        let is_settled = waited > 0 && now is .Some(at) && was is .Some(before) && at.is_near(before)
+        if now is .Some(at) && (is_settled || waited == MAX_WAIT) {
             let tall = if w.rect_of(shrike.view.prompt_box()) is .Some(box) { box.h } else { shrike.view.PROMPT_H }
             let dy = at.way_to_show(tall, view.h)
             if dy != 0.0 { roll_page(mut w, mut app, dy) }
-        } else if asked.waited < MAX_WAIT && asked.wheel == 0.0 {
-            app.files[app.active].scroll.to_prompt = true
-            app.files[app.active].scroll.waited = asked.waited + 1
-        }
+        } else if waited < MAX_WAIT { app.files[app.active].scroll.to_prompt = .Some(waited + 1) }
     }
     if asked.wheel != 0.0 { roll_page(mut w, mut app, asked.wheel) }
     if asked.drag is .Some((x, y)) && app.file().dragging { follow_drag(mut w, mut app, x, y, asked.behind, view, column) }
@@ -462,18 +460,10 @@ priv fn note_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
 }
 
 /// Whether an input method is at work in the prompt's field. A press on something else ends
-/// that before anybody hears of the press: then it was, until the press is let go and what
-/// that does is done. A press may also begin and end within one turn, so only the
-/// `is_end` of a turn tells that it is over.
+/// that before anybody hears of the press: then it was, until the `is_end` of the turn.
 priv fn note_composing(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, is_end: bool) {
     let is_now = app.ai_edit is .Some(_) && w.focused() == shrike.view.prompt_field() && w.eph.preedit is .Some(_)
-    if !is_end {
-        app.is_composing = is_now || app.is_composing
-        return
-    }
-    let is_held = w.eph.grip is .Some(_)
-    let was_held = std.mem.replace(mut app.is_pressing, is_held)
-    app.is_composing = is_now || app.is_composing && (is_held || was_held)
+    app.is_composing = is_now || app.is_composing && !is_end
 }
 
 /// Whether the field of the prompt is there, which gets the keyboard then.
