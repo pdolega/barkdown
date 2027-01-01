@@ -434,19 +434,30 @@ test "whatever is drawn far down a block is as tall as it was laid out" {
         (1740, 90, "> > ```mermaid\n> > junk\n> > ```\n".repeat(48)),
         (1220, 90, "> | a | b |\n> |---|---|\n> | c | d |\n>\n".repeat(40)),
     ]
-    for (n, zoom, body) in parts {
-        let d = deep_in_a_quote(n, zoom, body)
-        let bh = d.app.file().page.gap(0, 1)
-        wheel(mut d, bh - 1480.0)
-        assert rect(d, shrike.view.block_id(0)).h == bh
-        wheel(mut d, 300.0)
-        assert rect(d, shrike.view.block_id(0)).h == bh
-        assert click_word(mut d, "after").starts_with("after")
-    }
+    for (n, zoom, body) in parts { assert keeps_its_place(n, zoom, body, "after") }
+}
+/// Whether `word` in or below `body` scrolls with the page, where a click finds it, and the
+/// block is as tall as it was laid out.
+fn keeps_its_place(n: u64, zoom: u64, body: str, word: str) -> bool {
+    let d = deep_in_a_quote(n, zoom, body)
+    let bh = d.app.file().page.gap(0, 1)
+    wheel(mut d, bh - 1480.0)
+    let (h, y, from) = (rect(d, shrike.view.block_id(0)).h, word_rect(d, word).y, scrolled(d))
+    wheel(mut d, 300.0)
+    h == bh && rect(d, shrike.view.block_id(0)).h == bh && y - word_rect(d, word).y == scrolled(d) - from && click_word(mut d, word).starts_with(word)
+}
+/// Table rows of one line, and as many with so many `words`.
+fn wrapped_rows(words: u64) -> str { "> | x | z |\n> | q | ${"wide ".repeat(words)} |\n".repeat(45) }
+test "the rows of a table far down a block keep their place" {
+    let head = "> | a | b |\n> |---|---|\n"
+    assert keeps_its_place(0, 110, "${head}${"> | ![pic](p.png) | p |\n".repeat(1220)}${wrapped_rows(9)}> | target | ok |\n", "after")
+    assert keeps_its_place(1220, 110, "${head}${wrapped_rows(16)}> | target | ok |\n", "target")
+    // There even the space around the text may come to nothing.
+    assert keeps_its_place(9800, 100, "${head}${"> | x | z |\n".repeat(75)}>\n", "after")
 }
 test "the lines of a table far down a block are as thick as anywhere" {
     let d = deep_in_a_quote(1220, 100, "> | a | b |\n> |---|---|\n> | cc | dd |\n> | ee | ff |\n>\n")
     wheel(mut d, d.app.file().page.gap(0, 1) - 700.0)
     let table = shrike.view.block_id(0).child("q").child("in").index(1220).child("tbl")
-    assert rect(d, table.child("ln0")).h == 1.0 && rect(d, table.child("ln1")).h == 1.0
+    for row in 0..2u64 { assert line_under(d, table.index(row)) is .Some(line) && line.h == 1.0 }
 }

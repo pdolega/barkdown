@@ -101,11 +101,12 @@ test "a table starts at the margin and has a line under each row but the last" {
     let d = open("text\n\n| aa | bb |\n|---|---|\n| cc | dd |\n| ee | ff |")
     assert (word_rect(d, "aa").x - word_rect(d, "text").x).abs() < 0.5
     let table = shrike.view.block_id(1).child("tbl")
-    for (line, above, below) in [("ln0", "aa", "cc"), ("ln1", "cc", "ee")] {
-        let y = rect(d, table.child(line)).y
-        assert y >= word_rect(d, above).y + word_rect(d, above).h + 4.0 && y + 4.0 <= word_rect(d, below).y
+    for (row, above, below) in [(0u64, "aa", "cc"), (1, "cc", "ee")] {
+        let .Some(line) = line_under(d, table.index(row)) else { assert false; return }
+        let y = line.y
+        assert line.w == rect(d, table).w && y >= word_rect(d, above).y + word_rect(d, above).h + 4.0 && y + 4.0 <= word_rect(d, below).y
     }
-    assert !is_drawn(d, table.child("ln2"))
+    assert is_drawn(d, table.index(2)) && line_under(d, table.index(2)) is .None
 }
 test "a line of text is easy to follow: some 60 to 80 characters on a laptop, at any text size" {
     for scale in [1.0f32, 1.3] {

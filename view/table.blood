@@ -3,6 +3,8 @@ namespace shrike.view
 
 /// Half the space between two columns.
 priv const CELL_PAD_X: f32 = 12.0
+/// How thick the line under a row is.
+priv const LINE: f32 = 1.0
 
 /// The first column starts at the margin, with the rest of the text.
 priv fn cell_left(column: u64) -> f32 { if column == 0 { 0.0 } else { CELL_PAD_X } }
@@ -38,12 +40,14 @@ priv fn Pen.render_table_row(mut p: Pen, row: Vec<shrike.blocks.Cell>, ri: u64, 
     let look = p.app.look()
     let line_h = step(at.y, shrike.layout.line_height(shrike.layout.BODY_PT * look.scale, look.scale))
     let pad = step(at.y, shrike.layout.CELL_PAD_Y)
-    // The line under it is as thick anywhere, so the space over it makes up for that.
-    let line: f32 = if is_last { 0.0 } else { 1.0 }
-    let below = std.num.max(step(at.y, shrike.layout.CELL_PAD_Y + line) - line, 0.0)
+    // The line is painted in the space below the text, so the row is one height to add up.
+    let below = step(at.y, shrike.layout.CELL_PAD_Y + if is_last { 0.0 } else { LINE })
     let tallest = line_h
     let is_dry = p.is_dry
     noting_in(is_dry, mut v, { mut v => v.open_row_ix(ri, ui.Box { w: .Fill, align: .Start }) }) { mut v =>
+        if !is_dry && !is_last {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, at.width, LINE), pin_y: .End, fill: if ri == 0 { quote_bar(look.light) } else { hairline(look.light) } })
+        }
         let x = at.x
         for ci in 0..widths.len() {
             noting_in(is_dry, mut v, { mut v => v.open_col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: pad, right: CELL_PAD_X, bottom: below } }) }) { mut v =>
@@ -59,10 +63,7 @@ priv fn Pen.render_table_row(mut p: Pen, row: Vec<shrike.blocks.Cell>, ri: u64, 
             x += widths[ci]
         }
     }
-    let h = pad + tallest + below
-    if is_last { return h }
-    if !is_dry { v.rect("ln${ri}", ui.Box { w: .Fill, h: .Fixed(line), style: v.style(ui.Style { bg: .Some(if ri == 0 { quote_bar(look.light) } else { hairline(look.light) }) }) }) }
-    h + line
+    pad + tallest + below
 }
 
 /// One width per column for every row, so the columns line up. Measured in
