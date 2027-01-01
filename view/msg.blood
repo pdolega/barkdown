@@ -40,6 +40,7 @@ pub enum Msg {
     StayOpen
     /// The user has read the first problem with the config.
     DismissProblem
+    Update(shrike.state.UpdateMsg)
 }
 
 @derive(Eq, Show)

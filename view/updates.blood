@@ -1,0 +1,124 @@
+/// What the window shows of an update: the button in the footer, the bar for a copy that
+/// cannot be replaced, and the veil while the new version takes over.
+namespace shrike.view
+
+/// Around the label of the button: the padding, and the dot with its gap.
+priv const UPDATE_PAD: f32 = 10.0
+priv const UPDATE_DOT: f32 = 6.0
+
+/// What was wrong: the ink of a line that was taken out of code.
+priv fn alarm(light: bool, alpha: f32 = 1.0) -> ui.Color { if light { shade(0xA8443F, alpha) } else { shade(0xD08782, alpha) } }
+
+priv fn update_tint(light: bool, failed: bool, alpha: f32) -> ui.Color { if failed { alarm(light, alpha) } else if light { shade(0x3E639B, alpha) } else { shade(0x7898C8, alpha) } }
+
+/// How wide the button is with `label` on it.
+priv fn update_width(label: str, look: shrike.state.Look, mut v: ui.View<Msg>) -> f32 { v.measure_text(label, bar_font(look, TITLE_PT)) + 2.0 * UPDATE_PAD + UPDATE_DOT + 6.0 }
+
+/// The button, or how far the download is, `width` wide as `update_width` has it.
+priv fn draw_update(app: shrike.state.App, label: str, is_button: bool, width: f32, mut v: ui.View<Msg>) {
+    let look = app.look()
+    let light = look.light
+    let font = bar_font(look, TITLE_PT)
+    let failed = app.updates.offer is .Failed
+    let ink = if !is_button { muted(light) } else if failed { alarm(light) } else if app.scrollbar.wish.contrast { strong(light) } else { link(light) }
+    let around = if is_button { ui.Style { bg: .Some(update_tint(light, failed, 0.14)), border: .Some(update_tint(light, failed, 0.28)), border_w: 1.0, hover_bg: .Some(update_tint(light, failed, 0.22)), hover_border: .Some(update_tint(light, failed, 0.48)), radius: 6.0 } } else { ui.Style {} }
+    v.row("update", ui.Box { w: .Fixed(width), h: .Fixed(26.0), gap: 6.0, align: .Center, justify: .Center, style: v.style(around) }) { mut v =>
+        if is_button {
+            v.on_click(Msg.Update(.Go))
+            v.describe(0u8, if failed { "Retry the update. ${app.updates.trouble}" } else { "Update Shrike to ${app.updates.memory.version}" })
+        }
+        v.rect("dot", ui.Box { w: .Fixed(UPDATE_DOT), h: .Fixed(UPDATE_DOT), style: v.style(ui.Style { bg: .Some(ink), radius: UPDATE_DOT / 2.0 }) })
+        v.text("label", label, v.style(ui.Style { color: .Some(ink), font }))
+    }
+}
+
+/// Why this copy cannot be replaced, and what the user can do.
+priv fn draw_advice(app: shrike.state.App, mut v: ui.View<Msg>) {
+    let look = app.look()
+    v.row("advice", bar_box(look, mut v)) { mut v =>
+        let action = action_style(look, mut v)
+        let font = bar_font(look, STATUS_PT)
+        // In a narrow window the buttons get shorter names.
+        let is_narrow = v.vp().w < 760.0
+        let (show, page, close) = if is_narrow { ("Show", "Releases", "✕") } else { ("Show in Finder", "Release page", "Close") }
+        let buttons = v.measure_text("${show}${page}${close}", font) + 3.0 * 12.0 + 4.0 * 8.0
+        let cells = cells_in(v.vp().w - 2.0 * SIDE_PAD - buttons, font, mut v)
+        v.text("what", ui.tokens.fit(app.updates.advice, cells, .Right), v.style(ui.Style { color: .Some(paper(look.light)), font }))
+        v.space()
+        button("show", show, Msg.Update(.ShowApp), action, mut v)
+        button("page", page, Msg.Update(.ShowRelease), action, mut v)
+        button("close", close, Msg.Update(.CloseAdvice), action, mut v)
+    }
+}
+
+/// The widest line of what is new, and the line that tells how far it is.
+priv const NOTES_W: f32 = 360.0
+priv const TRACK_W: f32 = 220.0
+/// The frame is this far from the edges, and below the window's own buttons.
+priv const FRAME_SIDE: f32 = 22.0
+priv const FRAME_TOP: f32 = 38.0
+priv const FADE: f32 = 0.42
+/// With less motion.
+priv const SHORT_FADE: f32 = 0.18
+
+/// Lies over all of the window while the new version is unpacked and takes over.
+priv fn draw_veil(app: shrike.state.App, mut v: ui.View<Msg>) {
+    let look = app.look()
+    let light = look.light
+    let wish = app.scrollbar.wish
+    let fade = if wish.still { SHORT_FADE } else { FADE }
+    let (rgb, alpha) = (if light { 0xFAFAF8u32 } else { 0x18181Au32 }, if wish.contrast { 1.0f32 } else { 0.88f32 })
+    let veil = ui.Style { overlay: true, bg: .Some(shade(rgb, alpha)), fade_enter: true, transition: .Curve(motion.Spring { duration: fade, bounce: 0.0 }) }
+    let (w, h) = (v.vp().w, v.vp().h)
+    v.stack("veil", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(veil) }) { mut v =>
+        // Nothing gets through to the page.
+        v.on_input(|move _ev| .Take)
+        v.describe(0u8, "Updating Shrike to ${app.updates.memory.version}")
+        v.col("edge", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: FRAME_SIDE, top: FRAME_TOP, right: FRAME_SIDE, bottom: FRAME_SIDE } }) { mut v =>
+            v.rect("frame", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { border_w: 1.0, border: .Some(hairline(light)), radius: 10.0 }) })
+        }
+        // On a plate of their own, so that the page does not show between them.
+        v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let plate = v.style(ui.Style { bg: .Some(bg(light)), radius: 10.0 })
+            v.col("words", ui.Box { w: .Hug, h: .Hug, gap: 14.0, align: .Center, pad: ui.Insets.xy(20.0, 18.0), style: plate }) { mut v => draw_progress(app, std.num.max(w - 2.0 * FRAME_SIDE - 40.0, 0.0), h, mut v) }
+        }
+    }
+}
+
+/// What the veil says, in `room` at most: what comes, how far it is and what is new.
+priv fn draw_progress(app: shrike.state.App, room: f32, h: f32, mut v: ui.View<Msg>) {
+    let look = app.look()
+    let light = look.light
+    let font = bar_font(look, 12.0)
+    let quiet = v.style(ui.Style { color: .Some(muted(light)), font })
+    let cells = cells_in(room, font, mut v)
+    let name = if app.has_wordmark { ui.Font.sized(if room < 320.0 { 18.0 } else { 26.0 }, WORDMARK) } else { mono_font(shrike.blocks.RunStyle { bold: true }, look, 18.0) }
+    v.text("title", "Updating to ${app.updates.memory.version}", v.style(ui.Style { color: .Some(strong(light)), font: name }))
+    let n = app.files.count({ f => f.doc.file.path is .Some(_) })
+    if n > 0 { v.text("files", ui.tokens.fit(if n == 1 { "Keeping your open file" } else { "Keeping your ${n} open files" }, cells, .Right), quiet) }
+    let track = std.num.min(TRACK_W, room)
+    let done = v.spring("done", app.updates.percent.to_f32() / 100.0, motion.SETTLE)
+    v.row("track", ui.Box { w: .Fixed(track), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(if light { shade(0x161618, 0.14) } else { shade(0xF0F0ED, 0.14) }), radius: 1.0 }) }) { mut v =>
+        v.rect("done", ui.Box { w: .Fixed(track * std.num.clamp(done, 0.0, 1.0)), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(link(light)), radius: 1.0 }) })
+    }
+    // They go first where there is little room.
+    if !app.updates.memory.notes.is_empty() && h > 330.0 { draw_notes(app.updates.memory.notes, std.num.min(NOTES_W, room), look, mut v) }
+    v.text("step", ui.tokens.fit(app.updates.step_name(), cells, .Right), quiet)
+}
+
+/// What is new, in a line each.
+priv fn draw_notes(notes: Vec<str>, width: f32, look: shrike.state.Look, mut v: ui.View<Msg>) {
+    let font = bar_font(look, 12.0)
+    let line = v.style(ui.Style { bg: .Some(hairline(look.light)) })
+    v.col("notes", ui.Box { w: .Fixed(width), h: .Hug, gap: 6.0 }) { mut v =>
+        v.rect("above", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
+        let cells = cells_in(width, font, mut v)
+        for i in 0..notes.len() {
+            v.row_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                v.text("dot", "· ", v.style(ui.Style { color: .Some(link(look.light)), font }))
+                v.text("note", ui.tokens.fit(notes[i], std.num.max(cells, 2) - 2, .Right), v.style(ui.Style { color: .Some(muted(look.light)), font }))
+            }
+        }
+        v.rect("below", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
+    }
+}

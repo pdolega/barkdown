@@ -32,7 +32,7 @@ extern service Mac {
     fn listen(name: [u8]) -> bool = "shrike_listen"
     /// What was asked for since the last time: in the menu bar 1 for About, 2 for
     /// Settings…, 4 for Reload Configuration, 8 for Jump to Heading…, 16 for Keyboard
-    /// Shortcuts; 32 when another launch, or Finder, has called.
+    /// Shortcuts, 64 for Check for Updates…; 32 when another launch, or Finder, has called.
     fn asked() -> u32 = "shrike_asked"
     /// How many bytes of paths they gave.
     fn handed_len() -> u64 = "shrike_handed_len"
@@ -59,29 +59,40 @@ extern service Mac {
 }
 
 pub fn main() {
-    provide { Mac, std.sys.SystemEnv, std.sys.SystemFs, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } { start() }
+    provide { Mac, Updater, MacCourier, std.sys.SystemEnv, std.sys.SystemFs, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } { if !Updater.run_installer() { start() } }
 }
 
 /// Hands the files to the Shrike that is running, or becomes that one.
-priv fn start() needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
+priv fn start() needs { Mac, Courier, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
     let home = std.sys.Env.var("HOME") ?? ""
     let config = shrike.config.location(home, std.sys.Env.var("XDG_CONFIG_HOME") ?? "")
     // Flags (macOS adds `-psn_...`) are skipped. Links and pictures in a file are
     // relative to it, so its path is one from the root.
-    let paths = std.os.args().filter { a => !a.is_empty() && !a.starts_with("-") }.map { p => if p.starts_with("/") { p.clone() } else { std.sys.Fs.resolve(p) ?? p.clone() } }
+    let args = std.os.args()
+    let app = start_page()
+    let build = text_from(BUILD_INFO) { mut out => Mac.build_info(mut out) }
+    app.build = shrike.state.build_lines(build)
+    ready_updates(mut app, build, home, config)
+    let session = read_session(app, args)
+    let paths = args.filter { a => !a.is_empty() && !a.starts_with("-") }.map { p => if p.starts_with("/") { p.clone() } else { std.sys.Fs.resolve(p) ?? p.clone() } }
+    // First what was open before an update, in the same order.
+    if session is .Some(s) {
+        let all = [f.path.clone() for f in s.files]
+        for p in paths { if !all.contains(p) { all.push(p.clone()) } }
+        paths = move all
+    }
     let packed = std.bytes.of_str(std.text.join(["${p}\0" for p in paths], ""))
     // One for each config: another config is another setup, with its own window.
     let name = std.bytes.of_str("local.shrike.${shrike.paths.short_hash(config)}")
-    if Mac.hand_over(name, packed) || Mac.detach() { return }
     // Two started at once: the other one was faster.
-    if !Mac.listen(name) && Mac.hand_over(name, packed) { return }
+    if Mac.hand_over(name, packed) || !Mac.listen(name) && Mac.hand_over(name, packed) { return arrive_elsewhere(mut app, args) }
+    if Mac.detach() { return }
     Mac.find_assets()
-    let app = start_page()
     app.home = home
-    app.build = shrike.state.build_lines(text_from(BUILD_INFO) { mut out => Mac.build_info(mut out) })
     // Without a home folder there is no place for the settings.
     app.configure(shrike.config.load(config), if config.starts_with("/") { config } else { "" })
     if !paths.is_empty() { open_all(mut app, paths) }
+    arrive(mut app, args, session)
     run(move app, name)
 }
 

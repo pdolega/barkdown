@@ -29,6 +29,8 @@ pub enum Command {
     CycleWidth
     /// Is in the application menu, see `mac.m`.
     About
+    /// So is this.
+    CheckForUpdates
     /// The page that lists all of these. In the application menu, too.
     KeyboardShortcuts
 }
@@ -53,7 +55,7 @@ pub struct Chord { pub key: ui.KeyIn, pub mods: ui.Mods }
 /// Every command: what it is called in the config file, in the command palette and on
 /// the page of shortcuts, and its keys until the user sets others. The palette keeps
 /// this order.
-priv const COMMANDS: [(Command, str, str, str, str); 24] = [
+priv const COMMANDS: [(Command, str, str, str, str); 25] = [
     (.NewFile, "new_file", "New File", "New file", "cmd+n")
     (.OpenFile, "open_file", "Open File…", "Open…", "cmd+o")
     (.Save, "save", "Save", "Save", "cmd+s")
@@ -78,6 +80,7 @@ priv const COMMANDS: [(Command, str, str, str, str); 24] = [
     (.KeyboardShortcuts, "keyboard_shortcuts", "Keyboard Shortcuts", "Keyboard shortcuts", "cmd+/")
     // Only the palette names these: they cannot have a shortcut.
     (.CycleWidth, "", "Change Text Width", "", "")
+    (.CheckForUpdates, "", "Check for Updates", "", "")
     (.About, "", "About Shrike", "", "")
 ]
 

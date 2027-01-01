@@ -55,6 +55,14 @@ Each folder is one namespace (`shrike.<folder>`). A module only uses the ones ab
 
 What Blood's `ui` package does not offer on macOS is in `app/mac.m`: the added menu items, one window for all files, dropped files, and what the user has set in System Settings. `app/main.blood` declares its functions, all named `shrike_*`.
 
+### Updates
+
+`app/updates.blood` takes one step each turn of the loop: ask GitHub, fetch the three files of the newest release, check them, and after the user's click unpack the app and have it take over. What is decided on the way is in `state/updates.blood`, and all it needs of the Mac goes through `Courier`, for which the tests have one of their own. `app/updates.m` does the rest: the transfers, the checks and changing places.
+
+- The app takes only what is signed with the key whose public half is in `app/update_key.h`. The signature is checked by [Monocypher](https://monocypher.org) 4.0.3 in `app/monocypher`, whose files are kept as they come.
+- The running app cannot replace itself, so it starts its own program once more as an installer. That waits for it to end, lets both apps change places and starts the new one. The old one goes only when the new one has said that its window is up; otherwise it comes back.
+- Only a released build looks for updates, so a build of your own never replaces itself.
+
 ## Where new things go
 
 - **A command**: a line in `Command`, one in the table under it for its names and its shortcut (`config/shortcuts.blood`), its place on the page of shortcuts if it has one (`shortcut_groups` in `view/shortcuts.blood`), and what it does in `app/commands.blood`.
@@ -106,16 +114,19 @@ Pull requests are squashed, so the title of a pull request becomes the commit. I
 Versions follow [SemVer](https://semver.org), as Blood's own packages do. [release-please](https://github.com/googleapis/release-please) keeps a pull request open with the next version in `package.blood` and the new part of `CHANGELOG.md`.
 
 1. Merge that pull request. This makes the tag, like `v0.3.0`, and a draft release that only maintainers see.
-2. Go to **Actions → Release → Run workflow** and click **Run workflow**, or run `gh workflow run release.yml`. It takes the draft, checks, lints and tests its tag, packs the app with `./bundle.sh zip`, attaches the zip and its SHA-256, and publishes the release.
+2. Go to **Actions → Release → Run workflow** and click **Run workflow**, or run `gh workflow run release.yml`. It takes the draft, checks, lints and tests its tag, packs the app with `./bundle.sh zip`, signs the zip, attaches it with its SHA-256 and its signature, and publishes the release.
 3. Try the zip as a stranger would: download it in a browser, so that macOS checks it.
 
 Until the job is through, "latest release" stays the previous one, so nobody finds a release without an app. If it fails, the draft stays: run it again. With several drafts, give it the tag of the one you mean.
 
-Shrike calls itself a released build only when it is packed from the version's tag with nothing changed. The job publishes nothing else. By hand it is the same: check out the tag, `blood lint`, `blood test`, `./bundle.sh zip`, then `gh release upload` and publish the draft.
+Shrike calls itself a released build only when it is packed from the version's tag with nothing changed. The job publishes nothing else. By hand it is the same: check out the tag, `blood lint`, `blood test`, `./bundle.sh zip`, `shasum -a 256 <zip> > <zip>.sha256`, `./sign-update.sh <zip>`, then `gh release upload` all three files and publish the draft.
 
-A repository needs this once, for release-please to work:
+Without the signature, `<zip>.sig`, installed copies do not see the release as an update. `sign-update.sh` reads the private key from `SHRIKE_UPDATE_SIGNING_KEY` and refuses one that does not belong to `app/update_key.h`.
+
+A repository needs this once:
 
 - **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** is on.
+- The secret `SHRIKE_UPDATE_SIGNING_KEY` has the private key for updates: 64 hex digits, as `openssl rand -hex 32` makes them. `./sign-update.sh public` prints the public half for `app/update_key.h`. Keep a copy, because GitHub does not show it again. With another key, every copy that is installed by then refuses all later updates.
 - The tag of the version in `.release-please-manifest.json` exists, so that the next changelog starts after it.
 
 The checks of release-please's own pull request wait until you approve them in it, because GitHub holds what its token starts.

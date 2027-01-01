@@ -32,7 +32,7 @@ priv fn go_on_leaving(mut app: shrike.state.App) needs { std.sys.Fs } {
             let shifts = if app.files[ix].doc.file.dirty && app.trail.has(id) { app.files[ix].doc.shifts_to_file() } else { [] }
             app.remove(ix, shifts)
         }
-        .None => app.quit = true
+        .None => if leaving.for_update { app.updates.lower_veil() } else { app.quit = true }
     }
 }
 

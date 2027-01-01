@@ -23,6 +23,10 @@ pub fn Measure.name(m: Measure) -> str {
     match m { .Auto => "auto", .Narrow => "narrow", .Wide => "wide", .Full => "full" }
 }
 
+/// New versions come by themselves, are only pointed out, or are not looked for.
+@derive(Copy, Eq, Show)
+pub enum Updating { On, Notify, Off }
+
 /// Every setting. What the user changes in the window is changed here.
 pub struct Config {
     pub light: bool = false
@@ -40,6 +44,9 @@ pub struct Config {
     pub sidebar_width: Option<u64> = .None
     /// Edits are saved when the user moves on to another file or another app.
     pub autosave: bool = true
+    /// Newer versions of Shrike, and how many hours are between two looks for one.
+    pub updates: Updating = .On
+    pub update_hours: u64 = 3
     pub shortcuts: Vec<Shortcut> = default_shortcuts()
     /// What was wrong in the file, one sentence each.
     pub problems: Vec<str> = []
@@ -99,7 +106,7 @@ pub fn parse(text: str) -> Config {
 
 /// The settings and what each can be, in the order they are added to the file.
 /// A new one also has its field in `Config`, and its line in `set` and `value`.
-priv const SETTINGS: [(str, str); 9] = [
+priv const SETTINGS: [(str, str); 11] = [
     ("theme", "dark or light")
     ("font", "mono or serif")
     ("width", "auto, narrow, wide or full")
@@ -109,6 +116,8 @@ priv const SETTINGS: [(str, str); 9] = [
     ("sidebar_width", "a number from 100 to 2000")
     ("tabs", "on or off")
     ("autosave", "on or off")
+    ("auto_update", "on, notify or off")
+    ("update_interval_hours", "a number from 1 to 168")
 ]
 
 /// Sets one of these; `.None` when it cannot be `value`.
@@ -124,6 +133,8 @@ priv fn Config.set(mut c: Config, name: str, value: str) -> Option<()> {
         "sidebar_width" => c.sidebar_width = .Some(number(value, MIN_SIDEBAR, MAX_SIDEBAR)?)
         "tabs" => c.tabs = is_on(word)?
         "autosave" => c.autosave = is_on(word)?
+        "auto_update" => c.updates = if word == "notify" { .Notify } else if is_on(word)? { .On } else { .Off }
+        "update_interval_hours" => c.update_hours = number(value, 1, 168)?
         _ => return .None
     }
     .Some(())
@@ -141,6 +152,8 @@ pub fn Config.value(c: Config, name: str) -> str {
         "sidebar_width" => if c.sidebar_width is .Some(w) { "${w}" } else { "" }
         "tabs" => on_off(c.tabs)
         "autosave" => on_off(c.autosave)
+        "auto_update" => match c.updates { .On => "on", .Notify => "notify", .Off => "off" }
+        "update_interval_hours" => "${c.update_hours}"
         _ => ""
     }
 }

@@ -67,6 +67,8 @@ pub struct App {
     pub free_pictures: Vec<ui.ImageId> = []
     /// Closing or quitting, held up by text that is not saved.
     pub leaving: Option<Leaving> = .None
+    /// A newer version, and how far that is.
+    pub updates: Updates = Updates {}
     /// Everything is safe: the window may go.
     pub quit: bool = false
     /// The id the next file gets.
@@ -106,6 +108,8 @@ pub struct Leaving {
     /// Files the user gave up, with the version of the text that was given up:
     /// what is typed later is not. The text goes only once the window does.
     pub dropped: Vec<(u64, u64)> = []
+    /// Quitting for an update, which starts the app again.
+    pub for_update: bool = false
 }
 
 /// Closes whatever lies over the page; only one box does at a time.

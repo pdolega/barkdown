@@ -1,0 +1,102 @@
+// What is decided about updates without the Mac: versions, answers, pauses, the session.
+namespace shrike.tests
+
+fn is_newer(a: str, b: str) -> bool {
+    let .Some(x) = shrike.state.Version.parse(a) else { return false }
+    let .Some(y) = shrike.state.Version.parse(b) else { return false }
+    x.is_after(y)
+}
+
+test "versions compare by number, and only whole releases are any" {
+    assert is_newer("v0.4.0", "0.3.0") && is_newer("0.10.0", "0.9.9") && is_newer("1.0.0", "0.99.99") && is_newer("0.4.1", "v0.4.0")
+    assert !is_newer("0.4.0", "0.4.0") && !is_newer("0.3.9", "0.4.0") && !is_newer("0.9.9", "0.10.0")
+    for wrong in ["", "v", "1.2", "1.2.3.4", "1.2.3-rc.1", "1.2.x", "1..3", "+1.2.3", "1.2.3 ", "vv1.2.3", "99999999999999999999.0.0"] { assert shrike.state.Version.parse(wrong) is .None }
+}
+test "only a released build has a version to update from" {
+    assert shrike.state.released_version("yes|0.4.0|61|abc|2026-09-01") is .Some(v) && v.text() == "0.4.0"
+    for other in ["no|0.4.0|61|abc|2026-09-01", "", "yes|0.4.0", "yes||61|abc|2026-09-01"] { assert shrike.state.released_version(other) is .None }
+}
+
+/// What GitHub answers about release `tag` with these files and this text.
+fn release_json(tag: str, files: Vec<str>, body: str = "", more: str = "") -> str {
+    let assets = std.text.join(["{\"name\":\"${f}\",\"size\":1}" for f in files], ",")
+    "{\"tag_name\":\"${tag}\",\"draft\":false,${more}\"assets\":[${assets}],\"body\":\"${body}\"}"
+}
+fn files_of(version: str) -> Vec<str> { ["Shrike-${version}.zip", "Shrike-${version}.zip.sha256", "Shrike-${version}.zip.sig"] }
+
+test "a release counts only with the app, its checksum and its signature" {
+    assert shrike.state.Release.parse(release_json("v0.5.0", files_of("0.5.0"))) is .Some(r) && r.is_whole && r.version.text() == "0.5.0"
+    for i in 0..3 {
+        let files = files_of("0.5.0")
+        let _ = files.try_remove(i)
+        assert shrike.state.Release.parse(release_json("v0.5.0", files)) is .Some(r) && !r.is_whole
+    }
+    // The files of another version do not stand in.
+    assert shrike.state.Release.parse(release_json("v0.5.0", files_of("0.4.0"))) is .Some(r) && !r.is_whole
+    assert shrike.state.Release.parse(release_json("v0.5.0", [], "", "\"prerelease\":true,")) is .None
+    assert shrike.state.Release.parse(release_json("nightly", [])) is .None
+    for wrong in ["", "<html>", "{}", "[]", "{\"tag_name\":5}"] { assert shrike.state.Release.parse(wrong) is .None }
+}
+test "the notes are the first three points without their links" {
+    let body = "## [0.5.0](https://x/y) (2026-10-01)\n\n\n### Features\n\n* add a **command palette** with `Cmd+K` ([#26](https://x/26)) ([1f248cc](https://x/1f))\n* open [links](https://x) in place\n\n### Bug Fixes\n\n- keep the caret\n* a fourth one\n"
+    assert std.text.join(shrike.state.notes_of(body), "|") == "add a command palette with Cmd+K|open links in place|keep the caret"
+    assert shrike.state.notes_of("Nothing to list here.").is_empty() && shrike.state.notes_of("*\n* ").is_empty()
+}
+
+const NOON: u64 = 1_800_000_000
+
+test "a look is due after the hours that were set, also when the clock went back" {
+    let m = shrike.state.UpdateMemory {}
+    assert m.is_due(NOON, 3)
+    m.answered(NOON)
+    let hour = shrike.state.HOUR
+    assert !m.is_due(NOON, 3) && !m.is_due(NOON + 3 * hour - 1, 3) && m.is_due(NOON + 3 * hour, 3)
+    assert m.is_due(NOON + hour, 1) && !m.is_due(NOON + 100 * hour, 168) && m.is_due(NOON - 1, 3)
+}
+test "after trouble it waits longer each time, and as long as GitHub wants" {
+    let m = shrike.state.UpdateMemory {}
+    let minute = shrike.state.MINUTE
+    for wait in [30 * minute, 60 * minute, 180 * minute, 360 * minute, 360 * minute] {
+        m.stumbled(NOON)
+        assert !m.is_due(NOON + wait - 1, 1) && m.is_due(NOON + wait, 168)
+    }
+    m.answered(NOON)
+    assert m.failures == 0 && !m.is_due(NOON, 1)
+    // Never less than half an hour, and never more than a day.
+    for (wanted, waits) in [(10u64, 30 * minute), (90 * minute, 90 * minute), (1_000_000_000, 24 * 60 * minute)] {
+        m.answered(NOON)
+        m.stumbled(NOON, wanted)
+        assert m.wait_until == NOON + waits
+    }
+    // The clock was years ahead.
+    assert m.is_due(NOON - 1_000_000_000, 3)
+}
+test "what is kept between starts survives, and a field that is missing has its default" {
+    let m = shrike.state.UpdateMemory { etag: "W/\"a\"", checked: 5, version: "0.5.0", notes: ["one"], refused: ["0.4.9"] }
+    let back = std.json.decode<shrike.state.UpdateMemory>(std.json.encode(m))?
+    assert back.etag == m.etag && back.checked == 5 && back.version == "0.5.0" && back.notes == m.notes && back.refused == m.refused
+    let old = std.json.decode<shrike.state.UpdateMemory>("{\"etag\":\"x\"}")?
+    assert old.etag == "x" && old.failures == 0
+}
+test "a session is for the start it was made for, and not for long" {
+    let app = showing("one")
+    app.updates.memory.version = "0.5.0"
+    let text = std.json.encode(app.session("secret", NOON))
+    assert shrike.state.Session.parse(text, "secret", NOON + 10) is .Some(s) && s.to == "0.5.0" && s.files.is_empty()
+    assert shrike.state.Session.parse(text, "other", NOON + 10) is .None && shrike.state.Session.parse(text, "", NOON) is .None
+    assert shrike.state.Session.parse(text, "secret", NOON + shrike.state.SESSION_AGE + 1) is .None && shrike.state.Session.parse(text, "secret", NOON - 1) is .None
+    assert shrike.state.Session.parse("{", "secret", NOON) is .None
+}
+test "updates are set in the config file" {
+    let c = shrike.config.parse("auto_update = notify\nupdate_interval_hours = 24")
+    assert c.problems.is_empty() && c.updates == .Notify && c.update_hours == 24
+    let standard = shrike.config.parse("")
+    assert standard.updates == .On && standard.update_hours == 3
+    assert shrike.config.parse("auto_update = off").updates == .Off && shrike.config.parse("auto_update = ON").updates == .On
+    for (line, says) in [("auto_update = maybe", "on, notify or off"), ("update_interval_hours = 0", "1 to 168"), ("update_interval_hours = 169", "1 to 168"), ("update_interval_hours = 1.5", "1 to 168")] {
+        let wrong = shrike.config.parse(line)
+        assert wrong.problems.len() == 1 && wrong.problems[0].contains(says) && wrong.updates == .On && wrong.update_hours == 3
+    }
+    // And goes back in there the same way.
+    assert c.value("auto_update") == "notify" && c.value("update_interval_hours") == "24" && standard.value("auto_update") == "on"
+}

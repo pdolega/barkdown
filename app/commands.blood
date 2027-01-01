@@ -46,6 +46,7 @@ priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, m
         .ZoomIn => app.config.zoom_by(ZOOM_STEP)
         .ZoomOut => app.config.zoom_by(-ZOOM_STEP)
         .ZoomReset => app.config.zoom = 100
+        .CheckForUpdates => app.updates.wish = .Some(.Check)
     }
     // A box that has just opened gets the keyboard. For one that has it, asking would
     // lose the caret.

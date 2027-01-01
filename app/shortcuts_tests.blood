@@ -306,10 +306,10 @@ test "the item in the menu bar shows the shortcut as it is in the config" {
         for (config, shows) in [("", "cmd+/"), ("keyboard_shortcuts = f1", "F704"), ("keyboard_shortcuts = none", ""), ("find = cmd+/", ""), ("keyboard_shortcuts = ctrl+opt+left", "ctrl+opt+F702")] {
             let raw = std.bytes.Bytes.zeroed(500)
             let out: [u8] = raw.slice_mut(0, 500)
-            let len = AppMenu.choose(4, std.bytes.of_str(shrike.config.parse(config).keys_text(.KeyboardShortcuts)), mut out)
+            let len = AppMenu.choose(5, std.bytes.of_str(shrike.config.parse(config).keys_text(.KeyboardShortcuts)), mut out)
             let menu = std.text.from_utf8_slice(raw.view_of()[0..len]) ?? ""
             assert menu.contains("Reload Configuration choose: cmd+\nKeyboard Shortcuts choose: ")
-            let line = menu.split("\n")[4].clone()
+            let line = menu.split("\n")[5].clone()
             std.test.assert_eq(config, line.replace("Keyboard Shortcuts choose: ", ""), shows)
             assert shrike.app.Mac.asked() == 16 && shrike.app.Mac.asked() == 0
         }
@@ -324,7 +324,7 @@ test "the page is there in the turn after it is chosen in the menu, with the key
         for shown in [true, false] {
             let raw = std.bytes.Bytes.zeroed(1)
             let out: [u8] = raw.slice_mut(0, 1)
-            let _ = AppMenu.choose(4, std.bytes.of_str(""), mut out)
+            let _ = AppMenu.choose(5, std.bytes.of_str(""), mut out)
             shrike.app.take_calls(mut h.r, mut h.app, mut t)
             // Typed before it has the keyboard: not into the text that it covers.
             if shown { shrike.app.on(mut h.app, .Edit(.Typed { text: "x" }), mut ui.Cmds.new<shrike.view.Msg>()) }
@@ -338,7 +338,7 @@ test "the menu bar follows the config, each item with its own keys" {
     provide { shrike.app.Mac, AppMenu } {
         let raw = std.bytes.Bytes.zeroed(500)
         let out: [u8] = raw.slice_mut(0, 500)
-        let _ = AppMenu.choose(4, std.bytes.of_str(""), mut out)
+        let _ = AppMenu.choose(5, std.bytes.of_str(""), mut out)
         let _ = AppMenu.choose_headings(std.bytes.of_str(""), mut out)
         let _ = shrike.app.Mac.asked()
         let app = showing("one")
@@ -370,7 +370,7 @@ test "what is typed right after the page closes goes into the text" {
             if way == "menu" {
                 let raw = std.bytes.Bytes.zeroed(1)
                 let out: [u8] = raw.slice_mut(0, 1)
-                let _ = AppMenu.choose(4, std.bytes.of_str(""), mut out)
+                let _ = AppMenu.choose(5, std.bytes.of_str(""), mut out)
                 shrike.app.take_calls(mut h.r, mut h.app, mut t)
             } else if way == "keys" { put(mut h, ui.engine.EV_KEY, 47, 0, 1) } else { put(mut h, ui.engine.EV_KEY, 27, 0) }
             put(mut h, ui.engine.EV_TEXT, 0, 120)
