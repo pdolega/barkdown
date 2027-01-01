@@ -582,6 +582,44 @@ void shrike_mark_input(uint64_t host, uint32_t kind, uint32_t mark, bool at_once
     if (try_keys >= 0) hand_over(host);
 }
 
+// What goes behind all input each time the window fetches that. `ui` empties the queue of macOS,
+// has AppKit update its windows, which tells us, and only then hands on a part of what it has.
+enum { DRAINED = 0x40000000, DRAINED_IDS = 16, MOST_A_TIME = 3 };
+static uint64_t watched;
+static uint32_t watched_kind, last_drained;
+static int put_count;
+static bool lost;
+
+static void put_drained(void) {
+    last_drained = (last_drained + 1) % DRAINED_IDS;
+    // A menu or the edge of the window may keep the app in there. Then the number never comes.
+    if (++put_count > MOST_A_TIME) return;
+    // The window's queue refuses it only when it is full.
+    if (!blood_ui_post_event(watched, watched_kind, 0, (int32_t)(DRAINED + last_drained), 0)) lost = true;
+    // That also wakes the app, which is awake: without this it would never rest.
+    if (app_window) while ([NSApp nextEventMatchingMask:NSEventMaskApplicationDefined untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES]) {}
+}
+
+void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on) {
+    static id listener = nil;
+    watched = is_on ? host : 0;
+    watched_kind = kind;
+    put_count = 0;
+    if (!is_on) return;
+    // There is no window that macOS has input for in the tests.
+    if (!app_window) put_drained();
+    else if (!listener) listener = [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidUpdateNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+        (void)n;
+        if (watched) put_drained();
+    }];
+}
+uint32_t shrike_last_drained(void) { return last_drained; }
+bool shrike_take_lost(void) {
+    bool was = lost;
+    lost = false;
+    return was;
+}
+
 // There is no window in the tests, but they may press Escape.
 static bool has_escape;
 bool shrike_has_press(void) {

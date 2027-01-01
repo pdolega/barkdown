@@ -81,6 +81,8 @@ pub struct App {
     pub ai_early_mark: u32 = 0
     pub ai_press_mark: u32 = 0
     pub ai_wait_mark: u32 = 0
+    /// The last number that came from `Mac.watch_input` since the request began to wait.
+    pub ai_drained: Option<u32> = .None
     /// The pointer is down on the arrow.
     pub ai_hold: bool = false
     /// It was let go there: that sends once the mark comes. What was typed or composed with it

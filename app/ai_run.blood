@@ -33,10 +33,10 @@ priv const TIMED_OUT: u32 = 3
 priv const TOO_MUCH: u32 = 4
 priv const CHANGED: u32 = 7
 
-/// What is known of the window's queue: the last mark that was put there, whether that was in
-/// this turn, and whether something that came out of it has to wait.
+/// What is known of the window's queue: the last mark that was put there, whether all that
+/// macOS had in this turn has come, and whether something that came out of it has to wait.
 @derive(Copy)
-struct Waiting { mark: u32, is_now: bool, is_held: bool }
+struct Waiting { mark: u32, is_all: bool, is_held: bool }
 
 /// How much a program may write, in bytes: an answer, or the models that it knows.
 priv const MOST_OUTPUT: u64 = 1024 * 1024
@@ -118,15 +118,14 @@ fn tend_ai(mut app: shrike.state.App, mut run: AiRun, input: Waiting) -> bool ne
         app.break_ai_edit(shrike.ai.Problem.TimedOut.text(program.provider, app.config.ai.timeout))
         return true
     }
-    // The user may have ended it, which waits in the window's queue. What came since the mark
-    // was put there is not seen yet, so that has to be in this turn.
+    // The user may have ended it, which waits in the window's queue.
     if run.after is .Some(after) {
         if input.is_held || app.ai_caught < after || app.ai_caught < input.mark { return false }
     }
     // So may another program. That may take a while to read, and the page to draw.
-    if run.after is .None || input.is_now { look_again(mut app) }
+    if run.after is .None || input.is_all { look_again(mut app) }
     if app.ai_edit is .None { return true }
-    if run.after is .None || !input.is_now || Mac.has_press() {
+    if run.after is .None || !input.is_all || Mac.has_press() {
         run.after = .Some(app.wait_for_input())
         return false
     }

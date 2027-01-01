@@ -86,6 +86,7 @@ pub fn App.awaits_mark(app: App) -> bool { app.ai_early || app.ai_press || app.a
 pub fn App.wait_for_input(mut app: App) -> u32 {
     app.ai_mark += 1
     app.ai_wait_mark = app.ai_mark
+    app.ai_drained = .None
     app.ai_mark
 }
 

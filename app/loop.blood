@@ -4,12 +4,6 @@ namespace shrike.app
 /// How often to look whether another program changed the file, though nobody
 /// touches the window.
 priv const LOOK_EVERY_NS: u64 = 1_000_000_000
-/// How soon behind the mark the input has to be fetched so that nothing else is in between.
-priv const PROMPT_NS: u64 = 100_000_000
-/// For how long the app may do something else before input may be lost, and what counts for
-/// that.
-priv const STANDSTILL_NS: u64 = 2_000_000_000
-priv const SLOW_NS: u64 = 500_000_000
 
 /// In how many turns everything that fits into the window's queue comes, and one more.
 priv const QUEUE_TURNS: u64 = 6
@@ -41,13 +35,8 @@ struct Turn {
     shown_mark: u32 = 0
     put_mark: u32 = 0
     since_mark: u64 = 0
-    /// That was in this turn.
-    is_put: bool = false
-    /// When that was, and when the input was fetched the last time, by `Mac.run_now`.
-    put_at: u64 = 0
-    polled_at: u64 = 0
-    /// For how long the app did something else lately while there was input.
-    stood_still: u64 = 0
+    /// The window had no room for some input, and what it had room for comes in so many turns.
+    lost_for: u64 = 0
     /// For which one the page was asked to be drawn.
     asked_mark: u32 = 0
     /// For how many turns in a row input has waited as the prompt moved.
@@ -160,7 +149,6 @@ fn load_fonts(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrik
 
 /// Draws and routes everything pending. True when the app was asked to quit.
 fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) -> bool needs { Mac, ui.WindowHost } {
-    t.is_put = false
     // What was pressed there has come.
     if app.forget_places() { redraw(mut r) }
     let step = r.begin_pre_shell()
@@ -192,11 +180,9 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 }
                 // A press may take the keyboard from the field before anybody hears of that.
                 with_scene(mut r) { mut w => note_composing(w, mut app, false) }
-                heed_standstill(mut r, mut app, mut t)
+                heed_lost(mut r, mut app, mut t)
+                Mac.watch_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, app.ai_edit is .Some(_))
                 step = r.poll_and_begin_route()
-                t.polled_at = Mac.run_now()
-                // More may have come than the window hands on at once.
-                if t.polled_at - t.put_at > PROMPT_NS { t.is_put = false }
             }
             .Draw { .. } => {
                 with_scene(mut r) { mut w =>
@@ -282,20 +268,13 @@ priv fn has_moved_prompt(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut
 /// Whether input waits in this turn as the prompt has moved.
 priv fn Turn.waits_for_move(t: Turn) -> bool { t.moves > 0 && t.moves < QUEUE_TURNS }
 
-/// The window has no room for all that comes while the app stands still for long, be that at
-/// once or again and again, and does not tell what it dropped. That may have been to end the
-/// request.
-priv fn heed_standstill(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac } {
-    let since = if t.polled_at == 0 { 0 } else { Mac.run_now() - t.polled_at }
-    if since < SLOW_NS && t.stood_still == 0 { return }
-    if !(app.ai_edit is .Some(p) && p.asked is .Some(_)) || !Mac.has_press() {
-        t.stood_still = 0
-        return
-    }
-    // A turn that is a bit faster does not make up for the others.
-    if since >= SLOW_NS { t.stood_still += since }
-    if t.stood_still < STANDSTILL_NS { return }
-    t.stood_still = 0
+/// Input may be lost while the app stands still, as the window has room for so much only. That
+/// may have been to end the request.
+priv fn heed_lost(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac } {
+    // What starts a request may come only now, too, with what was lost behind it.
+    if Mac.take_lost() { t.lost_for = QUEUE_TURNS } else if t.lost_for > 0 { t.lost_for -= 1 }
+    if t.lost_for == 0 || !(app.ai_edit is .Some(p) && p.asked is .Some(_)) { return }
+    t.lost_for = 0
     app.break_ai_edit("Shrike was busy and may have missed a key. Press Enter to retry.")
     redraw(mut r)
 }
@@ -310,9 +289,6 @@ priv fn put_mark(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike
     let is_again = t.put_mark == t.shown_mark
     if !app.awaits_mark() || t.shown_mark <= app.ai_caught || is_again && t.since_mark < QUEUE_TURNS { return }
     t.put_mark = t.shown_mark
-    // One that is put again did not wait for what macOS still has.
-    t.is_put = !is_again
-    t.put_at = Mac.run_now()
     t.since_mark = 0
     Mac.mark_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, t.shown_mark, is_again)
 }
@@ -422,7 +398,8 @@ fn format_count(n: u64, locale: str) -> str needs { Mac } {
 
 /// Goes on with the request to rewrite text, if there is one.
 fn finish_ai(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn, now: u64) needs { Mac, std.sys.Fs } {
-    let is_news = tend_ai(mut app, mut t.ai, Waiting { mark: t.put_mark, is_now: t.is_put, is_held: t.is_held })
+    let is_all = app.ai_drained == .Some(Mac.last_drained())
+    let is_news = tend_ai(mut app, mut t.ai, Waiting { mark: t.put_mark, is_all, is_held: t.is_held })
     if !drop_ai_note(mut app, mut t, now) && !is_news { return }
     t.laid_out = false
     redraw(mut r)

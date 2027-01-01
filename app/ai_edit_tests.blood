@@ -2098,10 +2098,9 @@ test "a click where the prompt just was cancels a request, also right behind the
 }
 test "Escape that comes right behind the mark ends a request, however much is ahead of it" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        // Before what, how many keys, and whether that is the second time that this mark is put:
-        // a full queue dropped it.
-        for is_sent in [false, true] { for (keys, is_again) in [(0u32, false), (30, false), (62, false), (64, false), (70, false), (130, false), (0, true), (70, true)] {
-            let what = "${is_sent} ${keys} ${is_again}"
+        // Before what, how many keys, and how long that takes.
+        for is_sent in [false, true] { for (keys, ms) in [(0u32, 0u32), (30, 0), (62, 0), (64, 0), (70, 0), (130, 0), (0, 120), (70, 120), (130, 120)] {
+            let what = "${is_sent} ${keys} ${ms}"
             let t = shrike.app.Turn {}
             let h = held_prompt("whole", mut t)?
             defer h.r.close()
@@ -2110,18 +2109,8 @@ test "Escape that comes right behind the mark ends a request, however much is ah
             wait_for_end()
             for _ in 0..20 { if t.ai.after is .None { turns(mut h, mut t, 1) } }
             assert t.ai.after is .Some(_)
-            if is_again {
-                for more in [255u64, 64] {
-                    for _ in 0..more { put_key(mut h, 63235, ui.engine.MOD_REPEAT) }
-                    turns(mut h, mut t, 1)
-                }
-                // That is so in the next turn.
-                for _ in 0..20 { if t.since_mark < 5 { turns(mut h, mut t, 1) } }
-            }
             std.test.assert_eq("${what} before", t.ai.next, steps)
-            std.test.assert_eq("${what} lost", t.put_mark > h.app.ai_caught && t.since_mark == 5, is_again)
-            // Then that alone has to do.
-            AiTool.hand_over(keys, if is_again { 0 } else { 120 })
+            AiTool.hand_over(keys, ms)
             turns(mut h, mut t, 20)
             std.test.assert_eq(what, h.app.file().doc.text, THREE)
             std.test.assert_eq(what, t.ai.next, steps)
@@ -2130,29 +2119,75 @@ test "Escape that comes right behind the mark ends a request, however much is ah
         } }
     }
 }
-test "a key that comes while the app stands still for long ends a request and keeps the draft" {
+/// So much input that comes while the app stands still: keys, or the wheel over the page.
+fn flood(mut h: Held, way: str, n: u64) needs { ui.WindowHost } {
+    for _ in 0..n {
+        if way == "keys" { put_key(mut h, 63235, ui.engine.MOD_REPEAT) } else {
+            put(mut h, ui.engine.EV_MOVE, 330 * 16, 95 * 16)
+            put(mut h, ui.engine.EV_SCROLL, 0, -16, ui.engine.WHEEL_PRECISE)
+        }
+    }
+}
+const BUSY: str = "whole: Shrike was busy and may have missed a key. Press Enter to retry."
+test "a request ends when the window has no room for what may be to end it" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for is_sent in [false, true] { for is_pressed in [false, true] {
-            let what = "${is_sent} ${is_pressed}"
+        // There is room for 255. What comes at once, or in each of some turns, of which each hands on 64.
+        for is_sent in [false, true] { for (way, n, times, is_lost) in [("keys", 200u64, 1u64, false), ("keys", 250, 1, false), ("keys", 260, 1, true), ("keys", 100, 4, false), ("keys", 100, 8, true), ("wheel", 90, 1, false), ("wheel", 130, 1, true), ("wheel", 70, 2, false), ("wheel", 70, 6, true)] {
+            let what = "${is_sent} ${way} ${n} ${times}"
             let t = shrike.app.Turn {}
             let h = held_prompt("whole", mut t)?
             defer h.r.close()
             if is_sent { wait_for_sending(mut h, mut t) }
             let steps = t.ai.next
             wait_for_end()
-            let _ = AiTool.nap(2100)
-            AiTool.escape(is_pressed)
-            turns(mut h, mut t, 1)
-            // The window may have dropped it.
-            AiTool.escape(false)
+            for _ in 0..20 { if t.ai.after is .None { turns(mut h, mut t, 1) } }
+            for k in 0..times {
+                flood(mut h, way, n)
+                if k + 1 == times { put_key(mut h, 27) }
+                turns(mut h, mut t, 1)
+            }
             turns(mut h, mut t, 20)
-            if is_pressed {
-                std.test.assert_eq(what, t.ai.next, steps)
-                std.test.assert_eq(what, h.app.file().doc.text, THREE)
-                std.test.assert_eq(what, if h.app.ai_edit is .Some(p) { "${p.draft}: ${p.problem}" } else { "" }, "whole: Shrike was busy and may have missed a key. Press Enter to retry.")
-            } else { std.test.assert_eq(what, t.ai.next > steps || h.app.file().doc.text.contains("TWO"), true) }
+            std.test.assert_eq(what, t.ai.next, steps)
+            std.test.assert_eq(what, h.app.file().doc.text, THREE)
+            std.test.assert_eq(what, if h.app.ai_edit is .Some(p) { "${p.draft}: ${p.problem}" } else { "" }, if is_lost { BUSY } else { "" })
             shrike.app.Mac.run_end_all()
         } }
+    }
+}
+test "what the window had no room for before does not end a request that starts later" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // Long before, and in the turn in which Return came.
+        for wait in [12u64, 0] {
+            let t = shrike.app.Turn {}
+            let h = held_prompt("fail", mut t)?
+            defer h.r.close()
+            wait_for_ai(mut h, mut t)
+            flood(mut h, "wheel", if wait > 0 { 200 } else { 50 })
+            turns(mut h, mut t, wait)
+            put_key(mut h, 13)
+            if wait == 0 { flood(mut h, "wheel", 200) }
+            // Return itself comes only with the second part of it.
+            turns(mut h, mut t, 4)
+            std.test.assert_eq("${wait}", h.app.ai_edit is .Some(p) && p.asked is .Some(_), wait > 0)
+            shrike.app.Mac.run_end_all()
+        }
+    }
+}
+test "an app that stands still goes on with a request when nothing is lost" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for has_keys in [false, true] {
+            let t = shrike.app.Turn {}
+            let h = held_prompt("whole", mut t)?
+            defer h.r.close()
+            for _ in 0..2 {
+                let _ = AiTool.nap(2100)
+                if has_keys { flood(mut h, "keys", 100) }
+                turns(mut h, mut t, 8)
+            }
+            wait_for_ai(mut h, mut t)
+            std.test.assert_eq("${has_keys}", h.app.file().doc.text.contains("TWO"), true)
+            shrike.app.Mac.run_end_all()
+        }
     }
 }
 test "what was pressed for a request that the app broke off does not send it again" {
@@ -2166,16 +2201,13 @@ test "what was pressed for a request that the app broke off does not send it aga
             turns(mut h, mut t, if is_sent { 12 } else { 0 })
             let steps = t.ai.next
             let at = seen_at(mut h, shrike.view.prompt_box()).0
-            // As if the app had stood still.
-            t.polled_at = 1
-            AiTool.escape(true)
+            // As if the window had had no room for something.
+            t.lost_for = 6
             for _ in 0..before { put_key(mut h, 63235, ui.engine.MOD_REPEAT) }
             if way == "ring" { click_point(mut h, at.x + at.w - 24.0, at.y + 21.0) }
             if way == "text" || way == "x" { put_text(mut h, "x") }
             if way == "return" || way == "text" { put_key(mut h, 13) }
-            turns(mut h, mut t, 1)
-            AiTool.escape(false)
-            turns(mut h, mut t, 12)
+            turns(mut h, mut t, 13)
             std.test.assert_eq(what, t.ai.next, steps)
             std.test.assert_eq(what, h.app.file().doc.text, THREE)
             std.test.assert_eq(what, if h.app.ai_edit is .Some(p) { p.asked is .None && p.draft.starts_with("slow") } else { false }, true)
@@ -2212,26 +2244,6 @@ test "what was pressed before the user could see that a request went wrong sends
             std.test.assert_eq("${way} again", t.ai.next > steps, true)
             shrike.app.Mac.run_end_all()
         } }
-    }
-}
-test "an app that stands still again and again with keys waiting ends a request" {
-    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        // With shorter ones between them, only such, and with a turn in which no key waits.
-        for way in ["long", "uneven", "short", "apart"] {
-            let t = shrike.app.Turn {}
-            let h = held_prompt("slow", mut t)?
-            defer h.r.close()
-            wait_for_sending(mut h, mut t)
-            turns(mut h, mut t, 4)
-            for k in 0..5u64 {
-                let _ = AiTool.nap(if way == "short" || way == "uneven" && k % 2 == 1 { 300 } else { 750 })
-                AiTool.escape(way != "apart" || k != 2)
-                turns(mut h, mut t, 1)
-            }
-            AiTool.escape(false)
-            std.test.assert_eq(way, h.app.ai_edit is .Some(p) && p.asked is .Some(_), way == "short" || way == "apart")
-            shrike.app.Mac.run_end_all()
-        }
     }
 }
 /// A request for a line of a long text, with what the page does meanwhile.
