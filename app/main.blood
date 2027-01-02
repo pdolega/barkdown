@@ -52,7 +52,7 @@ extern service Mac {
     /// With `at_once` nothing that still waits elsewhere comes before it.
     fn mark_input(window: u64, kind: u32, mark: u32, at_once: bool) = "shrike_mark_input"
     /// From now on each time that the window fetches what macOS has, an event of that `kind` goes
-    /// behind it, when `is_on`. When the number of the last one has come, so has everything.
+    /// behind it, when `is_on`. When the number of the last one has come, so has everything. 16 when it has none.
     fn watch_input(window: u64, kind: u32, is_on: bool) = "shrike_watch_input"
     fn last_drained() -> u32 = "shrike_last_drained"
     /// Whether the window had no room for it since the last time, and may have dropped input.

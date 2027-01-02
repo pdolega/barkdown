@@ -557,8 +557,11 @@ static bool waits(NSEventMask mask) {
     return [NSApp nextEventMatchingMask:mask untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO] != nil;
 }
 
-// For the tests: behind the next mark the app stands still, and so many keys and Escape come.
+// For the tests: the next time that input is fetched the app stands still, and so many keys and
+// Escape come. And how often AppKit updates the windows before that, each time.
 static int32_t try_keys = -1;
+static uint32_t try_updates;
+void shrike_try_updates(uint32_t n) { try_updates = n; }
 static uint32_t try_ms;
 void shrike_try_hand_over(uint32_t keys, uint32_t ms) {
     try_keys = (int32_t)keys;
@@ -579,23 +582,32 @@ void shrike_mark_input(uint64_t host, uint32_t kind, uint32_t mark, bool at_once
         if (!at_once && app_window && waits(INPUT)) queue_mark(host, kind, mark);
         else put_mark(host, kind, mark);
     }
-    if (try_keys >= 0) hand_over(host);
 }
 
 // What goes behind all input each time the window fetches that. `ui` empties the queue of macOS,
 // has AppKit update its windows, which tells us, and only then hands on a part of what it has.
-enum { DRAINED = 0x40000000, DRAINED_IDS = 16, MOST_A_TIME = 3 };
+// While the edge of the window is dragged, or a menu is open, there are many such updates in
+// one go. Only the last one counts, and nobody tells which that is.
+enum { DRAINED = 0x40000000, DRAINED_IDS = 16, MOST_IDS = 3, MOST_TICKS = 40, TICK = 1 };
 static uint64_t watched;
-static uint32_t watched_kind, last_drained;
-static int put_count;
+static uint32_t watched_kind, drained, last_drained = DRAINED_IDS;
+static int update_count;
 static bool lost;
 
 static void put_drained(void) {
-    last_drained = (last_drained + 1) % DRAINED_IDS;
-    // A menu or the edge of the window may keep the app in there. Then the number never comes.
-    if (++put_count > MOST_A_TIME) return;
+    bool has_room;
+    last_drained = DRAINED_IDS;
+    if (++update_count <= MOST_IDS) {
+        drained = (drained + 1) % DRAINED_IDS;
+        has_room = blood_ui_post_event(watched, watched_kind, 0, (int32_t)(DRAINED + drained), 0);
+        if (has_room) last_drained = drained;
+    } else {
+        // Only to see whether there is room: a tick does nothing, and one that is like the last
+        // event takes none. So they never fill the queue themselves.
+        has_room = blood_ui_post_event(watched, TICK, 0, MIN(update_count, MOST_TICKS), 0);
+    }
     // The window's queue refuses it only when it is full.
-    if (!blood_ui_post_event(watched, watched_kind, 0, (int32_t)(DRAINED + last_drained), 0)) lost = true;
+    if (!has_room) lost = true;
     // That also wakes the app, which is awake: without this it would never rest.
     if (app_window) while ([NSApp nextEventMatchingMask:NSEventMaskApplicationDefined untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES]) {}
 }
@@ -604,15 +616,20 @@ void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on) {
     static id listener = nil;
     watched = is_on ? host : 0;
     watched_kind = kind;
-    put_count = 0;
+    update_count = 0;
+    last_drained = DRAINED_IDS;
     if (!is_on) return;
     // There is no window that macOS has input for in the tests.
-    if (!app_window) put_drained();
-    else if (!listener) listener = [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidUpdateNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+    if (!app_window) {
+        for (uint32_t i = 0; i < try_updates; i++) put_drained();
+        if (try_keys >= 0) hand_over(host);
+        put_drained();
+    } else if (!listener) listener = [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidUpdateNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
         (void)n;
         if (watched) put_drained();
     }];
 }
+// None when that is past `DRAINED_IDS`: then something may still wait.
 uint32_t shrike_last_drained(void) { return last_drained; }
 bool shrike_take_lost(void) {
     bool was = lost;

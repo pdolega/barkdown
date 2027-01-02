@@ -572,7 +572,10 @@ extern service AiTool {
     fn mark(window: u64, kind: u32, mark: u32) -> bool = "shrike_try_mark"
     /// Has an input method go on with `text` in that window, or be done when that `is_last`.
     fn compose(window: u64, text: [u8], is_last: bool) -> bool = "shrike_try_compose"
-    /// Has the app stand still behind the next mark, and this many keys and then Escape come.
+    /// Has AppKit update the windows so many times more each time that input is fetched.
+    fn updates(n: u32) = "shrike_try_updates"
+    /// Has the app stand still behind the next mark and these, and this many keys and then
+    /// Escape come.
     fn hand_over(keys: u32, ms: u32) = "shrike_try_hand_over"
     /// Has Escape wait in the queue of macOS, or takes it from there.
     fn escape(waits: bool) = "shrike_try_escape"
@@ -2152,6 +2155,40 @@ test "a request ends when the window has no room for what may be to end it" {
             std.test.assert_eq(what, if h.app.ai_edit is .Some(p) { "${p.draft}: ${p.problem}" } else { "" }, if is_lost { BUSY } else { "" })
             shrike.app.Mac.run_end_all()
         } }
+    }
+}
+test "input is not lost unseen, nor does any wait, however often AppKit updates the windows" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // As it does while the edge of the window is dragged.
+        for is_sent in [false, true] { for updates in [1u32, 2, 3, 5, 18, 34, 100, 1000] { for keys in [70u32, 260] {
+            let what = "${is_sent} ${updates} ${keys}"
+            let t = shrike.app.Turn {}
+            let h = held_prompt("whole", mut t)?
+            defer h.r.close()
+            if is_sent { wait_for_sending(mut h, mut t) }
+            let steps = t.ai.next
+            wait_for_end()
+            for _ in 0..20 { if t.ai.after is .None { turns(mut h, mut t, 1) } }
+            AiTool.updates(updates)
+            AiTool.hand_over(keys, 0)
+            turns(mut h, mut t, 1)
+            AiTool.updates(0)
+            turns(mut h, mut t, 20)
+            std.test.assert_eq(what, t.ai.next, steps)
+            std.test.assert_eq(what, h.app.file().doc.text, THREE)
+            std.test.assert_eq(what, if h.app.ai_edit is .Some(p) { "${p.draft}: ${p.problem}" } else { "" }, if keys > 200 { BUSY } else { "" })
+            shrike.app.Mac.run_end_all()
+        } } }
+        // They do not end a request themselves, and it goes on once that is over.
+        let t = shrike.app.Turn {}
+        let h = held_prompt("whole", mut t)?
+        defer h.r.close()
+        AiTool.updates(1000)
+        turns(mut h, mut t, 10)
+        AiTool.updates(0)
+        wait_for_ai(mut h, mut t)
+        std.test.assert_eq("alone", h.app.file().doc.text.contains("TWO"), true)
+        shrike.app.Mac.run_end_all()
     }
 }
 test "what the window had no room for before does not end a request that starts later" {
