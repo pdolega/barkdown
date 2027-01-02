@@ -183,7 +183,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 with_scene(mut r) { mut w => note_composing(w, mut app, false) }
                 heed_lost(mut r, mut app, mut t)
                 // Also until the mark behind what came before the prompt closed is here.
-                Mac.watch_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, app.ai_edit is .Some(_) || app.awaits_mark())
+                Mac.watch_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, app.ai_edit is .Some(_) || app.awaits_mark(), app.palette is .Some(_))
                 step = r.poll_and_begin_route()
             }
             .Draw { .. } => {
@@ -222,7 +222,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if msg is .Ai(.Send | .Press) { app.ai_clock = Mac.run_now() }
                 settle_page(mut app)
                 let was_moved = app.has_moved()
-                let is_mark = msg is .CaughtUp { .. }
+                // One that is only to look for the sidebar again changes nothing by itself.
+                let is_mark = msg is .CaughtUp { .. } && (app.sidebar_mark == 0 || app.ai_early || !app.ai_shown.is_empty())
                 let is_sheet = msg is .Do(.KeyboardShortcuts)
                 on(mut app, move msg, mut cmds)
                 // So that the next press meets the page without what kept it from there.
@@ -412,7 +413,9 @@ fn format_count(n: u64, locale: str) -> str needs { Mac } {
 /// Goes on with the request to rewrite text, if there is one.
 fn finish_ai(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn, now: u64) needs { Mac, std.sys.Fs } {
     let is_all = app.ai_drained == .Some(Mac.last_drained())
-    let is_news = tend_ai(mut app, mut t.ai, Waiting { mark: t.put_mark, is_all, is_held: t.is_held })
+    // Who holds a button down lets go of it where that went down.
+    let has_moved = !Mac.is_held() && app.move_sidebar(is_all && !t.is_held && !Mac.has_press())
+    let is_news = tend_ai(mut app, mut t.ai, Waiting { mark: t.put_mark, is_all, is_held: t.is_held }) || has_moved
     if !drop_ai_note(mut app, mut t, now) && !is_news { return }
     t.laid_out = false
     redraw(mut r)
@@ -494,10 +497,11 @@ priv fn tell_choice(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shr
 }
 
 /// Has the menu bar show the shortcuts for the headings and for the page of shortcuts,
-/// which the config may change.
+/// which the config may change, as it may the one for the prompt, which no menu shows.
 fn show_keys(app: shrike.state.App) needs { Mac } {
     Mac.set_menu_keys(8, std.bytes.of_str(app.config.keys_text(.JumpToHeading)))
     Mac.set_menu_keys(16, std.bytes.of_str(app.config.keys_text(.KeyboardShortcuts)))
+    Mac.set_menu_keys(64, std.bytes.of_str(app.config.keys_text(.AiEdit)))
 }
 
 /// Reads the picture at `path` and hands it to the window. Without an `id` when it

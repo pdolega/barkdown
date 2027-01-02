@@ -161,7 +161,7 @@ priv const NEWEST_MARKS: u32 = 16
 
 /// The number of what `mac.m` puts in place of a press on the page beside the prompt.
 pub const PRESSED: u32 = 0x50000000
-/// What it puts before any other press, and behind it.
+/// What it puts before any other press while it watches the input, and behind it.
 pub const PRESSING: u32 = 0x50000001
 pub const PRESS_OVER: u32 = 0x50000002
 
@@ -186,7 +186,7 @@ priv fn bind_keys(app: shrike.state.App, mut v: ui.View<Msg>) {
         v.key(.Hotkey { id: PRESSING }, ui.Mods {}, Msg.Ai(.Pressing))
         v.key(.Hotkey { id: PRESS_OVER }, ui.Mods {}, Msg.Ai(.PressOver))
     }
-    if app.ai_wait_mark > 0 { for number in 0..DRAINED_IDS { v.key(.Hotkey { id: DRAINED + number }, ui.Mods {}, Msg.Drained { number }) } }
+    if app.ai_wait_mark > 0 || app.sidebar_mark > 0 { for number in 0..DRAINED_IDS { v.key(.Hotkey { id: DRAINED + number }, ui.Mods {}, Msg.Drained { number }) } }
     // Nothing moves behind a list of headings or commands, nor behind the page of shortcuts.
     if list_field(app) is .None && !app.shortcuts && app.ai_edit is .None {
         v.key(.Up, ui.Mods { opt: true }, Msg.Edit(.PrevBlock))

@@ -89,7 +89,7 @@ void shrike_find_assets(void) {
 
 // What the loop is asked for until it looks: the items of ours in the menu bar, by
 // their `tag`, and that someone has called. `Mac.asked` has the same numbers.
-enum { ABOUT = 1, SETTINGS = 2, RELOAD = 4, HEADINGS = 8, SHORTCUTS = 16, CALLED = 32 };
+enum { ABOUT = 1, SETTINGS = 2, RELOAD = 4, HEADINGS = 8, SHORTCUTS = 16, CALLED = 32, PROMPT_KEYS = 64 };
 static uint32_t asked;
 
 // Paths given to later launches or by Finder, NUL after each, until the loop
@@ -360,6 +360,8 @@ static NSMenuItem *add_item(NSMenu *menu, NSInteger at, NSString *title, NSStrin
 }
 
 static NSMenuItem *shortcuts_item, *headings_item;
+// In no menu: this only keeps the keys.
+static NSMenuItem *prompt_item;
 
 // The menu next to the name of the app is the one that `ui` makes. About goes
 // first, the config file and the shortcuts right above Hide; whatever else is there
@@ -404,8 +406,21 @@ static void set_keys(NSMenuItem *item, NSString *keys) {
 
 // `tag` says which item, as above.
 void shrike_set_menu_keys(uint32_t tag, const uint8_t *keys, size_t len) {
-    NSMenuItem *item = tag == SHORTCUTS ? shortcuts_item : tag == HEADINGS ? headings_item : nil;
-    @autoreleasepool { if (item) set_keys(item, ns_str(keys, len)); }
+    @autoreleasepool {
+        if (tag == PROMPT_KEYS && !prompt_item) prompt_item = [NSMenuItem new];
+        NSMenuItem *item = tag == SHORTCUTS ? shortcuts_item : tag == HEADINGS ? headings_item : tag == PROMPT_KEYS ? prompt_item : nil;
+        if (item) set_keys(item, ns_str(keys, len));
+    }
+}
+
+// Whether that is the key that opens the prompt.
+static bool opens_prompt(NSEvent *e) {
+    static const NSEventModifierFlags HELD = NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagShift;
+    NSString *keys = prompt_item.keyEquivalent;
+    if (e.type != NSEventTypeKeyDown || !keys.length || (e.modifierFlags & HELD) != prompt_item.keyEquivalentModifierMask) return false;
+    // `ui` goes by the key without what is held.
+    NSString *base = [e charactersByApplyingModifiers:0];
+    return [(base.length ? base : e.charactersIgnoringModifiers).lowercaseString isEqualToString:keys];
 }
 
 uint32_t shrike_asked(void) {
@@ -676,14 +691,15 @@ static bool is_beside(NSTimeInterval at, CGPoint p) {
 // prompt or a task. So it never gets one beside the prompt, which closes that and does nothing
 // else: there is only a number in its place. True for such a press, also when the prompt is closed
 // by now and the user did not see that yet.
-// Any other goes between two numbers. With the first the app notes where the caret is, and with the
-// second the prompt takes the keyboard back. Also while no prompt is open: the keys for that may
-// wait ahead of the press.
+// Any other goes between two numbers while a prompt is open or may be by then. With the first the
+// app notes where the caret is, and with the second the prompt takes the keyboard back.
 enum { PRESSED = 0x50000000, PRESSING, PRESS_OVER };
 static uint64_t window_host;
 static uint32_t presses_taken;
-static bool is_pressing;
+static bool is_pressing, has_list;
+static uint32_t numbers_put;
 static void put_press(uint32_t number) {
+    numbers_put++;
     if (!blood_ui_post_event(window_host, watched_kind, 0, (int32_t)number, 0) && watched) lost = true;
 }
 static bool take_press(NSEvent *e, CGPoint p) {
@@ -694,8 +710,8 @@ static bool take_press(NSEvent *e, CGPoint p) {
         put_press(PRESSED);
         return true;
     }
-    put_press(PRESSING);
-    is_pressing = true;
+    is_pressing = watched || has_list;
+    if (is_pressing) put_press(PRESSING);
     return false;
 }
 // Comes once `ui` has the press.
@@ -741,19 +757,60 @@ static void listen_for_presses(void) {
     }
 }
 
+// The buttons that are down by what was fetched, and when that was last so for sure.
+static NSUInteger buttons_down;
+static NSTimeInterval down_at;
+static const NSEventMask UPS = NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp | NSEventMaskOtherMouseUp;
+static const NSEventMask BUTTONS = UPS | NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
+static void note_button(NSEvent *e) {
+    if (!e || !(NSEventMaskFromType(e.type) & BUTTONS) || e.buttonNumber > 31) return;
+    NSUInteger bit = (NSUInteger)1 << e.buttonNumber;
+    if (NSEventMaskFromType(e.type) & UPS) buttons_down &= ~bit;
+    else {
+        buttons_down |= bit;
+        down_at = NSProcessInfo.processInfo.systemUptime;
+    }
+}
+bool shrike_is_held(void) {
+    if (!buttons_down) return false;
+    @autoreleasepool {
+        NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+        if (NSEvent.pressedMouseButtons != 0 || waits(UPS)) down_at = now;
+        // macOS may have kept the release for itself.
+        if (now - down_at > 1) buttons_down = 0;
+        return buttons_down != 0;
+    }
+}
+
+// For so many turns at most nothing is fetched behind the key that opens the prompt. The window's
+// queue may have that much ahead of it: 255 events, of which a turn takes 64.
+enum { UNTIL_OPEN = 8 };
+static uint32_t opening;
+
 typedef NSEvent *(*NextEvent)(id, SEL, NSEventMask, NSDate *, NSRunLoopMode, BOOL);
 static NextEvent next_event;
 static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *until, NSRunLoopMode mode, BOOL dequeue) {
     // Menus and dialogs have modes of their own, and dragging asks for some events only.
-    if (mask != NSEventMaskAny || !dequeue || ![mode isEqual:NSDefaultRunLoopMode]) return next_event(app, name, mask, until, mode, dequeue);
+    if (mask != NSEventMaskAny || !dequeue || ![mode isEqual:NSDefaultRunLoopMode]) {
+        NSEvent *e = next_event(app, name, mask, until, mode, dequeue);
+        if (dequeue) note_button(e);
+        return e;
+    }
     end_press();
-    if (!watched) return without_press(next_event(app, name, mask, until, mode, dequeue));
+    if (!watched) {
+        if (opening > 0) return nil;
+        NSEvent *e = next_event(app, name, mask, until, mode, dequeue);
+        note_button(e);
+        if (e && opens_prompt(e)) opening = UNTIL_OPEN;
+        return without_press(e);
+    }
     // Of these any number takes one place: each that follows another with the same keys down
     // takes that of the other.
     static const NSEventMask MOVES = NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged | NSEventMaskRightMouseDragged | NSEventMaskOtherMouseDragged;
     bool is_cut = settling > 0 || (taken >= MOST_TAKEN && waits(INPUT));
     NSEvent *e = is_cut ? nil : next_event(app, name, mask, until, mode, dequeue);
     if (e) {
+        note_button(e);
         bool is_move = NSEventMaskFromType(e.type) & MOVES;
         if ((NSEventMaskFromType(e.type) & INPUT) && !(is_move && e.modifierFlags == moved_with)) taken++;
         if (is_move) moved_with = e.modifierFlags;
@@ -772,7 +829,9 @@ static void listen_for_end(void) {
     method_setImplementation(m, (IMP)watch_next_event);
 }
 
-void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on) {
+void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on, bool is_list) {
+    opening = is_on || opening == 0 ? 0 : opening - 1;
+    has_list = is_list;
     if (is_on && !watched) settling = SETTLING;
     watched = is_on ? host : 0;
     window_host = host;
@@ -800,7 +859,7 @@ static NSEvent *try_next(void) { return [NSApp nextEventMatchingMask:NSEventMask
 static void try_watch(uint64_t host, uint32_t kind) {
     [NSApplication sharedApplication];
     listen_for_end();
-    shrike_watch_input(0, kind, false);
+    shrike_watch_input(0, kind, false, false);
     watched = host;
     settling = 0;
     lost = false;
@@ -836,6 +895,41 @@ bool shrike_try_press(uint64_t host, float x, float y, uint32_t ago) {
         return presses_taken != before && !shrike_take_lost();
     }
 }
+// For the tests: a button goes down or up.
+void shrike_try_button(bool is_down) {
+    buttons_down = is_down;
+    down_at = NSProcessInfo.processInfo.systemUptime;
+}
+// For the tests: a key with Cmd waits with macOS and so many more behind it, while nothing is
+// watched. How many of them come in the first fetch, and 256 times how many come in the next ones
+// once that key was handled, which opens the prompt or not.
+uint32_t shrike_try_opening(uint64_t host, uint32_t kind, uint32_t ch, uint32_t keys, bool is_on) {
+    @autoreleasepool {
+        try_watch(host, kind);
+        watched = 0;
+        // The first time there is nothing, whatever waits.
+        while (try_next()) {}
+        unichar c = (unichar)ch;
+        for (uint32_t i = 0; i <= keys; i++) {
+            NSString *text = i == 0 ? [NSString stringWithCharacters:&c length:1] : @"x";
+            [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:i == 0 ? NSEventModifierFlagCommand : 0 timestamp:0 windowNumber:0 context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:i > 0 ? 7 : ch == 'j' ? 38 : 40] atStart:NO];
+        }
+        uint32_t first = 0, rest = 0;
+        NSEvent *e;
+        while ((e = try_next())) first += e.type == NSEventTypeKeyDown;
+        for (int i = 0; i < UNTIL_OPEN + SETTLING + 1; i++) {
+            shrike_watch_input(host, kind, is_on, false);
+            // That was for there being no window.
+            has_ended = false;
+            while ((e = try_next())) rest += e.type == NSEventTypeKeyDown;
+        }
+        shrike_watch_input(host, kind, false, false);
+        shrike_take_lost();
+        return first + rest * 256;
+    }
+}
+// For the tests: how many numbers came with presses or in their place.
+uint32_t shrike_try_numbers(void) { return numbers_put; }
 // For the tests: how much of what the user saw is kept.
 uint32_t shrike_try_seen(void) { return (uint32_t)seen_len; }
 

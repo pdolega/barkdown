@@ -52,22 +52,27 @@ extern service Mac {
     fn mark_input(window: u64, kind: u32, mark: u32) = "shrike_mark_input"
     /// From now on the window fetches only as much as it has room for of what macOS has, and an
     /// event of that `kind` goes behind that each time, when `is_on`. When the number of the last
-    /// one has come, so has everything. 16 when more is to come.
-    fn watch_input(window: u64, kind: u32, is_on: bool) = "shrike_watch_input"
+    /// one has come, so has everything. 16 when more is to come. Without that, what comes
+    /// behind the shortcut for the prompt waits until that was handled. In the list of commands
+    /// that may be chosen, too, so then a press comes as it does when this `is_on`.
+    fn watch_input(window: u64, kind: u32, is_on: bool, has_list: bool) = "shrike_watch_input"
     fn last_drained() -> u32 = "shrike_last_drained"
     /// The user sees this from now on: x, y, width and height of the prompt, of the page and of the
     /// scrollbar, all 0 for what is not there. A press on the page beside the
     /// prompt does not come in. In its place there is an event with the number
     /// `shrike.view.PRESSED`, whatever is there by the time that is handled. Any other
-    /// press comes between two more, see `shrike.view.PRESSING`.
+    /// press comes between two more while that is watched, see `shrike.view.PRESSING`.
     fn see_prompt(places: [f32]) = "shrike_see_prompt"
     /// Whether the window had no room for it since the last time, and may have dropped input.
     fn take_lost() -> bool = "shrike_take_lost"
     /// Whether macOS has a key or a button that went down and no window got yet.
     fn has_press() -> bool = "shrike_has_press"
+    /// Whether a button of the mouse is down, as far as the window knows.
+    fn is_held() -> bool = "shrike_is_held"
     /// Opens the file at `path` in the user's text editor. False when there is none.
     fn edit_text(path: [u8]) -> bool = "shrike_edit_text"
-    /// Shows `keys`, written as in the config file, with the item that has this number.
+    /// Shows `keys`, written as in the config file, with the item that has this number. 64 is the
+    /// prompt for AI, which has none.
     fn set_menu_keys(item: u32, keys: [u8]) = "shrike_set_menu_keys"
     /// Writes `n` into `out` as `locale` does, without one as the user has it
     /// set in macOS. Gives the length; 0 when it does not fit.

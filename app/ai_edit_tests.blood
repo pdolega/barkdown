@@ -581,6 +581,14 @@ extern service AiTool {
     fn end(window: u64, kind: u32, keys: u32, is_resized: bool, times: u32) -> u32 = "shrike_try_end"
     /// A press there that was made so many ms `ago`. Whether the window does not get it.
     fn press(window: u64, x: f32, y: f32, ago: u32) -> bool = "shrike_try_press"
+    /// A button goes down or up.
+    fn button(is_down: bool) = "shrike_try_button"
+    /// Cmd and `ch` wait with macOS, and so many `keys` behind that, while no prompt is open. How
+    /// many of these come at once, and 256 times how many do once the first was handled, which
+    /// opens the prompt when `is_on`.
+    fn opening(window: u64, kind: u32, ch: u32, keys: u32, is_on: bool) -> u32 = "shrike_try_opening"
+    /// How many numbers came with presses or in their place so far.
+    fn numbers() -> u32 = "shrike_try_numbers"
     /// How much of what the user saw is kept.
     fn seen() -> u32 = "shrike_try_seen"
     /// Whether the window takes only what it has room for now.
@@ -2537,16 +2545,104 @@ test "a click behind the mark goes where it is, also after the wheel" {
         }
     }
 }
-test "the sidebar waits for its own mark and not for one that was under way" {
+test "the sidebar waits for its own mark and until no input waits" {
     let app = shrike.state.App {}
     app.config.sidebar = .Some(false)
     app.ai_mark = 7
     app.toggle_sidebar_later()
-    assert app.awaits_mark()
     app.caught_up(7, false)
-    assert !app.has_sidebar() && app.awaits_mark()
+    assert !app.move_sidebar(true) && !app.has_sidebar() && app.awaits_mark()
     app.caught_up(8, false)
-    assert app.has_sidebar() && !app.awaits_mark()
+    // Something came behind that mark: it takes another one to look again.
+    assert !app.move_sidebar(false) && !app.move_sidebar(true) && !app.has_sidebar() && app.awaits_mark()
+    app.caught_up(9, false)
+    assert app.move_sidebar(true) && app.has_sidebar() && !app.awaits_mark()
+    assert !app.move_sidebar(true)
+}
+test "the sidebar stays while a press waits with macOS or a button is down" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // Also when Escape closes the prompt meanwhile.
+        for way in ["waits", "down"] { for closes in [false, true] {
+            let what = "${way} ${closes}"
+            let t = shrike.app.Turn {}
+            let doc = "one\n\ntwo\n\n- [ ] task"
+            let h = held_text(doc, 0, 3)
+            defer h.r.close()
+            let next_file = shrike.state.OpenFile { doc: shrike.document.Document.new("alpha"), id: 101 }
+            next_file.reading = false
+            h.app.files.push(move next_file)
+            h.app.config.sidebar = .Some(true)
+            h.app.config.sidebar_width = .Some(205)
+            turns(mut h, mut t, 12)
+            open_with(mut h, mut t, "slow")
+            let (x, y) = middle_of(mut h, shrike.view.row_id(h.app.files[1].id))
+            if way == "waits" { AiTool.escape(true) } else {
+                AiTool.button(true)
+                put(mut h, ui.engine.EV_DOWN, x, y)
+            }
+            put_key(mut h, 49, 1)
+            if closes { put_key(mut h, 27) }
+            turns(mut h, mut t, 12)
+            std.test.assert_eq(what, h.app.has_sidebar(), true)
+            std.test.assert_eq(what, h.app.ai_edit is .None, closes)
+            if way == "waits" {
+                put(mut h, ui.engine.EV_DOWN, x, y)
+                AiTool.escape(false)
+            } else { AiTool.button(false) }
+            put(mut h, ui.engine.EV_UP, x, y)
+            turns(mut h, mut t, 12)
+            std.test.assert_eq(what, h.app.has_sidebar(), false)
+            std.test.assert_eq(what, h.app.active, 1)
+            std.test.assert_eq(what, h.app.files[0].doc.text, doc)
+            assert h.app.ai_edit is .None
+        } }
+    }
+}
+test "the sidebar stays while more waits in the window than a turn takes" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = among_files(mut t, "slow", true)?
+        defer h.r.close()
+        put_key(mut h, 49, 1)
+        turns(mut h, mut t, 1)
+        // These come right behind the mark, and Escape last.
+        AiTool.hand_over(150, 0)
+        for _ in 0..16 {
+            turns(mut h, mut t, 1)
+            assert h.app.has_sidebar() || h.app.ai_edit is .None
+        }
+        assert !h.app.has_sidebar()
+    }
+}
+test "what comes behind the shortcut for the prompt waits until that was handled" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = held_text(THREE, 5, 8)
+        defer h.r.close()
+        shrike.app.show_keys(h.app)
+        turns(mut h, mut t, 3)
+        let window = h.r.window_handle(ui.app.MAIN)
+        // Any other key has all of them come at once, as without the prompt.
+        for (ch, is_on, at_once) in [(106u32, true, 1u32), (106, false, 1), (107, true, 21)] {
+            std.test.assert_eq("${ch} ${is_on}", AiTool.opening(window, ui.engine.EV_HOTKEY, ch, 20, is_on), at_once + (21 - at_once) * 256)
+        }
+    }
+}
+test "a press takes no more room than before unless a prompt is open or may be chosen" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (way, numbers) in [("text", 0u32), ("list", 2), ("prompt", 2)] {
+            let t = shrike.app.Turn {}
+            let h = held_text(THREE, 5, 8)
+            defer h.r.close()
+            turns(mut h, mut t, 3)
+            if way == "list" { put_key(mut h, 107, 1) }
+            if way == "prompt" { open_with(mut h, mut t, "slow") }
+            turns(mut h, mut t, 6)
+            let before = AiTool.numbers()
+            assert !press_there(mut h, 400.0, 636.0)
+            std.test.assert_eq(way, AiTool.numbers() - before, numbers)
+        }
+    }
 }
 test "a press right behind Cmd+1 is for the arrow where the user saw that" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {

@@ -133,13 +133,6 @@ pub fn App.caught_up(mut app: App, mark: u32, is_composing: bool) {
         for i in 0..from { app.ai_gone.push(app.ai_shown[i]) }
         app.ai_shown = app.ai_shown[from..].to_vec()
     }
-    if app.sidebar_mark > 0 && mark >= app.sidebar_mark {
-        app.sidebar_mark = 0
-        if std.mem.replace(mut app.is_sidebar_due, false) {
-            app.toggle_sidebar()
-            app.files[app.active].scroll.to_prompt = if app.ai_edit is .Some(_) { .Some(0) } else { .None }
-        }
-    }
     if mark >= app.ai_early_mark { app.ai_early = false }
     if app.ai_edit is .None && !app.ai_early { app.ai_shown.clear() }
     if is_composing { app.take_press_back() }
@@ -336,12 +329,28 @@ pub fn App.press_beside_prompt(mut app: App, x: f32, y: f32) {
     app.cancel_ai_edit()
 }
 
-/// Shows or hides the sidebar once all that the user did before they can see that is done. A press
-/// is still for what was there, like another file, which ends the request.
+/// Shows or hides the sidebar once there is nothing that the user did before, see `move_sidebar`.
+/// Until then a press is for what is still there, like another file, which ends the request.
 pub fn App.toggle_sidebar_later(mut app: App) {
     app.is_sidebar_due = !app.is_sidebar_due
     app.ai_mark += 1
     app.sidebar_mark = app.ai_mark
+}
+
+/// Does that when it is time: no input waits anywhere, as `is_quiet` says. Else it asks for another
+/// mark to look again. True when something changed.
+pub fn App.move_sidebar(mut app: App, is_quiet: bool) -> bool {
+    if app.sidebar_mark == 0 || app.ai_caught < app.sidebar_mark { return false }
+    if !is_quiet {
+        app.ai_mark += 1
+        app.sidebar_mark = app.ai_mark
+        return false
+    }
+    app.sidebar_mark = 0
+    if !std.mem.replace(mut app.is_sidebar_due, false) { return false }
+    app.toggle_sidebar()
+    app.files[app.active].scroll.to_prompt = if app.ai_edit is .Some(_) { .Some(0) } else { .None }
+    true
 }
 
 /// Closes it because the user said so.
