@@ -582,8 +582,9 @@ extern service AiTool {
     /// A press there that was made so many ms `ago`. Whether the window does not get it.
     fn press(window: u64, x: f32, y: f32, ago: u32) -> bool = "shrike_try_press"
     fn in_field() -> bool = "shrike_try_in_field"
-    /// So many arrow keys and then letters wait with macOS. How many letters come in one fetch at
-    /// most, and 256 times how many fetches it takes.
+    fn lose_text(is_lost: bool) = "shrike_try_lose_text"
+    /// So many arrow keys and then letters come in one fetch. For how many from then on some of
+    /// that may be lost.
     fn text(window: u64, kind: u32, arrows: u32, letters: u32, in_field: bool) -> u32 = "shrike_try_text"
     /// A button goes down or up.
     fn button(is_down: bool) = "shrike_try_button"
@@ -3019,16 +3020,68 @@ test "what is typed right after a press in the footer still goes into the prompt
         assert h.app.look().light != was_light
     }
 }
-test "the window takes no more text for a field than it can keep, and the rest stays with macOS" {
+test "it is known when more was typed into a field than the window can keep" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        // The next ones come once those before are out of its queue, with whatever was ahead.
-        for (arrows, letters, in_field, fetches, most) in [(0u32, 15u32, true, 1u32, 15u32), (0, 16, true, 2, 15), (0, 40, true, 3, 15), (60, 30, true, 5, 15), (60, 15, true, 1, 15), (0, 40, false, 1, 40)] {
+        // Until all that came with it is out of its queue.
+        for (arrows, letters, in_field, fetches) in [(0u32, 16u32, true, 0u32), (0, 17, true, 1), (0, 40, true, 2), (60, 17, true, 4), (60, 16, true, 0), (0, 40, false, 0)] {
             let t = shrike.app.Turn {}
             let h = running(showing(THREE))
             defer h.r.close()
             turns(mut h, mut t)
-            std.test.assert_eq("${arrows} ${letters} ${in_field}", AiTool.text(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, arrows, letters, in_field), fetches * 256 + most)
+            std.test.assert_eq("${arrows} ${letters} ${in_field}", AiTool.text(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, arrows, letters, in_field), fetches)
+            AiTool.lose_text(false)
         }
+    }
+}
+test "an instruction that may lack something is sent only once the user was told" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["enter", "twice", "arrow"] {
+            let t = shrike.app.Turn {}
+            let h = held_text(THREE, 5, 8)
+            defer h.r.close()
+            put_key(mut h, 106, 1)
+            put_text(mut h, "slow")
+            AiTool.lose_text(true)
+            turns(mut h, mut t, 2)
+            AiTool.lose_text(false)
+            turns(mut h, mut t, 12)
+            assert h.app.ai_edit is .Some(p) && p.problem.is_empty()
+            if way == "arrow" {
+                let (x, y) = middle_of(mut h, shrike.view.prompt_arrow())
+                put(mut h, ui.engine.EV_DOWN, x, y)
+                put(mut h, ui.engine.EV_UP, x, y)
+            } else { for _ in 0..if way == "twice" { 2u64 } else { 1 } { put_key(mut h, 13) } }
+            turns(mut h, mut t, 12)
+            std.test.assert_eq(way, h.app.ai_edit is .Some(p) && p.asked is .None && p.problem.contains("Check the text") && p.draft == "slow", true)
+            put_key(mut h, 13)
+            turns(mut h, mut t, 4)
+            std.test.assert_eq(way, h.app.ai_edit is .Some(p) && p.asked is .Some(_), true)
+            shrike.app.Mac.run_end_all()
+            wait_for_end()
+        }
+    }
+}
+test "a press that began before the prompt came still does what it was for" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["theme", "row", "tab", "close"] { for wait in [0u64, 6] {
+            let t = shrike.app.Turn {}
+            let (h, x, y) = beside_prompt(way, "", mut t)
+            defer h.r.close()
+            put(mut h, ui.engine.EV_MOVE, x, y)
+            turns(mut h, mut t, 2)
+            let was_light = h.app.look().light
+            let n = h.app.files.len()
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            turns(mut h, mut t, wait)
+            put_key(mut h, 106, 1)
+            turns(mut h, mut t, 12)
+            put_key(mut h, 27)
+            turns(mut h, mut t, 6)
+            put(mut h, ui.engine.EV_UP, x, y)
+            turns(mut h, mut t, 8)
+            assert h.app.ai_edit is .None && !h.app.ai_near && !h.app.ai_heeds
+            std.test.assert_eq("${way} ${wait}", if way == "theme" { h.app.look().light != was_light } else if way == "close" { h.app.files.len() < n } else { h.app.active == 1 }, true)
+        } }
     }
 }
 test "the fetch is told whether a field has the keyboard" {
@@ -3078,6 +3131,7 @@ fn beside_prompt(way: str, draft: str, mut t: shrike.app.Turn) -> (Held, i32, i3
         "grip" => shrike.view.grip_id()
         "sidebar" => shrike.view.sidebar_id()
         "row" => shrike.view.row_id(101)
+        "shown" => shrike.view.row_id(h.app.file().id)
         "close" => shrike.view.row_id(101).child("close")
         "tab" => root.child("tabs").index(101)
         "more" => root.child("tabs").child("after")
@@ -3138,18 +3192,19 @@ test "without a prompt the bars do not take the keyboard, also after there was o
 }
 test "one press on a file right behind Escape has all that is typed then go there" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for way in ["row", "tab"] {
+        for way in ["row", "tab", "shown"] {
             let t = shrike.app.Turn {}
             let (h, x, y) = beside_prompt(way, "draft", mut t)
             defer h.r.close()
+            let to = if way == "shown" { 0u64 } else { 1 }
             h.app.files[1].doc.select(0, h.app.files[1].doc.text.len())
             put_key(mut h, 27)
             put(mut h, ui.engine.EV_DOWN, x, y)
             put(mut h, ui.engine.EV_UP, x, y)
             put_text(mut h, "abcdefg")
             turns(mut h, mut t, 20)
-            std.test.assert_eq(way, h.app.file().doc.text, "abcdefg")
-            assert h.app.active == 1 && h.app.files[0].doc.text == THREE
+            std.test.assert_eq(way, h.app.file().doc.text, if to == 0 { "one\n\nabcdefg\n\nthree" } else { "abcdefg" })
+            assert h.app.active == to && (to == 0 || h.app.files[0].doc.text == THREE)
         }
     }
 }

@@ -136,7 +136,7 @@ priv fn draw_conflict(look: shrike.state.Look, mut v: ui.View<Msg>) {
 /// For each thing that may be pressed beside the page, and for the bars around these. Not for the
 /// root: whatever is in there would lose the keyboard when this goes. Without a prompt there is
 /// none, as Tab would stop there.
-priv fn heed_press(app: shrike.state.App, mut v: ui.View<Msg>) { if app.ai_near { v.on_input(|move _ev| .Pass) } }
+priv fn heed_press(app: shrike.state.App, mut v: ui.View<Msg>) { if app.ai_heeds { v.on_input(|move _ev| .Pass) } }
 
 /// A word that sends `msg` when clicked.
 priv fn button(key: str, label: str, move msg: Msg, style: ui.StyleId, mut v: ui.View<Msg>) {

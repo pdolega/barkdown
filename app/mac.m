@@ -751,9 +751,9 @@ bool shrike_is_held(void) {
 }
 
 // What is typed into a field is lost beyond the 16 pieces of text that `ui` keeps until they are
-// handed on. So behind `MOST_TAKEN` the rest waits with macOS until all that was fetched is out of
-// the window's queue: each time `HANDED_ON` of it at most, and each puts in `MOST_PUT` at most.
-enum { HANDED_ON = 64, MOST_PUT = 3, ROOM = 255 };
+// handed on. That is counted from when nothing that was fetched is in the window's queue any more:
+// each time `HANDED_ON` of it at most go out, and each puts in `MOST_PUT` at most.
+enum { HANDED_ON = 64, MOST_PUT = 3, ROOM = 255, MOST_TEXTS = 16 };
 static bool has_field, is_first;
 static uint32_t queued, texts;
 static void note_fetch(void) {
@@ -762,15 +762,15 @@ static void note_fetch(void) {
     queued -= MIN(queued, HANDED_ON);
     if (queued == 0) texts = 0;
 }
-static bool is_text_full(void) { return has_field && texts >= MOST_TAKEN && waits(INPUT); }
 static void note_text(NSEvent *e) {
     if (!e || !(NSEventMaskFromType(e.type) & INPUT)) return;
     queued = MIN(queued + MOST_PUT, ROOM);
-    if (e.type != NSEventTypeKeyDown || (e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl))) return;
+    if (!has_field || e.type != NSEventTypeKeyDown || (e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl))) return;
     // Keys like the arrows have no text, but a number from there on.
     unichar c = e.characters.length > 0 ? [e.characters characterAtIndex:0] : ' ';
     if (c >= ' ' && c != NSDeleteCharacter && (c < NSUpArrowFunctionKey || c > 0xF8FF)) texts++;
 }
+bool shrike_has_lost_text(void) { return texts > MOST_TEXTS; }
 
 typedef NSEvent *(*NextEvent)(id, SEL, NSEventMask, NSDate *, NSRunLoopMode, BOOL);
 static NextEvent next_event;
@@ -783,7 +783,6 @@ static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *unt
     }
     note_fetch();
     if (!watched) {
-        if (is_text_full()) return nil;
         NSEvent *e = next_event(app, name, mask, until, mode, dequeue);
         note_text(e);
         note_button(e);
@@ -884,8 +883,8 @@ void shrike_try_button(bool is_down) {
     buttons_down = is_down;
     down_at = NSProcessInfo.processInfo.systemUptime;
 }
-// For the tests: that many arrow keys and then letters wait with macOS while nothing is watched.
-// How many letters come in one fetch at most, and 256 times how many fetches it takes.
+// For the tests: that many arrow keys and then letters wait with macOS while nothing is watched,
+// and all come in one fetch. For how many fetches from then on some of that may be lost.
 uint32_t shrike_try_text(uint64_t host, uint32_t kind, uint32_t arrows, uint32_t letters, bool in_field) {
     @autoreleasepool {
         try_watch(host, kind);
@@ -898,19 +897,17 @@ uint32_t shrike_try_text(uint64_t host, uint32_t kind, uint32_t arrows, uint32_t
             NSString *text = [NSString stringWithCharacters:&c length:1];
             [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:i < arrows ? 124 : 7] atStart:NO];
         }
-        uint32_t most = 0, come = 0, fetches = 0;
-        while (come < letters && fetches < 99) {
+        uint32_t fetches = 0;
+        for (; fetches < 99; fetches++) {
             shrike_watch_input(host, kind, false, in_field);
-            uint32_t n = 0;
-            NSEvent *e;
-            while ((e = try_next())) n += e.type == NSEventTypeKeyDown && e.keyCode == 7;
-            most = MAX(most, n);
-            come += n;
-            fetches++;
+            while (try_next()) {}
+            if (!shrike_has_lost_text()) break;
         }
-        return most + fetches * 256;
+        return fetches;
     }
 }
+// For the tests: some text was lost, or not.
+void shrike_try_lose_text(bool is_lost) { texts = is_lost ? MOST_TEXTS + 1 : 0; }
 // For the tests: whether it was told that a field has the keyboard.
 bool shrike_try_in_field(void) { return has_field; }
 // For the tests: how much of what the user saw is kept.

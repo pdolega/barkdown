@@ -96,6 +96,8 @@ pub struct App {
     /// A prompt is open, or was when something began that is still under way, like a press. See
     /// `leave_prompt` in the loop.
     pub ai_near: bool = false
+    /// Since then there was no press under way, so `heed_press` has something to do.
+    pub ai_heeds: bool = false
     /// How tall the prompt was when it was last drawn.
     pub ai_tall: f32 = 0.0
     /// Where in the window the prompt was shown, the last one now or when it closed. Those

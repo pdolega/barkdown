@@ -52,10 +52,12 @@ extern service Mac {
     fn mark_input(window: u64, kind: u32, mark: u32) = "shrike_mark_input"
     /// From now on the window fetches only as much as it has room for of what macOS has, and an
     /// event of that `kind` goes behind that each time, when `is_on`. When the number of the last
-    /// one has come, so has everything. 16 when more is to come. Without that it only takes no
-    /// more text than `ui` can keep for what is `in_field`.
+    /// one has come, so has everything. 16 when more is to come.
+    /// Whether what is typed is for a field of `ui`, `in_field`, is for `has_lost_text`.
     fn watch_input(window: u64, kind: u32, is_on: bool, in_field: bool) = "shrike_watch_input"
     fn last_drained() -> u32 = "shrike_last_drained"
+    /// More was typed into a field than `ui` keeps, and not all that came with it was handled.
+    fn has_lost_text() -> bool = "shrike_has_lost_text"
     /// The user sees this from now on: x, y, width and height of the prompt, of the page and of the
     /// scrollbar, all 0 for what is not there. A press on the page beside the
     /// prompt does not come in. In its place there is an event with the number

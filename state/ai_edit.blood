@@ -24,6 +24,8 @@ pub struct AiEdit {
     pub problem: str = ""
     /// The arrow has the keyboard, not the field.
     pub on_arrow: bool = false
+    /// Something in the draft may have been lost: the user has to look at it before it is sent.
+    pub may_lack: bool = false
     /// When the user asked, by the clock of `child.m`; 0 for just now.
     pub sent: u64 = 0
 }
@@ -291,6 +293,10 @@ pub fn App.send_ai_edit(mut app: App) {
     // Nobody has seen yet who gets the text.
     if !p.can_send() || app.ai_early { return }
     if app.is_composing { return }
+    if p.may_lack {
+        on_prompt(mut app) { mut p => p.may_lack = false }
+        return app.break_ai_edit("Shrike was busy and may have missed a key. Check the text, then press Enter.")
+    }
     if p.draft.len() > shrike.ai.MOST_INSTRUCTION { return app.fail_ai_edit("Shorten the instruction, ${shrike.ai.MOST_INSTRUCTION / 1024} KB at most.") }
     let id = app.next_ask
     let now = app.ai_clock
@@ -303,6 +309,9 @@ pub fn App.send_ai_edit(mut app: App) {
     } }
     app.files[app.active].scroll.wait_for_focus()
 }
+
+/// What was typed for the prompt may not all have come.
+pub fn App.doubt_ai_draft(mut app: App) { on_prompt(mut app) { mut p => p.may_lack = true } }
 
 /// Ends the request, if there is one, and says why. The prompt stays for another try.
 pub fn App.fail_ai_edit(mut app: App, why: str) {

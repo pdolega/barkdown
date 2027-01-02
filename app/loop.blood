@@ -88,12 +88,17 @@ fn end_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.
 }
 
 /// Once the prompt is gone and nothing is under way that began before that, `heed_press` has
-/// nothing more to do. Not sooner: `ui` drops a press whose handler is gone by its end.
+/// nothing more to do. Not sooner: `ui` drops a press when a handler around it comes or goes.
 priv fn leave_prompt(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, t: Turn) {
     if !app.ai_near || app.ai_edit is .Some(_) || app.awaits_mark() || t.is_held { return }
-    with_scene(mut r) { mut w => app.ai_near = w.eph.grip is .Some(_) || w.eph.input_grip is .Some(_) || w.eph.drag is .Some(_) }
-    if !app.ai_near { redraw(mut r) }
+    with_scene(mut r) { mut w => app.ai_near = is_pressed(w) }
+    if app.ai_near { return }
+    app.ai_heeds = false
+    redraw(mut r)
 }
+
+/// Whether a press or a drag is under way.
+priv fn is_pressed(w: ui.Scene<shrike.view.Msg>) -> bool { w.eph.grip is .Some(_) || w.eph.input_grip is .Some(_) || w.eph.drag is .Some(_) }
 
 /// Does what was chosen in the menu bar, and opens what others handed over.
 fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, std.sys.Fs } {
@@ -205,6 +210,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     if app.ai_edit is .Some(_) { let _ = note_box_caret(w, mut app) }
                     if !w.draft.is_probe && app.awaits_mark() { t.shown_mark = app.ai_mark }
                     give_find_back(mut w, mut app)
+                    if app.ai_near && !is_pressed(w) { app.ai_heeds = true }
                     draw_page(mut w, mut app)
                 }
                 t.laid_out = true
@@ -294,6 +300,7 @@ priv fn Turn.waits_for_move(t: Turn) -> bool { t.moves > 0 && t.moves < QUEUE_TU
 /// Input may be lost while the app stands still, as the window has room for so much only. That
 /// may have been to end the request, also one that a press on the arrow is about to start.
 priv fn heed_lost(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac } {
+    if Mac.has_lost_text() { app.doubt_ai_draft() }
     // What starts a request may come only now, too, with what was lost behind it.
     if Mac.take_lost() { t.lost_for = QUEUE_TURNS } else if t.lost_for > 0 { t.lost_for -= 1 }
     if t.lost_for == 0 || !app.is_asking() { return }
