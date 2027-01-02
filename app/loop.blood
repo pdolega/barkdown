@@ -281,7 +281,7 @@ priv fn heed_lost(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: s
 
 /// Puts the mark behind all input that came until the user could see what happened. So this
 /// comes right after the page was shown, before anything else can wait. Again after a while,
-/// as a queue that is full may have dropped it; then straight into the window's own queue.
+/// as a queue that is full may have dropped it.
 priv fn put_mark(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike.state.App, mut t: Turn) needs { Mac, ui.WindowHost } {
     t.since_mark += 1
     // The page may be going on meanwhile, which needs another one: this one is for what is
@@ -290,7 +290,7 @@ priv fn put_mark(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shrike
     if !app.awaits_mark() || t.shown_mark <= app.ai_caught || is_again && t.since_mark < QUEUE_TURNS { return }
     t.put_mark = t.shown_mark
     t.since_mark = 0
-    Mac.mark_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, t.shown_mark, is_again)
+    Mac.mark_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, t.shown_mark)
 }
 
 /// Whether input has to wait for the prompt that was just opened. Gives its field the

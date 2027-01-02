@@ -574,11 +574,15 @@ extern service AiTool {
     fn compose(window: u64, text: [u8], is_last: bool) -> bool = "shrike_try_compose"
     /// Has the app stand still behind the next mark, and this many keys and then Escape come.
     fn hand_over(keys: u32, ms: u32) = "shrike_try_hand_over"
-    /// Fetches so many keys from macOS as `ui` does, so many `times`. When it `is_resized`, a
-    /// release comes behind them, and then a press that makes room for two more. How many
-    /// numbers the markers behind all that used up, 256 more when something may be lost, and 512
-    /// when the last one does not count.
-    fn fetch(window: u64, kind: u32, keys: u32, is_resized: bool, times: u32) -> u32 = "shrike_try_fetch"
+    /// That many keys wait in the window when `ui` is told so many `times` in one fetch that
+    /// there are no more. When it `is_resized`, a release comes behind them, and then there is
+    /// room for two more. How many numbers the markers behind all that used up, 256 more when
+    /// something may be lost, and 512 when the last one does not count.
+    fn end(window: u64, kind: u32, keys: u32, is_resized: bool, times: u32) -> u32 = "shrike_try_end"
+    /// That many keys wait with macOS, with `moves` of the pointer behind each. In how many
+    /// fetches all of them come, 256 times the most in one of these, and 65536 when something was
+    /// lost or the markers did not tell which fetch was the last.
+    fn fetch(window: u64, kind: u32, keys: u32, moves: u32) -> u32 = "shrike_try_fetch"
     /// Has Escape wait in the queue of macOS, or takes it from there.
     fn escape(waits: bool) = "shrike_try_escape"
     /// The program that ran when input was let through the last time.
@@ -2210,7 +2214,19 @@ test "one marker goes behind what macOS has, and tells when there was no room fo
             let h = running(showing(THREE))
             defer h.r.close()
             turns(mut h, mut t)
-            std.test.assert_eq("${keys} ${is_resized} ${times}", AiTool.fetch(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, keys, is_resized, times), answer)
+            std.test.assert_eq("${keys} ${is_resized} ${times}", AiTool.end(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, keys, is_resized, times), answer)
+        }
+    }
+}
+test "the window takes only as much as it has room for, and the rest stays with macOS" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // None in the first five, and then 15 at most.
+        for (keys, moves, fetches, most) in [(0u32, 0u32, 6u32, 0u32), (1, 0, 6, 1), (15, 0, 6, 15), (16, 0, 7, 15), (100, 0, 12, 15), (600, 0, 45, 15), (40, 3, 8, 15)] {
+            let t = shrike.app.Turn {}
+            let h = running(showing(THREE))
+            defer h.r.close()
+            turns(mut h, mut t)
+            std.test.assert_eq("${keys} ${moves}", AiTool.fetch(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, keys, moves), fetches + 256 * most)
         }
     }
 }

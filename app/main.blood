@@ -49,10 +49,10 @@ extern service Mac {
     fn setup_window(window: u64, name: [u8]) = "shrike_setup_window"
     /// Puts `mark` behind all input that macOS has for that window, as an event of that `kind`.
     /// Its number there is twice `mark`, and one more when an input method is at work by then.
-    /// With `at_once` nothing that still waits elsewhere comes before it.
-    fn mark_input(window: u64, kind: u32, mark: u32, at_once: bool) = "shrike_mark_input"
-    /// From now on each time that the window fetches what macOS has, an event of that `kind` goes
-    /// behind it, when `is_on`. When the number of the last one has come, so has everything. 16 when it has none.
+    fn mark_input(window: u64, kind: u32, mark: u32) = "shrike_mark_input"
+    /// From now on the window fetches only as much as it has room for of what macOS has, and an
+    /// event of that `kind` goes behind that each time, when `is_on`. When the number of the last
+    /// one has come, so has everything. 16 when more is to come.
     fn watch_input(window: u64, kind: u32, is_on: bool) = "shrike_watch_input"
     fn last_drained() -> u32 = "shrike_last_drained"
     /// Whether the window had no room for it since the last time, and may have dropped input.

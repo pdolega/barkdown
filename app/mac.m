@@ -576,19 +576,23 @@ static void hand_over(uint64_t host) {
 
 // Puts `mark`, an event of that `kind`, behind all input that came so far for window `host`.
 // There is no window that macOS has input for in the tests.
-void shrike_mark_input(uint64_t host, uint32_t kind, uint32_t mark, bool at_once) {
+void shrike_mark_input(uint64_t host, uint32_t kind, uint32_t mark) {
     @autoreleasepool {
-        if (!at_once && app_window && waits(INPUT)) queue_mark(host, kind, mark);
+        if (app_window && waits(INPUT)) queue_mark(host, kind, mark);
         else put_mark(host, kind, mark);
     }
 }
 
-// What goes behind all input each time the window fetches that. `ui` asks for one event after
-// the other, puts them into the window's queue, and once there is none hands on a part of that.
-// So this goes in when it is told that there is none.
+// `ui` asks for one event after the other, puts them into the window's queue, and once there is
+// none hands on up to 64 of that. What has no room there is lost without a word, and so is text
+// that is typed: it keeps 16 of these only. So it is told that there is none after `MOST_TAKEN`,
+// each of which puts in three at most, and the rest waits with macOS, which has room.
+// What came before that was watched may still be in there. That is gone after `SETTLING` times.
+enum { MOST_TAKEN = 15, SETTLING = 5 };
+// At the end something goes behind all that input, each time.
 enum { DRAINED = 0x40000000, DRAINED_IDS = 16 };
 static uint64_t watched;
-static uint32_t watched_kind, drained, last_drained = DRAINED_IDS;
+static uint32_t watched_kind, taken, settling, drained, last_drained = DRAINED_IDS;
 static bool lost, has_ended;
 
 // Puts this into the window's queue, which refuses it only when it is full.
@@ -596,7 +600,8 @@ static void put_number(uint32_t number) {
     if (!blood_ui_post_event(watched, watched_kind, 0, (int32_t)(DRAINED + number), 0)) lost = true;
 }
 
-static void put_drained(void) {
+// More may wait with macOS when that was not `all`.
+static void put_drained(bool all) {
     // When that queue is full, `ui` drops a press, or an older one for a release. Later it may
     // take two events out again: the size of the window and what an input method composes, of
     // which it keeps one each. So it was never full when there is room for two more than this.
@@ -608,17 +613,25 @@ static void put_drained(void) {
     // These are for nobody.
     for (int i = 0; i < MAY_GO; i++) put_number(DRAINED_IDS);
     // Who else fetches in between may be the one that was told.
-    last_drained = lost || has_ended ? DRAINED_IDS : drained;
+    last_drained = !all || lost || has_ended ? DRAINED_IDS : drained;
     has_ended = true;
 }
 
 typedef NSEvent *(*NextEvent)(id, SEL, NSEventMask, NSDate *, NSRunLoopMode, BOOL);
 static NextEvent next_event;
 static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *until, NSRunLoopMode mode, BOOL dequeue) {
-    NSEvent *e = next_event(app, name, mask, until, mode, dequeue);
     // Menus and dialogs have modes of their own, and dragging asks for some events only.
-    if (e || !watched || mask != NSEventMaskAny || !dequeue || ![mode isEqual:NSDefaultRunLoopMode]) return e;
-    put_drained();
+    if (!watched || mask != NSEventMaskAny || !dequeue || ![mode isEqual:NSDefaultRunLoopMode]) return next_event(app, name, mask, until, mode, dequeue);
+    // Of these any number takes one place: each that follows another takes that of the other.
+    static const NSEventMask MOVES = NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged | NSEventMaskRightMouseDragged | NSEventMaskOtherMouseDragged;
+    bool is_cut = settling > 0 || (taken >= MOST_TAKEN && waits(INPUT));
+    NSEvent *e = is_cut ? nil : next_event(app, name, mask, until, mode, dequeue);
+    if (e) {
+        if (NSEventMaskFromType(e.type) & INPUT & ~MOVES) taken++;
+        return e;
+    }
+    if (settling > 0 && !has_ended) settling--;
+    put_drained(!is_cut);
     // That also wakes the app, which is awake: without this it would never rest.
     while (next_event(app, name, NSEventMaskApplicationDefined, NSDate.distantPast, mode, YES)) {}
     return nil;
@@ -631,54 +644,90 @@ static void listen_for_end(void) {
 }
 
 void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on) {
+    if (is_on && !watched) settling = SETTLING;
     watched = is_on ? host : 0;
     watched_kind = kind;
+    taken = 0;
     last_drained = DRAINED_IDS;
     has_ended = false;
     if (!is_on) return;
     if (app_window) return listen_for_end();
     // There is no window that macOS has input for in the tests.
     if (try_keys >= 0) hand_over(host);
-    put_drained();
+    put_drained(true);
 }
 
-// For the tests: fetches so many keys as `ui` does, while AppKit updates the windows after each.
-// When it `is_resized`, a release comes behind them, and then a press that takes two events out
-// of the window's queue. That `times` in a row.
+// For the tests: that many keys wait in the window's queue when `ui` is told so many `times` in
+// one fetch that there are no more. When it `is_resized`, a release comes behind them, and then
+// two events go out of that queue.
 // Answers how many numbers that used up, 256 more when something may be lost, and 512 when the
 // last marker does not count.
 bool shrike_take_lost(void);
 extern uint64_t blood_ui_poll(uint64_t host, uint64_t wait_ms, void *events, uint64_t most);
-uint32_t shrike_try_fetch(uint64_t host, uint32_t kind, uint32_t keys, bool is_resized, uint32_t times) {
+enum { TRY_KEY = 7, TRY_REPEAT = 16, TRY_KEY_UP = 18 };
+static NSEvent *try_next(void) { return [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES]; }
+// As if that was watched for long.
+static void try_watch(uint64_t host, uint32_t kind) {
+    [NSApplication sharedApplication];
+    listen_for_end();
+    shrike_watch_input(0, kind, false);
+    watched = host;
+    settling = 0;
+    lost = false;
+}
+uint32_t shrike_try_end(uint64_t host, uint32_t kind, uint32_t keys, bool is_resized, uint32_t times) {
     @autoreleasepool {
-        [NSApplication sharedApplication];
-        listen_for_end();
-        shrike_watch_input(0, kind, false);
-        watched = host;
-        lost = false;
+        try_watch(host, kind);
         uint32_t before = drained;
-        void (^key)(NSEventType) = ^(NSEventType type) { [NSApp postEvent:[NSEvent keyEventWithType:type location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"x" charactersIgnoringModifiers:@"x" isARepeat:type == NSEventTypeKeyDown keyCode:7] atStart:NO]; };
-        for (uint32_t i = 0; i < keys; i++) key(NSEventTypeKeyDown);
+        for (uint32_t i = 0; i < keys; i++) blood_ui_post_event(host, TRY_KEY, TRY_REPEAT, NSRightArrowFunctionKey, 0);
         if (is_resized) {
-            key(NSEventTypeKeyUp);
-            [NSApp postEvent:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1] atStart:NO];
+            blood_ui_post_event(host, TRY_KEY_UP, 0, NSRightArrowFunctionKey, 0);
+            uint64_t out[8];
+            blood_ui_poll(host, 0, out, 2);
         }
-        for (uint32_t i = 0; i < times; i++) {
-            NSEvent *e;
-            while ((e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES])) {
-                // Room for two of its events.
-                uint64_t out[8];
-                enum { KEY = 7, KEY_UP = 18, REPEAT = 16 };
-                if (e.type == NSEventTypeKeyDown) blood_ui_post_event(host, KEY, REPEAT, NSRightArrowFunctionKey, 0);
-                if (e.type == NSEventTypeKeyUp) blood_ui_post_event(host, KEY_UP, 0, NSRightArrowFunctionKey, 0);
-                if (e.type == NSEventTypeLeftMouseDown) blood_ui_poll(host, 0, out, 2);
-                [NSApp updateWindows];
-                waits(NSEventMaskAny);
-            }
-        }
+        for (uint32_t i = 0; i < times; i++) while (try_next()) {}
         watched = 0;
         uint32_t numbers = (drained + DRAINED_IDS - before) % DRAINED_IDS;
         return numbers + (shrike_take_lost() ? 256 : 0) + (last_drained == DRAINED_IDS ? 512 : 0);
+    }
+}
+
+// For the tests: that many keys wait with macOS, with `moves` of the pointer behind each, when
+// that begins to be watched. Answers in how many fetches `ui` got all of them, 256 times the
+// most keys in one of these, and 65536 when one before the last said that it was all, or the
+// last one did not, or something was lost.
+uint32_t shrike_try_fetch(uint64_t host, uint32_t kind, uint32_t keys, uint32_t moves) {
+    @autoreleasepool {
+        try_watch(host, kind);
+        settling = SETTLING;
+        for (uint32_t i = 0; i < keys; i++) {
+            [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"x" charactersIgnoringModifiers:@"x" isARepeat:YES keyCode:7] atStart:NO];
+            for (uint32_t k = 0; k < moves; k++) [NSApp postEvent:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:NSMakePoint(i, k) modifierFlags:0 timestamp:0 windowNumber:0 context:nil eventNumber:0 clickCount:0 pressure:0] atStart:NO];
+        }
+        uint32_t fetches = 0, most = 0, seen = 0;
+        bool is_wrong = false, is_all = false;
+        while (!is_all && fetches < 200) {
+            // As `shrike_watch_input` does each time.
+            taken = 0;
+            has_ended = false;
+            last_drained = DRAINED_IDS;
+            uint32_t now = 0;
+            NSEvent *e;
+            while ((e = try_next())) {
+                if (e.type != NSEventTypeKeyDown) continue;
+                now++;
+                blood_ui_post_event(host, TRY_KEY, TRY_REPEAT, NSRightArrowFunctionKey, 0);
+            }
+            uint64_t out[4 * 64];
+            blood_ui_poll(host, 0, out, 64);
+            fetches++;
+            seen += now;
+            if (now > most) most = now;
+            is_all = last_drained != DRAINED_IDS;
+            if (is_all != (seen == keys && fetches > SETTLING)) is_wrong = true;
+        }
+        watched = 0;
+        return fetches + most * 256 + (is_wrong || shrike_take_lost() ? 65536 : 0);
     }
 }
 // None when that is past `DRAINED_IDS`: then something may still wait.
