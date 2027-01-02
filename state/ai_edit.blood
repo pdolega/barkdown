@@ -329,6 +329,14 @@ pub fn App.press_beside_prompt(mut app: App, x: f32, y: f32) {
     app.cancel_ai_edit()
 }
 
+/// A press comes that was in the sidebar. When that is gone, nobody knows any more what it was to
+/// do, like going to another file. So the request does not go on.
+pub fn App.press_in_sidebar(mut app: App) {
+    if app.has_sidebar() { return }
+    app.ai_stray = true
+    app.cancel_ai_edit()
+}
+
 /// Closes it because the user said so.
 pub fn App.cancel_ai_edit(mut app: App) {
     let .Some(p) = app.ai_edit else { return }

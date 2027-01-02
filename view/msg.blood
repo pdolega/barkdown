@@ -135,6 +135,10 @@ pub enum AiMsg {
     Beside { x: f32, y: f32 }
     /// A press that was beside the prompt as the user saw it then, see `PRESSED`.
     Away
+    /// Another press comes next, which was in the sidebar or elsewhere, and then has come.
+    InSidebar
+    Pressing
+    PressOver
     /// Escape, or the like.
     Cancel
     /// Tab: to the arrow or back to the field.

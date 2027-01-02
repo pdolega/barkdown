@@ -659,39 +659,67 @@ static void put_drained(bool all) {
 // where it was.
 static const NSTimeInterval TO_NOTICE = 0.15;
 
-// Whether the user saw the prompt when they pressed there, and that was on the page beside it.
-static bool is_beside(NSTimeInterval at, CGPoint p) {
+// Where that press was for the user when they made it, as far as that matters for the prompt.
+enum { ANYWHERE, BESIDE, SIDEBAR };
+static int place_of(NSTimeInterval at, CGPoint p) {
     // What comes later was pressed later.
     forget_seen(at - TO_NOTICE);
-    bool is_it = false;
+    int place = ANYWHERE;
     for (size_t i = 0; i < seen_len && seen[i].from <= at; i++) {
-        const CGRect *was = seen[i].at;
-        if (CGRectContainsPoint(was[PROMPT], p) || CGRectContainsPoint(was[SCROLLBAR], p)) return false;
-        is_it = !CGRectIsEmpty(was[PROMPT]) && CGRectContainsPoint(was[PAGE], p);
+        const CGRect *was = seen[i].at, page = was[PAGE];
+        if (CGRectContainsPoint(was[PROMPT], p) || CGRectContainsPoint(was[SCROLLBAR], p)) return ANYWHERE;
+        place = CGRectIsEmpty(was[PROMPT]) ? ANYWHERE : CGRectContainsPoint(page, p) ? BESIDE
+            : p.x < page.origin.x && p.y >= page.origin.y && p.y < CGRectGetMaxY(page) ? SIDEBAR : ANYWHERE;
     }
-    return is_it;
+    return place;
 }
 
-// A press beside the prompt closes that and does nothing else. `ui` handles it only later, and by
-// then there may be something else in that place, like the prompt, the sidebar or a task. So it
-// never gets that press, only this in its place. True when it was one.
-enum { PRESSED = 0x50000000 };
+// `ui` handles a press only later, and by then there may be something else in that place, like the
+// prompt, the sidebar or a task. So it never gets one beside the prompt, which closes that and
+// does nothing else: there is only a number in its place. True for such a press, also when the
+// prompt is closed by now and the user did not see that yet.
+// Any other goes between two numbers while the prompt is open. With the first the app notes where
+// the caret is, and whether that was in the sidebar, which may be gone. With the second the prompt
+// takes the keyboard back.
+enum { PRESSED = 0x50000000, IN_SIDEBAR, PRESSING, PRESS_OVER };
+static uint64_t last_watched;
 static uint32_t presses_taken;
+static bool is_pressing;
+static void put_press(uint32_t number) {
+    if (!blood_ui_post_event(last_watched, watched_kind, 0, (int32_t)number, 0)) lost = true;
+}
 static bool take_press(NSEvent *e, CGPoint p) {
-    if (!watched || !is_beside(e.timestamp, p)) return false;
-    presses_taken++;
-    if (!blood_ui_post_event(watched, watched_kind, 0, PRESSED, 0)) lost = true;
-    return true;
+    // `ui` knows three buttons, and nobody else gets the others either.
+    if (!last_watched || e.buttonNumber > 2) return false;
+    int place = place_of(e.timestamp, p);
+    if (place == BESIDE) {
+        presses_taken++;
+        put_press(PRESSED);
+        return true;
+    }
+    if (watched) {
+        put_press(place == SIDEBAR ? IN_SIDEBAR : PRESSING);
+        is_pressing = true;
+    }
+    return false;
+}
+// Comes once `ui` has the press.
+static void end_press(void) {
+    if (is_pressing) put_press(PRESS_OVER);
+    is_pressing = false;
 }
 
 // `ui` draws the prompt in a view of its own over the page. A press there it takes for itself as
 // soon as it has fetched that, so this is for before. Answers what it gets, which may be nothing.
+static bool is_over_layer(NSEvent *e, CGPoint *p) {
+    NSView *over = [app_window.contentView.superview hitTest:e.locationInWindow];
+    *p = [over convertPoint:e.locationInWindow fromView:nil];
+    return [over isKindOfClass:NSClassFromString(@"UiOverlayMetalView")];
+}
 static NSEvent *without_press(NSEvent *e) {
     static const NSEventMask DOWNS = NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
-    if (!(NSEventMaskFromType(e.type) & DOWNS) || !app_window || e.window != app_window) return e;
-    NSView *frame = app_window.contentView.superview;
-    NSView *over = [frame hitTest:e.locationInWindow];
-    if (![over isKindOfClass:NSClassFromString(@"UiOverlayMetalView")] || !take_press(e, [over convertPoint:e.locationInWindow fromView:nil])) return e;
+    CGPoint p;
+    if (!e || !(NSEventMaskFromType(e.type) & DOWNS) || !app_window || e.window != app_window || !is_over_layer(e, &p) || !take_press(e, p)) return e;
     // As `ui` does with such a press.
     if (e.type == NSEventTypeLeftMouseDown && !app_window.isKeyWindow) [app_window makeKeyAndOrderFront:nil];
     return [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];
@@ -722,7 +750,9 @@ typedef NSEvent *(*NextEvent)(id, SEL, NSEventMask, NSDate *, NSRunLoopMode, BOO
 static NextEvent next_event;
 static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *until, NSRunLoopMode mode, BOOL dequeue) {
     // Menus and dialogs have modes of their own, and dragging asks for some events only.
-    if (!watched || mask != NSEventMaskAny || !dequeue || ![mode isEqual:NSDefaultRunLoopMode]) return next_event(app, name, mask, until, mode, dequeue);
+    if (mask != NSEventMaskAny || !dequeue || ![mode isEqual:NSDefaultRunLoopMode]) return next_event(app, name, mask, until, mode, dequeue);
+    end_press();
+    if (!watched) return without_press(next_event(app, name, mask, until, mode, dequeue));
     // Of these any number takes one place: each that follows another with the same keys down
     // takes that of the other.
     static const NSEventMask MOVES = NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged | NSEventMaskRightMouseDragged | NSEventMaskOtherMouseDragged;
@@ -750,6 +780,7 @@ static void listen_for_end(void) {
 void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on) {
     if (is_on && !watched) settling = SETTLING;
     watched = is_on ? host : 0;
+    if (is_on) last_watched = host;
     watched_kind = kind;
     taken = 0;
     last_drained = DRAINED_IDS;
@@ -775,7 +806,7 @@ static void try_watch(uint64_t host, uint32_t kind) {
     [NSApplication sharedApplication];
     listen_for_end();
     shrike_watch_input(0, kind, false);
-    watched = host;
+    watched = last_watched = host;
     settling = 0;
     lost = false;
 }
@@ -797,9 +828,8 @@ uint32_t shrike_try_end(uint64_t host, uint32_t kind, uint32_t keys, bool is_res
 }
 
 // For the tests: a press there that was made so many ms `ago`. Whether the window does not get it.
-bool shrike_try_press(uint64_t host, uint32_t kind, float x, float y, uint32_t ago) {
+bool shrike_try_press(uint64_t host, float x, float y, uint32_t ago) {
     @autoreleasepool {
-        try_watch(host, kind);
         listen_for_presses();
         NSView *view = [[NSClassFromString(@"UiMetalView") alloc] initWithFrame:NSZeroRect];
         [view setValue:@(host) forKey:@"shellHandle"];
@@ -807,7 +837,7 @@ bool shrike_try_press(uint64_t host, uint32_t kind, float x, float y, uint32_t a
         NSEvent *e = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSMakePoint(x, view.isFlipped ? -y : y) modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime - ago / 1000.0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1];
         uint32_t before = presses_taken;
         [view mouseDown:e];
-        watched = 0;
+        end_press();
         return presses_taken != before && !shrike_take_lost();
     }
 }

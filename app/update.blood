@@ -160,6 +160,10 @@ priv fn on_ai_edit(mut app: shrike.state.App, msg: shrike.view.AiMsg) {
         .Composed => app.take_press_back()
         .Beside { x, y } => app.press_beside_prompt(x, y)
         .Cancel | .Away => app.cancel_ai_edit()
+        .InSidebar => app.press_in_sidebar()
+        // That alone has the caret noted, as with any message, before the press takes the keyboard.
+        .Pressing => {}
+        .PressOver => app.ai_stray = false
         .Arrow { on } => app.set_ai_arrow(on)
         .Roll { dy } => app.files[app.active].scroll.wheel += dy
     }

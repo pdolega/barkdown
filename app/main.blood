@@ -56,9 +56,10 @@ extern service Mac {
     fn watch_input(window: u64, kind: u32, is_on: bool) = "shrike_watch_input"
     fn last_drained() -> u32 = "shrike_last_drained"
     /// The user sees this from now on: x, y, width and height of the prompt, of the page and of the
-    /// scrollbar, all 0 for what is not there. While input is watched, a press
-    /// on the page beside the prompt does not come in. In its place there is an event with the
-    /// number `shrike.view.PRESSED`, whatever is there by the time that is handled.
+    /// scrollbar, all 0 for what is not there. A press on the page beside the
+    /// prompt does not come in. In its place there is an event with the number
+    /// `shrike.view.PRESSED`, whatever is there by the time that is handled. While input is
+    /// watched any other press comes between two more, see `shrike.view.IN_SIDEBAR`.
     fn see_prompt(places: [f32]) = "shrike_see_prompt"
     /// Whether the window had no room for it since the last time, and may have dropped input.
     fn take_lost() -> bool = "shrike_take_lost"

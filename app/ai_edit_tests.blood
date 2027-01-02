@@ -580,7 +580,7 @@ extern service AiTool {
     /// something may be lost, and 512 when the last one does not count.
     fn end(window: u64, kind: u32, keys: u32, is_resized: bool, times: u32) -> u32 = "shrike_try_end"
     /// A press there that was made so many ms `ago`. Whether the window does not get it.
-    fn press(window: u64, kind: u32, x: f32, y: f32, ago: u32) -> bool = "shrike_try_press"
+    fn press(window: u64, x: f32, y: f32, ago: u32) -> bool = "shrike_try_press"
     /// How much of what the user saw is kept.
     fn seen() -> u32 = "shrike_try_seen"
     /// Whether the window takes only what it has room for now.
@@ -2814,7 +2814,7 @@ test "where the last prompt was is the page's again however often the next one m
     }
 }
 /// As macOS does that. True when it was for the prompt to close.
-fn press_there(mut h: Held, x: f32, y: f32, ago: u32 = 0) -> bool needs { AiTool, ui.WindowHost } { AiTool.press(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, x, y, ago) }
+fn press_there(mut h: Held, x: f32, y: f32, ago: u32 = 0) -> bool needs { AiTool, ui.WindowHost } { AiTool.press(h.r.window_handle(ui.app.MAIN), x, y, ago) }
 test "a press beside the prompt only closes that, whatever comes to its place" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for way in ["sidebar", "task", "typed"] {
@@ -2846,6 +2846,82 @@ test "a press beside the prompt only closes that, whatever comes to its place" {
         }
     }
 }
+test "a press in a sidebar that is gone ends the request and does nothing else" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_gone in [true, false] {
+            let t = shrike.app.Turn {}
+            let doc = "one\n\ntwo\n\n- [ ] task"
+            let h = held_text(doc, 0, 3)
+            defer h.r.close()
+            h.app.config.sidebar = .Some(true)
+            h.app.config.sidebar_width = .Some(205)
+            turns(mut h, mut t, 12)
+            open_with(mut h, mut t, "slow")
+            put_key(mut h, 13)
+            wait_for_sending(mut h, mut t)
+            let next = t.ai.next
+            let _ = AiTool.nap(200)
+            if is_gone { put_key(mut h, 49, 1) }
+            // Without the sidebar the box of the task is there.
+            assert !press_there(mut h, 98.0, 210.0)
+            put(mut h, ui.engine.EV_UP, 98 * 16, 210 * 16)
+            put_text(mut h, "z")
+            turns(mut h, mut t, 12)
+            std.test.assert_eq("open", h.app.ai_edit is .Some(_), !is_gone)
+            std.test.assert_eq("text", h.app.file().doc.text, if is_gone { "z\n\ntwo\n\n- [ ] task" } else { doc })
+            std.test.assert_eq("steps", t.ai.next, next)
+            assert !h.app.ai_stray
+            shrike.app.Mac.run_end_all()
+            wait_for_end()
+        }
+    }
+}
+test "the second press of two beside the prompt does nothing, also when the first closed that" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let doc = "one\n\ntwo\n\n- [ ] task"
+        let h = held_text(doc, 0, 3)
+        defer h.r.close()
+        h.app.config.sidebar = .Some(false)
+        turns(mut h, mut t, 12)
+        open_with(mut h, mut t, "slow")
+        let _ = AiTool.nap(300)
+        assert press_there(mut h, 98.0, 210.0, 100)
+        put(mut h, ui.engine.EV_UP, 98 * 16, 210 * 16)
+        turns(mut h, mut t, 12)
+        assert h.app.ai_edit is .None && !h.app.awaits_mark() && !AiTool.watched()
+        let _ = AiTool.nap(200)
+        // That was made before the user saw that the prompt is gone.
+        assert press_there(mut h, 98.0, 210.0, 250)
+        put(mut h, ui.engine.EV_UP, 98 * 16, 210 * 16)
+        turns(mut h, mut t, 6)
+        std.test.assert_eq("text", h.app.file().doc.text, doc)
+        assert !press_there(mut h, 98.0, 210.0)
+        put(mut h, ui.engine.EV_UP, 98 * 16, 210 * 16)
+        turns(mut h, mut t, 6)
+        std.test.assert_eq("text", h.app.file().doc.text, "one\n\ntwo\n\n- [x] task")
+    }
+}
+test "what is typed right after a press in the footer still goes into the prompt" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = held_text(THREE, 5, 8)
+        defer h.r.close()
+        turns(mut h, mut t, 12)
+        open_with(mut h, mut t, "please")
+        let was_light = h.app.look().light
+        let (x, y) = middle_of(mut h, ui.key("root").child("footer").child("theme"))
+        // The caret has moved since that was drawn.
+        put_key(mut h, 63234)
+        put_key(mut h, 63234)
+        assert !press_there(mut h, x.to_f32() / 16.0, y.to_f32() / 16.0)
+        put(mut h, ui.engine.EV_UP, x, y)
+        put_text(mut h, " do not ")
+        turns(mut h, mut t, 6)
+        std.test.assert_eq("draft", if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }, "plea do not se")
+        assert h.app.look().light != was_light
+    }
+}
 test "a press next to the page is not for the prompt" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let t = shrike.app.Turn {}
@@ -2862,16 +2938,16 @@ test "a press next to the page is not for the prompt" {
         for id in [shrike.view.sidebar_id(), shrike.view.scrollbar_id(), shrike.view.prompt_box()] {
             let at = seen_at(mut h, id).0
             assert at.w > 0.0 && at.h > 0.0
-            assert !AiTool.press(window, ui.engine.EV_HOTKEY, at.x + at.w / 2.0, at.y + at.h / 2.0, 0)
+            assert !AiTool.press(window, at.x + at.w / 2.0, at.y + at.h / 2.0, 0)
         }
         let page = seen_at(mut h, shrike.view.scroll_id()).0
-        assert !AiTool.press(window, ui.engine.EV_HOTKEY, page.x + 20.0, page.y - 4.0, 0)
-        assert AiTool.press(window, ui.engine.EV_HOTKEY, page.x + 20.0, page.y + page.h - 10.0, 0)
+        assert !AiTool.press(window, page.x + 20.0, page.y - 4.0, 0)
+        assert AiTool.press(window, page.x + 20.0, page.y + page.h - 10.0, 0)
         turns(mut h, mut t, 12)
         assert h.app.ai_edit is .None
         // There is none to close now.
         let _ = AiTool.nap(200)
-        assert !AiTool.press(window, ui.engine.EV_HOTKEY, page.x + 20.0, page.y + page.h - 10.0, 0)
+        assert !AiTool.press(window, page.x + 20.0, page.y + page.h - 10.0, 0)
     }
 }
 test "a press is for what the user saw when they made it, wherever the prompt has come since" {

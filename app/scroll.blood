@@ -490,6 +490,18 @@ priv fn focus_prompt(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App
     }
 }
 
+/// Gives the prompt the keyboard back when something outside took it.
+priv fn keep_in_prompt(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    let .Some(p) = app.ai_edit else { return }
+    let now = w.focused()
+    if app.leaving is .Some(_) || app.ai_opening > 0 || now == shrike.view.prompt_field() || now == shrike.view.prompt_arrow() { return }
+    if p.asked is .None { return focus_prompt(mut w, mut app) }
+    let id = shrike.view.focus_target(app)
+    if now == id || w.control(id) is .None { return }
+    w.eph.focus = id
+    w.eph.focus_owner = .None
+}
+
 /// The part of that for the field over a list. False when that has not the keyboard.
 fn note_box_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
     if shrike.view.list_field(app) != .Some(w.focused()) { return false }

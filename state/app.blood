@@ -89,6 +89,8 @@ pub struct App {
     /// It was let go there: that sends once the mark comes. What was typed or composed with it
     /// comes before, and takes it back.
     pub ai_press: bool = false
+    /// The press that comes next is for nothing that is still there.
+    pub ai_stray: bool = false
     /// How tall the prompt was when it was last drawn.
     pub ai_tall: f32 = 0.0
     /// Where in the window the prompt was shown, the last one now or when it closed. Those
