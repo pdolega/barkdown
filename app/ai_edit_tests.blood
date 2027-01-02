@@ -2888,11 +2888,13 @@ test "the second press of two beside the prompt does nothing, also when the firs
         let _ = AiTool.nap(300)
         assert press_there(mut h, 98.0, 210.0, 100)
         put(mut h, ui.engine.EV_UP, 98 * 16, 210 * 16)
+        let second = AiTool.nap(0)
+        let _ = AiTool.nap(10)
         turns(mut h, mut t, 12)
         assert h.app.ai_edit is .None && !h.app.awaits_mark() && !AiTool.watched()
         let _ = AiTool.nap(200)
         // That was made before the user saw that the prompt is gone.
-        assert press_there(mut h, 98.0, 210.0, 250)
+        assert press_there(mut h, 98.0, 210.0, (AiTool.nap(0) - second).to_u32())
         put(mut h, ui.engine.EV_UP, 98 * 16, 210 * 16)
         turns(mut h, mut t, 6)
         std.test.assert_eq("text", h.app.file().doc.text, doc)
@@ -2952,7 +2954,7 @@ test "a press next to the page is not for the prompt" {
 }
 test "a press is for what the user saw when they made it, wherever the prompt has come since" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for part in ["field", "arrow", "ring"] { for (way, ago, is_kept) in [("before", 300u32, false), ("after", 0, true), ("just moved", 0, true)] {
+        for part in ["field", "arrow", "ring"] { for (way, is_kept) in [("before", false), ("after", true), ("just moved", true)] {
             let t = shrike.app.Turn {}
             let h = held_text(THREE, 5, 8)
             defer h.r.close()
@@ -2966,10 +2968,13 @@ test "a press is for what the user saw when they made it, wherever the prompt ha
             }
             let old = seen_at(mut h, shrike.view.prompt_box()).0
             let _ = AiTool.nap(500)
+            let pressed = AiTool.nap(0)
+            let _ = AiTool.nap(10)
             h.app.config.sidebar = .Some(true)
             shrike.app.redraw(mut h.r)
             turns(mut h, mut t, if way == "just moved" { 1 } else { 12 })
             if way == "after" { let _ = AiTool.nap(200) }
+            if way != "before" { pressed = AiTool.nap(0) }
             let now = seen_at(mut h, shrike.view.prompt_box()).0
             // Only there is the prompt now, or only there was it until just now.
             let (x, y) = if way == "just moved" { (215.0f32, 195.0f32) } else if part == "field" { (640.0f32, 195.0f32) } else {
@@ -2980,7 +2985,7 @@ test "a press is for what the user saw when they made it, wherever the prompt ha
             std.test.assert_eq(name, old.contains(x, y), way == "just moved")
             std.test.assert_eq(name, now.contains(x, y), way != "just moved")
             let next = t.ai.next
-            std.test.assert_eq(name, press_there(mut h, x, y, ago), !is_kept)
+            std.test.assert_eq(name, press_there(mut h, x, y, (AiTool.nap(0) - pressed).to_u32()), !is_kept)
             // So that nothing is sent for the arrow.
             put(mut h, ui.engine.EV_UP, 0, 0)
             turns(mut h, mut t, 12)
