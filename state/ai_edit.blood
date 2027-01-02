@@ -73,6 +73,11 @@ priv fn App.expect_early(mut app: App) {
     app.take_press_back()
 }
 
+/// The same when there is no prompt, as the user does not know yet. Unless they were about to
+/// be told so before: then the mark that is under way for that will do, and what they type
+/// behind it is for the text.
+priv fn App.expect_no_prompt(mut app: App) { if !app.ai_early { app.expect_early() } }
+
 /// Nothing is sent for a press on the arrow that has not done so yet.
 pub fn App.take_press_back(mut app: App) {
     app.ai_hold = false
@@ -174,7 +179,7 @@ pub fn App.open_ai_edit(mut app: App) {
     app.files[ix].scroll.wait_for_focus()
     let why = app.no_ai_edit()
     if !why.is_empty() {
-        app.expect_early()
+        app.expect_no_prompt()
         return app.say_ai(why)
     }
     let f = app.file()
@@ -189,7 +194,7 @@ pub fn App.open_ai_edit(mut app: App) {
     app.ai_tall = 0.0
     app.ai_shown.clear()
     app.is_composing = false
-    app.ai_early = false
+    // `ai_early` stays until the field is there: this may come to nothing, too.
     app.ai_opening = MOST_OPENING
     app.ai_edit = .Some(move prompt)
     app.say_ai("")
@@ -221,8 +226,9 @@ priv fn App.no_ai_edit(app: App) -> str {
 pub fn App.close_ai_edit(mut app: App, why: str = "") {
     let Option.Some(p) = std.mem.replace(mut app.ai_edit, .None) else { return }
     app.say_ai(why)
+    app.take_press_back()
     // The user does not know yet, unless they did it: then `ai_early` is taken back.
-    app.expect_early()
+    if app.ai_shown.is_empty() { app.expect_no_prompt() } else { app.expect_early() }
     if app.find_file(p.file) is .Some(ix) { app.files[ix].scroll.wait_for_focus() }
 }
 

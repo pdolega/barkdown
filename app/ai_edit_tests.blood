@@ -1531,6 +1531,56 @@ test "what is typed after the footer said why there is no prompt is all kept" {
         }
     }
 }
+test "another Cmd+J from before the footer said why there is no prompt takes nothing from what is typed later" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for why in ["off", "not found", "after a prompt"] { for again in [0u64, 1, 2] {
+            let t = shrike.app.Turn {}
+            let h = held_before(true)?
+            defer h.r.close()
+            if why == "after a prompt" {
+                open_with(mut h, mut t, "ac")
+                close_by_settings(mut h)
+            } else {
+                h.app.config.ai = if why == "not found" { shrike.config.AiSettings {} } else { shrike.config.AiSettings { provider: .Off } }
+                turns(mut h, mut t)
+                put_key(mut h, 106, 1)
+            }
+            // They are not handed over in the same turn, and the mark comes behind them.
+            for k in 0..64u64 { put(mut h, ui.engine.EV_MODS, 0, 0, if k % 2 == 0 { 2 } else { 0 }) }
+            for _ in 0..again { put_key(mut h, 106, 1) }
+            put_text(mut h, "b")
+            turns(mut h, mut t, 2)
+            assert h.app.has_ai_note()
+            put_text(mut h, "x")
+            turns(mut h, mut t, 12)
+            put_text(mut h, "y")
+            turns(mut h, mut t)
+            std.test.assert_eq("${why} ${again}", h.app.file().doc.text, "one\n\nxy\n\nthree")
+            assert h.app.ai_edit is .None && !h.app.awaits_mark()
+        } }
+    }
+}
+test "what is typed for a prompt that closes before its own mark comes goes nowhere" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = held_before(true)?
+        defer h.r.close()
+        turns(mut h, mut t)
+        put_key(mut h, 106, 1)
+        for _ in 0..30 { if h.app.ai_edit is .None || h.app.ai_opening > 0 { turns(mut h, mut t, 1) } }
+        assert h.app.ai_edit is .Some(_) && h.app.ai_early && !h.app.ai_shown.is_empty()
+        // Its mark is under way, and this comes behind that.
+        let mark = h.app.ai_mark
+        shrike.app.show_window(mut h.r, h.app)
+        assert AiTool.mark(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, mark)
+        put_text(mut h, "x")
+        h.app.close_ai_edit(shrike.state.TEXT_CHANGED)
+        turns(mut h, mut t, 12)
+        put_text(mut h, "y")
+        turns(mut h, mut t)
+        std.test.assert_eq("text", h.app.file().doc.text, "one\n\ny\n\nthree")
+    }
+}
 test "a click that comes before the mark is for the text beside where the prompt was" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         // With that much behind it the mark is handed over in a later turn.
