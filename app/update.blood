@@ -25,7 +25,7 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
     // Keys that wait behind the one that closed a box are for what is there now. The find
     // box gets the keyboard from `give_find_back`: asking for it would lose the caret.
     // So are they after a press on a file that came with what closed the prompt.
-    if (had_box || app.ai_near && (picks || app.active != was_at)) && !app.has_box() && app.file().scroll.focus_turns > 0 && !is_find_next(app) { cmds.focus(shrike.view.focus_in_sight(app)) }
+    if (had_box && !app.is_leaving || app.ai_near && (picks || app.active != was_at)) && !app.has_box() && app.file().scroll.focus_turns > 0 && !is_find_next(app) { cmds.focus(shrike.view.focus_in_sight(app)) }
 }
 
 /// Whether `msg` may take the user to another place, which Back takes back. Opening
@@ -163,8 +163,10 @@ priv fn on_ai_edit(mut app: shrike.state.App, msg: shrike.view.AiMsg) {
         .Composed => app.take_press_back()
         .Beside { x, y } => app.press_beside_prompt(x, y)
         .Cancel | .Away => app.cancel_ai_edit()
-        // See `note_new_caret` and `keep_in_prompt`.
-        .Same | .Left => {}
+        // See `note_new_caret`. It was typed all the same.
+        .Same => app.take_press_back()
+        // See `keep_in_prompt`.
+        .Left => {}
         .Arrow { on } => app.set_ai_arrow(on)
         .Roll { dy } => app.files[app.active].scroll.wheel += dy
     }

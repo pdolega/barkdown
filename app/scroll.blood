@@ -240,7 +240,7 @@ pub fn after_input(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) 
     // text got shorter (or changed) the offset itself goes back to the top.
     if column.y + column.h < view.y { scroll_to(mut w, page, 0.0) }
     // What should have the keyboard gets a few turns to be drawn.
-    if app.file().scroll.focus_turns > 0 {
+    if app.file().scroll.focus_turns > 0 && !waits_to_leave(w, app) {
         app.files[app.active].scroll.focus_turns -= 1
         hand_focus(mut w, mut app)
     }
@@ -379,6 +379,7 @@ priv fn hand_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, 
 /// The same before the keys that wait: for a box, the page over the text, or what an Open
 /// dialog just left behind.
 fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    if waits_to_leave(w, app) { return }
     let after_open = std.mem.replace(mut app.after_open, false)
     let target = shrike.view.focus_target(app)
     if !after_open && (target.is_none() || w.control(target) is .None) { return }
@@ -390,6 +391,23 @@ fn focus_box(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
     }
     hand_focus(mut w, mut app, after_open)
 }
+
+/// Whether a button is held down on what shows another file, or closes this one, once it is let go.
+fn is_on_way_out(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool {
+    if w.eph.grip is .None { return false }
+    let tabs = ui.key("root").child("tabs")
+    if w.eph.press == tabs.child("before") || w.eph.press == tabs.child("after") { return true }
+    for f in app.files {
+        for entry in [shrike.view.row_id(f.id), tabs.index(f.id)] {
+            if w.eph.press == (if f.id == app.file().id { entry.child("close") } else { entry }) { return true }
+        }
+    }
+    false
+}
+
+/// Whether that came with what closed the prompt. What is typed until then is not for the text
+/// that is about to go: it would replace what is selected there, and that is saved.
+priv fn waits_to_leave(w: ui.Scene<shrike.view.Msg>, app: shrike.state.App) -> bool { app.ai_near && app.ai_edit is .None && is_on_way_out(w, app) }
 
 /// Whether a Find field or overlay owns the keyboard.
 priv fn is_for_box(app: shrike.state.App) -> bool { app.has_box() || app.file().in_find && app.file().find is .Some(_) }

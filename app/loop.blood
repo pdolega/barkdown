@@ -221,6 +221,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 with_scene(mut r) { mut w =>
                     note_find_caret(w, mut app)
                     note_composing(w, mut app, false)
+                    app.is_leaving = app.ai_near && is_on_way_out(w, app)
                     if moves { let _ = note_box_caret(w, mut app) }
                     is_same = msg is .Ai(.Same)
                     if is_same || msg is .Ai(.Write { .. }) { app.is_caret_due = true }

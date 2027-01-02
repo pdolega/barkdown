@@ -3136,6 +3136,97 @@ test "a press where the prompt was that the user saw closed is for what is there
         }
     }
 }
+test "a letter typed over itself behind a press on the arrow takes that back" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_held in [true, false] { for wait in [0u64, 2] {
+            let t = shrike.app.Turn {}
+            let h = held_text(THREE, 5, 8)
+            defer h.r.close()
+            open_with(mut h, mut t, "with 1")
+            put_key(mut h, 63234, 2)
+            turns(mut h, mut t, 2)
+            let (x, y) = middle_of(mut h, shrike.view.prompt_arrow())
+            put(mut h, ui.engine.EV_MOVE, x, y)
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            if !is_held { put(mut h, ui.engine.EV_UP, x, y) } else { turns(mut h, mut t, wait) }
+            put_text(mut h, "1")
+            if is_held {
+                turns(mut h, mut t, wait)
+                put(mut h, ui.engine.EV_UP, x, y)
+            }
+            // Long enough for the request to start without that.
+            turns(mut h, mut t, 12)
+            put_text(mut h, "2")
+            turns(mut h, mut t, 12)
+            std.test.assert_eq("${is_held} ${wait}", if h.app.ai_edit is .Some(p) { "${p.draft} ${p.asked is .Some(_)}" } else { "closed" }, "with 12 false")
+            shrike.app.Mac.run_end_all()
+            wait_for_end()
+        } }
+    }
+}
+test "what is typed while a press holds another file does not touch the one that it leaves" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["row", "tab", "more"] { for order in ["escape first", "press first", "asked"] { for wait in [1u64, 12] {
+            let t = shrike.app.Turn {}
+            let (h, x, y) = beside_prompt(way, "draft", mut t)
+            defer h.r.close()
+            for ix in 1..h.app.files.len() { h.app.files[ix].doc.select(0, 5) }
+            if order == "asked" { put_key(mut h, 13) }
+            put(mut h, ui.engine.EV_MOVE, x, y)
+            turns(mut h, mut t, 2)
+            if order != "press first" { put_key(mut h, 27) }
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            if order == "press first" { put_key(mut h, 27) }
+            turns(mut h, mut t, wait)
+            put_text(mut h, "x")
+            turns(mut h, mut t, 2)
+            put(mut h, ui.engine.EV_UP, x, y)
+            put_text(mut h, "yz")
+            turns(mut h, mut t, 12)
+            let what = "${way}, ${order}, ${wait}"
+            std.test.assert_eq(what, h.app.files[0].doc.text, THREE)
+            assert h.app.active != 0
+            std.test.assert_eq(what, h.app.file().doc.text, "yz")
+            assert !h.app.ai_near
+            shrike.app.Mac.run_end_all()
+            wait_for_end()
+        } } }
+    }
+}
+test "a press that leaves no file leaves the keyboard with the text" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // On the file that is shown it is back at once.
+        let was = shrike.app.Turn {}
+        let (g, px, py) = beside_prompt("shown", "draft", mut was)
+        defer g.r.close()
+        put(mut g, ui.engine.EV_MOVE, px, py)
+        turns(mut g, mut was, 2)
+        put_key(mut g, 27)
+        put(mut g, ui.engine.EV_DOWN, px, py)
+        turns(mut g, mut was, 2)
+        put_text(mut g, "z")
+        turns(mut g, mut was, 2)
+        put(mut g, ui.engine.EV_UP, px, py)
+        turns(mut g, mut was, 12)
+        std.test.assert_eq("shown", g.app.file().doc.text, "one\n\nz\n\nthree")
+        // Another one does not come when the button goes up beside it.
+        let t = shrike.app.Turn {}
+        let (h, x, y) = beside_prompt("row", "draft", mut t)
+        defer h.r.close()
+        put(mut h, ui.engine.EV_MOVE, x, y)
+        turns(mut h, mut t, 2)
+        put_key(mut h, 27)
+        put(mut h, ui.engine.EV_DOWN, x, y)
+        turns(mut h, mut t, 30)
+        put(mut h, ui.engine.EV_MOVE, x, y + 16 * 200)
+        put(mut h, ui.engine.EV_UP, x, y + 16 * 200)
+        turns(mut h, mut t, 12)
+        put_text(mut h, "z")
+        turns(mut h, mut t, 4)
+        std.test.assert_eq("file", h.app.active, 0)
+        std.test.assert_eq("text", h.app.file().doc.text, "one\n\nz\n\nthree")
+    }
+}
 test "a letter typed over itself in the draft leaves nothing selected" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         // That many letters from the end are selected, backwards or forwards, and typed again.
