@@ -269,11 +269,11 @@ priv fn has_moved_prompt(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut
 priv fn Turn.waits_for_move(t: Turn) -> bool { t.moves > 0 && t.moves < QUEUE_TURNS }
 
 /// Input may be lost while the app stands still, as the window has room for so much only. That
-/// may have been to end the request.
+/// may have been to end the request, also one that a press on the arrow is about to start.
 priv fn heed_lost(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac } {
     // What starts a request may come only now, too, with what was lost behind it.
     if Mac.take_lost() { t.lost_for = QUEUE_TURNS } else if t.lost_for > 0 { t.lost_for -= 1 }
-    if t.lost_for == 0 || !(app.ai_edit is .Some(p) && p.asked is .Some(_)) { return }
+    if t.lost_for == 0 || !app.is_asking() { return }
     t.lost_for = 0
     app.break_ai_edit("Shrike was busy and may have missed a key. Press Enter to retry.")
     redraw(mut r)

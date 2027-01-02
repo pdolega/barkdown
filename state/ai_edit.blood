@@ -90,6 +90,9 @@ pub fn App.wait_for_input(mut app: App) -> u32 {
     app.ai_mark
 }
 
+/// Whether there is a request, or a press on the arrow that is to start one.
+pub fn App.is_asking(app: App) -> bool { app.ai_edit is .Some(p) && (p.asked is .Some(_) || app.ai_hold || app.ai_press) }
+
 /// The prompt is somewhere else than where a press that comes now may have been for.
 pub fn App.has_moved(app: App) -> bool { app.ai_shown.len() > 1 }
 

@@ -601,7 +601,9 @@ static void put_drained(void) {
     // take two events out again: the size of the window and what an input method composes, of
     // which it keeps one each. So it was never full when there is room for two more than this.
     enum { MAY_GO = 2 };
-    drained = (drained + 1) % DRAINED_IDS;
+    // One for each time that this is watched: old ones are gone from the queue before they are
+    // used again.
+    if (!has_ended) drained = (drained + 1) % DRAINED_IDS;
     put_number(drained);
     // These are for nobody.
     for (int i = 0; i < MAY_GO; i++) put_number(DRAINED_IDS);
@@ -643,8 +645,8 @@ void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on) {
 // For the tests: fetches so many keys as `ui` does, while AppKit updates the windows after each.
 // When it `is_resized`, a release comes behind them, and then a press that takes two events out
 // of the window's queue. That `times` in a row.
-// Answers how many markers that put, 256 more when something was lost, and 512 when the last
-// marker does not count.
+// Answers how many numbers that used up, 256 more when something may be lost, and 512 when the
+// last marker does not count.
 bool shrike_take_lost(void);
 extern uint64_t blood_ui_poll(uint64_t host, uint64_t wait_ms, void *events, uint64_t most);
 uint32_t shrike_try_fetch(uint64_t host, uint32_t kind, uint32_t keys, bool is_resized, uint32_t times) {
@@ -675,8 +677,8 @@ uint32_t shrike_try_fetch(uint64_t host, uint32_t kind, uint32_t keys, bool is_r
             }
         }
         watched = 0;
-        uint32_t markers = (drained + DRAINED_IDS - before) % DRAINED_IDS;
-        return markers + (shrike_take_lost() ? 256 : 0) + (last_drained == DRAINED_IDS ? 512 : 0);
+        uint32_t numbers = (drained + DRAINED_IDS - before) % DRAINED_IDS;
+        return numbers + (shrike_take_lost() ? 256 : 0) + (last_drained == DRAINED_IDS ? 512 : 0);
     }
 }
 // None when that is past `DRAINED_IDS`: then something may still wait.

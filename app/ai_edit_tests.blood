@@ -576,8 +576,8 @@ extern service AiTool {
     fn hand_over(keys: u32, ms: u32) = "shrike_try_hand_over"
     /// Fetches so many keys from macOS as `ui` does, so many `times`. When it `is_resized`, a
     /// release comes behind them, and then a press that makes room for two more. How many
-    /// markers went behind all that, 256 more when something may be lost, and 512 when the last
-    /// one does not count.
+    /// numbers the markers behind all that used up, 256 more when something may be lost, and 512
+    /// when the last one does not count.
     fn fetch(window: u64, kind: u32, keys: u32, is_resized: bool, times: u32) -> u32 = "shrike_try_fetch"
     /// Has Escape wait in the queue of macOS, or takes it from there.
     fn escape(waits: bool) = "shrike_try_escape"
@@ -2159,9 +2159,53 @@ test "a request ends when the window has no room for what may be to end it" {
         } }
     }
 }
+test "a press on the arrow sends nothing when the window had no room for what came behind it" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // When the arrow is let go: in a turn before, with how many keys, while the app stands
+        // still, or long after. How many keys come meanwhile, and whether Escape is behind them.
+        for (up, first, n, is_last, end) in [("before", 0u64, 0u64, true, ""), ("before", 0, 200, true, ""), ("before", 0, 260, true, BUSY), ("before", 0, 260, false, BUSY), ("with", 0, 200, true, ""), ("with", 0, 260, true, BUSY), ("with", 0, 260, false, BUSY), ("late", 0, 200, true, ""), ("late", 0, 260, true, BUSY), ("before", 70, 240, true, ""), ("before", 70, 244, true, ""), ("before", 70, 245, true, BUSY), ("before", 70, 246, true, BUSY), ("before", 70, 260, true, BUSY)] {
+            let what = "${up} ${first} ${n} ${is_last}"
+            let t = shrike.app.Turn {}
+            let h = held_before(true)?
+            defer h.r.close()
+            put_key(mut h, 106, 1)
+            turns(mut h, mut t, 12)
+            put_text(mut h, "whole")
+            turns(mut h, mut t, 20)
+            let (x, y) = middle_of(mut h, shrike.view.prompt_arrow())
+            let steps = t.ai.next
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            turns(mut h, mut t, 1)
+            assert h.app.ai_hold
+            if up != "late" { put(mut h, ui.engine.EV_UP, x, y) }
+            if up == "before" {
+                flood(mut h, "keys", first)
+                turns(mut h, mut t, 1)
+                assert h.app.ai_press
+            }
+            if !is_last { put_key(mut h, 27) }
+            flood(mut h, "keys", n)
+            // This makes room by pushing out what is oldest.
+            if is_last { put_key(mut h, 27) } else { put(mut h, ui.engine.EV_KEY_UP, 63235, 0) }
+            turns(mut h, mut t, 15)
+            if up == "late" { put(mut h, ui.engine.EV_UP, x, y) }
+            turns(mut h, mut t, 15)
+            let (seen, text) = (if h.app.ai_edit is .Some(p) { "${p.draft}: ${p.problem}" } else { "" }, h.app.file().doc.text.clone())
+            std.test.assert_eq("${what}: ${t.ai.next - steps} steps, ${text}, ${seen}", t.ai.next == steps && text == THREE && seen == end, true)
+            if !end.is_empty() {
+                // Who sees that may send it again.
+                put_key(mut h, 13)
+                turns(mut h, mut t, 4)
+                wait_for_ai(mut h, mut t)
+                std.test.assert_eq("${what} again", h.app.file().doc.text.contains("TWO"), true)
+            }
+            shrike.app.Mac.run_end_all()
+        }
+    }
+}
 test "one marker goes behind what macOS has, and tells when there was no room for all of that" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for (keys, is_resized, times, answer) in [(0u32, false, 1u32, 1u32), (1, false, 1, 1), (100, false, 1, 1), (252, false, 1, 1), (253, false, 1, 769), (254, false, 1, 769), (255, false, 1, 769), (256, false, 1, 769), (400, false, 1, 769), (100, true, 1, 1), (253, true, 1, 1), (255, true, 1, 769), (256, true, 1, 769), (400, true, 1, 769), (100, false, 2, 514), (50, false, 5, 517)] {
+        for (keys, is_resized, times, answer) in [(0u32, false, 1u32, 1u32), (1, false, 1, 1), (100, false, 1, 1), (252, false, 1, 1), (253, false, 1, 769), (254, false, 1, 769), (255, false, 1, 769), (256, false, 1, 769), (400, false, 1, 769), (100, true, 1, 1), (253, true, 1, 1), (255, true, 1, 769), (256, true, 1, 769), (400, true, 1, 769), (100, false, 2, 513), (50, false, 17, 513)] {
             let t = shrike.app.Turn {}
             let h = running(showing(THREE))
             defer h.r.close()
