@@ -206,7 +206,6 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 // The next key may be there already.
                 let moves = msg is .Do(.AiEdit) | .Ai(.Arrow { .. } | .Hold | .Beside { .. } | .Away)
                 let is_press_over = msg is .Ai(.PressOver)
-                let was_stray = app.ai_stray
                 let is_press = msg is .Scrollbar(.Press { .. } | .Other)
                 with_scene(mut r) { mut w =>
                     note_find_caret(w, mut app)
@@ -232,8 +231,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 // goes on. Until then there is no field that a press could be for.
                 let is_running = app.ai_edit is .Some(p) && p.asked is .Some(_)
                 if is_sheet { with_scene(mut r) { mut w => go_on_typing(mut w, mut app) } }
-                // A press where the prompt was took the keyboard from the text, or one for nothing.
-                if (is_over || is_press_over && was_stray) && app.ai_edit is .None && app.file().scroll.focus_turns > 0 { with_scene(mut r) { mut w => focus_box(mut w, mut app) } }
+                // A press where the prompt was took the keyboard from the text.
+                if is_over && app.ai_edit is .None && app.file().scroll.focus_turns > 0 { with_scene(mut r) { mut w => focus_box(mut w, mut app) } }
                 if moves { with_scene(mut r) { mut w => focus_prompt(mut w, mut app) } }
                 if is_press && t.typing is .Some(typing) { with_scene(mut r) { mut w => give_back(mut w, mut app, typing) } }
                 // What is typed next is not for what took the keyboard with that press.
@@ -286,10 +285,7 @@ priv fn Turn.waits_for_move(t: Turn) -> bool { t.moves > 0 && t.moves < QUEUE_TU
 /// may have been to end the request, also one that a press on the arrow is about to start.
 priv fn heed_lost(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac } {
     // What starts a request may come only now, too, with what was lost behind it.
-    if Mac.take_lost() {
-        t.lost_for = QUEUE_TURNS
-        app.ai_stray = false
-    } else if t.lost_for > 0 { t.lost_for -= 1 }
+    if Mac.take_lost() { t.lost_for = QUEUE_TURNS } else if t.lost_for > 0 { t.lost_for -= 1 }
     if t.lost_for == 0 || !app.is_asking() { return }
     t.lost_for = 0
     app.break_ai_edit("Shrike was busy and may have missed a key. Press Enter to retry.")

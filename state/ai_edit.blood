@@ -87,7 +87,7 @@ pub fn App.take_press_back(mut app: App) {
 }
 
 /// Whether the loop has to put the mark behind the input that waits.
-pub fn App.awaits_mark(app: App) -> bool { app.ai_early || app.ai_press || app.ai_wait_mark > app.ai_caught || app.has_moved() }
+pub fn App.awaits_mark(app: App) -> bool { app.ai_early || app.ai_press || app.ai_wait_mark > app.ai_caught || app.sidebar_mark > 0 || app.has_moved() }
 
 /// Nobody waits for the marks that were asked for so far, so they need not come.
 pub fn App.drop_marks(mut app: App) { if !app.awaits_mark() && !app.is_asking() { app.ai_caught = app.ai_mark } }
@@ -132,6 +132,13 @@ pub fn App.caught_up(mut app: App, mark: u32, is_composing: bool) {
     if from > 0 {
         for i in 0..from { app.ai_gone.push(app.ai_shown[i]) }
         app.ai_shown = app.ai_shown[from..].to_vec()
+    }
+    if app.sidebar_mark > 0 && mark >= app.sidebar_mark {
+        app.sidebar_mark = 0
+        if std.mem.replace(mut app.is_sidebar_due, false) {
+            app.toggle_sidebar()
+            app.files[app.active].scroll.to_prompt = if app.ai_edit is .Some(_) { .Some(0) } else { .None }
+        }
     }
     if mark >= app.ai_early_mark { app.ai_early = false }
     if app.ai_edit is .None && !app.ai_early { app.ai_shown.clear() }
@@ -329,12 +336,12 @@ pub fn App.press_beside_prompt(mut app: App, x: f32, y: f32) {
     app.cancel_ai_edit()
 }
 
-/// A press comes that was in the sidebar. When that is gone, nobody knows any more what it was to
-/// do, like going to another file. So the request does not go on.
-pub fn App.press_in_sidebar(mut app: App) {
-    if app.has_sidebar() { return }
-    app.ai_stray = true
-    app.cancel_ai_edit()
+/// Shows or hides the sidebar once all that the user did before they can see that is done. A press
+/// is still for what was there, like another file, which ends the request.
+pub fn App.toggle_sidebar_later(mut app: App) {
+    app.is_sidebar_due = !app.is_sidebar_due
+    app.ai_mark += 1
+    app.sidebar_mark = app.ai_mark
 }
 
 /// Closes it because the user said so.

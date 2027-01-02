@@ -1914,6 +1914,12 @@ test "a cancellation that waits comes before the text is sent, and before an ans
         std.test.assert_eq("${seen}", seen >= 16, true)
     }
 }
+/// Has the page laid out anew at once, which takes the prompt to another place.
+fn move_prompt(mut h: Held) {
+    h.app.toggle_sidebar()
+    h.app.files[h.app.active].scroll.to_prompt = .Some(0)
+    shrike.app.redraw(mut h.r)
+}
 test "a cancellation that came while the window stood still is heeded, however long after the mark" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         // Before what, and how many turns after all runs of that step were over.
@@ -1927,8 +1933,7 @@ test "a cancellation that came while the window stood still is heeded, however l
             let steps = t.ai.next
             wait_for_end()
             // That has the page laid out anew just then.
-            put_key(mut h, 49, 1)
-            put(mut h, ui.engine.EV_KEY_UP, 49, 0, 1)
+            move_prompt(mut h)
             for _ in 0..after { if h.app.ai_edit is .Some(p) && p.asked is .Some(_) && t.ai.next == steps { turns(mut h, mut t, 1) } }
             if h.app.file().doc.text != THREE || t.ai.next != steps { continue }
             seen += 1
@@ -2140,8 +2145,7 @@ test "a click where the prompt just was cancels a request, also right behind the
             let was = seen_at(mut h, shrike.view.prompt_box()).0
             let steps = t.ai.next
             // That shows the sidebar, which has the prompt move to the right.
-            put_key(mut h, 49, 1)
-            put(mut h, ui.engine.EV_KEY_UP, 49, 0, 1)
+            move_prompt(mut h)
             turns(mut h, mut t, 2)
             let now = seen_at(mut h, shrike.view.prompt_box()).0
             if !is_running(h) { continue }
@@ -2533,21 +2537,33 @@ test "a click behind the mark goes where it is, also after the wheel" {
         }
     }
 }
-test "a press is not for the arrow when the page was laid out anew in the same go" {
+test "the sidebar waits for its own mark and not for one that was under way" {
+    let app = shrike.state.App {}
+    app.config.sidebar = .Some(false)
+    app.ai_mark = 7
+    app.toggle_sidebar_later()
+    assert app.awaits_mark()
+    app.caught_up(7, false)
+    assert !app.has_sidebar() && app.awaits_mark()
+    app.caught_up(8, false)
+    assert app.has_sidebar() && !app.awaits_mark()
+}
+test "a press right behind Cmd+1 is for the arrow where the user saw that" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let t = shrike.app.Turn {}
         let h = among_files(mut t, "exact", false)?
         defer h.r.close()
-        let box = seen_at(mut h, shrike.view.prompt_box()).0
         let started = AiTool.started()
         put_key(mut h, 48, 1)
         turns(mut h, mut t, 1)
+        let arrow = seen_at(mut h, shrike.view.prompt_arrow()).0
         put_key(mut h, 49, 1)
         put(mut h, ui.engine.EV_KEY_UP, 49, 0, 1)
-        click_point(mut h, 602.0, box.y + 16.0)
+        click_point(mut h, arrow.x + arrow.w / 2.0, arrow.y + arrow.h / 2.0)
         turns(mut h, mut t, 16)
-        std.test.assert_eq("started", AiTool.started(), started)
-        assert h.app.file().doc.text == THREE
+        assert AiTool.started() > started && h.app.has_sidebar()
+        shrike.app.Mac.run_end_all()
+        wait_for_end()
     }
 }
 test "what came before a mark is for the places of the prompt before that" {
@@ -2846,13 +2862,18 @@ test "a press beside the prompt only closes that, whatever comes to its place" {
         }
     }
 }
-test "a press in a sidebar that is gone ends the request and does nothing else" {
+test "the sidebar goes only behind a press that was for a file in there" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for is_gone in [true, false] {
+        // The press before or behind the shortcut, which may come twice or while that is held.
+        for way in ["behind", "twice", "two presses", "held", "none"] {
             let t = shrike.app.Turn {}
             let doc = "one\n\ntwo\n\n- [ ] task"
             let h = held_text(doc, 0, 3)
             defer h.r.close()
+            let next_file = shrike.state.OpenFile { doc: shrike.document.Document.new("alpha"), id: 101 }
+            next_file.reading = false
+            next_file.doc.select(5, 5)
+            h.app.files.push(move next_file)
             h.app.config.sidebar = .Some(true)
             h.app.config.sidebar_width = .Some(205)
             turns(mut h, mut t, 12)
@@ -2861,16 +2882,26 @@ test "a press in a sidebar that is gone ends the request and does nothing else" 
             wait_for_sending(mut h, mut t)
             let next = t.ai.next
             let _ = AiTool.nap(200)
-            if is_gone { put_key(mut h, 49, 1) }
-            // Without the sidebar the box of the task is there.
-            assert !press_there(mut h, 98.0, 210.0)
-            put(mut h, ui.engine.EV_UP, 98 * 16, 210 * 16)
-            put_text(mut h, "z")
-            turns(mut h, mut t, 12)
-            std.test.assert_eq("open", h.app.ai_edit is .Some(_), !is_gone)
-            std.test.assert_eq("text", h.app.file().doc.text, if is_gone { "z\n\ntwo\n\n- [ ] task" } else { doc })
-            std.test.assert_eq("steps", t.ai.next, next)
-            assert !h.app.ai_stray
+            let (x, y) = middle_of(mut h, shrike.view.row_id(h.app.files[1].id))
+            let (at_x, at_y) = (x.to_f32() / 16.0, y.to_f32() / 16.0)
+            if way == "held" { assert !press_there(mut h, at_x, at_y) }
+            put_key(mut h, 49, 1)
+            if way == "twice" { put_key(mut h, 49, 1) }
+            let presses: u64 = if way == "two presses" { 2 } else if way == "none" { 0 } else { 1 }
+            for _ in 0..presses {
+                if way != "held" { assert !press_there(mut h, at_x, at_y) }
+                put(mut h, ui.engine.EV_UP, x, y)
+            }
+            if way != "none" { put_text(mut h, "z") }
+            turns(mut h, mut t, 16)
+            std.test.assert_eq(way, h.app.has_sidebar(), way == "twice")
+            std.test.assert_eq(way, h.app.sidebar_mark, 0)
+            std.test.assert_eq(way, h.app.active, if way == "none" { 0 } else { 1 })
+            std.test.assert_eq(way, h.app.ai_edit is .Some(_), way == "none")
+            std.test.assert_eq(way, h.app.files[0].doc.text, doc)
+            // Text behind a double click on a file is lost, with the prompt or without.
+            if way != "two presses" { std.test.assert_eq(way, h.app.files[1].doc.text.contains("z"), way != "none") }
+            std.test.assert_eq(way, t.ai.next, next)
             shrike.app.Mac.run_end_all()
             wait_for_end()
         }

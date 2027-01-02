@@ -17,7 +17,7 @@ priv fn run_command(mut app: shrike.state.App, command: shrike.config.Command, m
         // After what is queued already, like pasting. A closed file has to be read, too.
         .GoBack => app.queue(.Go { back: true })
         .GoForward => app.queue(.Go { back: false })
-        .ToggleSidebar => app.toggle_sidebar()
+        .ToggleSidebar => if app.ai_edit is .Some(_) || app.sidebar_mark > 0 { app.toggle_sidebar_later() } else { app.toggle_sidebar() }
         .SearchFiles => if app.switcher is .Some(_) { app.close_list() } else { app.open_switcher() }
         .JumpToHeading => if app.headings is .Some(_) { app.close_list() } else { app.open_headings() }
         .CommandPalette => if app.palette is .Some(_) { app.close_list() } else { app.open_palette() }

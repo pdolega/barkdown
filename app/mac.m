@@ -659,48 +659,43 @@ static void put_drained(bool all) {
 // where it was.
 static const NSTimeInterval TO_NOTICE = 0.15;
 
-// Where that press was for the user when they made it, as far as that matters for the prompt.
-enum { ANYWHERE, BESIDE, SIDEBAR };
-static int place_of(NSTimeInterval at, CGPoint p) {
+// Whether the user saw the prompt when they pressed there, and that was on the page beside it.
+static bool is_beside(NSTimeInterval at, CGPoint p) {
     // What comes later was pressed later.
     forget_seen(at - TO_NOTICE);
-    int place = ANYWHERE;
+    bool is_it = false;
     for (size_t i = 0; i < seen_len && seen[i].from <= at; i++) {
-        const CGRect *was = seen[i].at, page = was[PAGE];
-        if (CGRectContainsPoint(was[PROMPT], p) || CGRectContainsPoint(was[SCROLLBAR], p)) return ANYWHERE;
-        place = CGRectIsEmpty(was[PROMPT]) ? ANYWHERE : CGRectContainsPoint(page, p) ? BESIDE
-            : p.x < page.origin.x && p.y >= page.origin.y && p.y < CGRectGetMaxY(page) ? SIDEBAR : ANYWHERE;
+        const CGRect *was = seen[i].at;
+        if (CGRectContainsPoint(was[PROMPT], p) || CGRectContainsPoint(was[SCROLLBAR], p)) return false;
+        is_it = !CGRectIsEmpty(was[PROMPT]) && CGRectContainsPoint(was[PAGE], p);
     }
-    return place;
+    return is_it;
 }
 
 // `ui` handles a press only later, and by then there may be something else in that place, like the
-// prompt, the sidebar or a task. So it never gets one beside the prompt, which closes that and
-// does nothing else: there is only a number in its place. True for such a press, also when the
-// prompt is closed by now and the user did not see that yet.
-// Any other goes between two numbers while the prompt is open. With the first the app notes where
-// the caret is, and whether that was in the sidebar, which may be gone. With the second the prompt
-// takes the keyboard back.
-enum { PRESSED = 0x50000000, IN_SIDEBAR, PRESSING, PRESS_OVER };
-static uint64_t last_watched;
+// prompt or a task. So it never gets one beside the prompt, which closes that and does nothing
+// else: there is only a number in its place. True for such a press, also when the prompt is closed
+// by now and the user did not see that yet.
+// Any other goes between two numbers. With the first the app notes where the caret is, and with the
+// second the prompt takes the keyboard back. Also while no prompt is open: the keys for that may
+// wait ahead of the press.
+enum { PRESSED = 0x50000000, PRESSING, PRESS_OVER };
+static uint64_t window_host;
 static uint32_t presses_taken;
 static bool is_pressing;
 static void put_press(uint32_t number) {
-    if (!blood_ui_post_event(last_watched, watched_kind, 0, (int32_t)number, 0)) lost = true;
+    if (!blood_ui_post_event(window_host, watched_kind, 0, (int32_t)number, 0) && watched) lost = true;
 }
 static bool take_press(NSEvent *e, CGPoint p) {
     // `ui` knows three buttons, and nobody else gets the others either.
-    if (!last_watched || e.buttonNumber > 2) return false;
-    int place = place_of(e.timestamp, p);
-    if (place == BESIDE) {
+    if (!window_host || e.buttonNumber > 2) return false;
+    if (is_beside(e.timestamp, p)) {
         presses_taken++;
         put_press(PRESSED);
         return true;
     }
-    if (watched) {
-        put_press(place == SIDEBAR ? IN_SIDEBAR : PRESSING);
-        is_pressing = true;
-    }
+    put_press(PRESSING);
+    is_pressing = true;
     return false;
 }
 // Comes once `ui` has the press.
@@ -780,13 +775,13 @@ static void listen_for_end(void) {
 void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on) {
     if (is_on && !watched) settling = SETTLING;
     watched = is_on ? host : 0;
-    if (is_on) last_watched = host;
+    window_host = host;
     watched_kind = kind;
     taken = 0;
     last_drained = DRAINED_IDS;
     has_ended = false;
-    if (!is_on) return;
     if (app_window) return listen_for_end();
+    if (!is_on) return;
     // There is no window that macOS has input for in the tests.
     if (try_keys >= 0) hand_over(host);
     put_drained(true);
@@ -806,7 +801,7 @@ static void try_watch(uint64_t host, uint32_t kind) {
     [NSApplication sharedApplication];
     listen_for_end();
     shrike_watch_input(0, kind, false);
-    watched = last_watched = host;
+    watched = host;
     settling = 0;
     lost = false;
 }
