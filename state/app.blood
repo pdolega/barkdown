@@ -49,6 +49,8 @@ pub struct App {
     /// Where the caret was in the field over the headings or the commands, and in that
     /// of the find box, which gets it back when those are closed.
     pub box_caret: FieldCaret = FieldCaret {}
+    /// The prompt's field just got a letter: `ui` moves the caret only after the next draw.
+    pub is_caret_due: bool = false
     pub find_caret: FieldCaret = FieldCaret {}
     pub back_to_find: Return = .No
     /// The panel that tells which build this is, and what it tells.
@@ -96,8 +98,6 @@ pub struct App {
     /// A prompt is open, or was when something began that is still under way, like a press. See
     /// `leave_prompt` in the loop.
     pub ai_near: bool = false
-    /// Since then there was no press under way, so `heed_press` has something to do.
-    pub ai_heeds: bool = false
     /// How tall the prompt was when it was last drawn.
     pub ai_tall: f32 = 0.0
     /// Where in the window the prompt was shown, the last one now or when it closed. Those

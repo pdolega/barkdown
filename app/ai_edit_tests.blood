@@ -583,7 +583,9 @@ extern service AiTool {
     fn press(window: u64, x: f32, y: f32, ago: u32) -> bool = "shrike_try_press"
     fn in_field() -> bool = "shrike_try_in_field"
     fn lose_text(is_lost: bool) = "shrike_try_lose_text"
-    /// So many arrow keys and then letters come in one fetch. For how many from then on some of
+    /// So many of these letters and presses come in each fetch, one digit for each.
+    fn split(host: u64, kind: u32, what: [u8]) -> u32 = "shrike_try_split"
+    /// So many arrow keys and then letters, each behind a space, come in one fetch. For how many from then on some of
     /// that may be lost.
     fn text(window: u64, kind: u32, arrows: u32, letters: u32, in_field: bool) -> u32 = "shrike_try_text"
     /// A button goes down or up.
@@ -1355,14 +1357,14 @@ test "Tab behind a press on the arrow takes that back, and what an input method 
                 go_on_composing(mut h, after)
                 if is_held { put(mut h, ui.engine.EV_UP, x, y) }
                 turns(mut h, mut t, 14)
-                std.test.assert_eq(what, AiTool.started(), started)
-                std.test.assert_eq(what, if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "" }, draft)
+                std.test.assert_eq("${what} started", AiTool.started(), started)
+                std.test.assert_eq("${what} draft", if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "" }, draft)
                 assert focused_in(mut h) == shrike.view.prompt_field()
                 // Another press means it.
                 put(mut h, ui.engine.EV_DOWN, x, y)
                 put(mut h, ui.engine.EV_UP, x, y)
-                turns(mut h, mut t, 4)
-                std.test.assert_eq(what, AiTool.started() > started, true)
+                for _ in 0..40u64 { if AiTool.started() <= started { turns(mut h, mut t, 1) } }
+                std.test.assert_eq("${what} again", AiTool.started() > started, true)
                 shrike.app.Mac.run_end_all()
             }
         }
@@ -3010,8 +3012,7 @@ test "what is typed right after a press in the footer still goes into the prompt
         let was_light = h.app.look().light
         let (x, y) = middle_of(mut h, ui.key("root").child("footer").child("theme"))
         // The caret has moved since that was drawn.
-        put_key(mut h, 63234)
-        put_key(mut h, 63234)
+        for _ in 0..2u64 { tap_left(mut h) }
         assert !press_there(mut h, x.to_f32() / 16.0, y.to_f32() / 16.0)
         put(mut h, ui.engine.EV_UP, x, y)
         put_text(mut h, " do not ")
@@ -3023,7 +3024,7 @@ test "what is typed right after a press in the footer still goes into the prompt
 test "it is known when more was typed into a field than the window can keep" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         // Until all that came with it is out of its queue.
-        for (arrows, letters, in_field, fetches) in [(0u32, 16u32, true, 0u32), (0, 17, true, 1), (0, 40, true, 2), (60, 17, true, 4), (60, 16, true, 0), (0, 40, false, 0)] {
+        for (arrows, letters, in_field, fetches) in [(0u32, 16u32, true, 0u32), (0, 17, true, 2), (0, 40, true, 4), (60, 17, true, 4), (60, 16, true, 0), (0, 40, false, 0)] {
             let t = shrike.app.Turn {}
             let h = running(showing(THREE))
             defer h.r.close()
@@ -3061,6 +3062,94 @@ test "an instruction that may lack something is sent only once the user was told
         }
     }
 }
+test "while a prompt is open a press behind a key comes in a fetch of its own" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // Where the caret was is known once the keys before that are handled.
+        for (what, counts) in [("xxx", 3u32), ("|xx", 3), ("xx|x", 22), ("x|x|x", 122), ("||x", 3)] {
+            let t = shrike.app.Turn {}
+            let h = running(showing(THREE))
+            defer h.r.close()
+            turns(mut h, mut t)
+            std.test.assert_eq(what, AiTool.split(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, std.bytes.of_str(what)), counts)
+        }
+    }
+}
+test "a press that comes with an edit anywhere in the draft leaves the caret behind that" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // The draft is "one two" with the caret so far from its end, or all or the end of it selected.
+        for (back, key, draft) in [(0i64, 0i32, "one two1!"), (3, 0, "one 1!two"), (7, 0, "1!one two"), (3, 127, "one!two"), (99, 0, "1!"), (-3, 0, "one 1!")] {
+            let t = shrike.app.Turn {}
+            let (h, x, y) = beside_prompt("grip", "one two", mut t)
+            defer h.r.close()
+            if back == 99 { put_key(mut h, 97, 1) } else { for _ in 0..if back < 0 { -back } else { back } { if back < 0 { put_key(mut h, 63234, 2) } else { tap_left(mut h) } } }
+            turns(mut h, mut t, 2)
+            if key == 0 { put_text(mut h, "1") } else { put_key(mut h, key) }
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            put_text(mut h, "!")
+            turns(mut h, mut t, 4)
+            std.test.assert_eq("${back} ${key}", if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }, draft)
+        }
+    }
+}
+test "the press after the one that the prompt opened behind does what it is for" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["row", "tab"] { for wait in [0u64, 20] { for is_moved in [false, true] {
+            let t = shrike.app.Turn {}
+            let (h, x, y) = beside_prompt(way, "", mut t)
+            defer h.r.close()
+            let (gx, gy) = middle_of(mut h, shrike.view.grip_id())
+            put(mut h, ui.engine.EV_DOWN, gx, gy)
+            turns(mut h, mut t, 3)
+            put_key(mut h, 106, 1)
+            turns(mut h, mut t, 12)
+            assert h.app.ai_edit is .Some(_)
+            if is_moved { put(mut h, ui.engine.EV_MOVE, gx - 16, gy) }
+            turns(mut h, mut t, wait)
+            put(mut h, ui.engine.EV_UP, gx, gy)
+            turns(mut h, mut t, wait)
+            put(mut h, ui.engine.EV_MOVE, x, y)
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            turns(mut h, mut t, 3)
+            put(mut h, ui.engine.EV_UP, x, y)
+            turns(mut h, mut t, 8)
+            std.test.assert_eq("${way} ${wait} ${is_moved}", h.app.active, 1)
+            assert h.app.ai_edit is .None
+        } } }
+    }
+}
+test "what may be missing is told before the instruction goes, whatever is typed with the first Enter" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (behind, draft) in [(" ", "slow "), ("12", "slow12"), ("-", "slo"), ("<x", "sloxw")] {
+            let t = shrike.app.Turn {}
+            let h = held_text(THREE, 5, 8)
+            defer h.r.close()
+            put_key(mut h, 106, 1)
+            put_text(mut h, "slow")
+            AiTool.lose_text(true)
+            turns(mut h, mut t, 2)
+            AiTool.lose_text(false)
+            turns(mut h, mut t, 12)
+            put_key(mut h, 13)
+            // The last one comes alone: the field still has the keyboard, and the caret is where it was.
+            for i in 0..behind.len() {
+                if behind == "-" { put_key(mut h, 127) } else if behind[i..i + 1] == "<" { put_key(mut h, 63234) } else { put_text(mut h, behind[i..i + 1].clone()) }
+                if i == 0 { turns(mut h, mut t, 1) }
+            }
+            turns(mut h, mut t, 12)
+            std.test.assert_eq(behind, if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }, draft)
+            assert h.app.ai_edit is .Some(p) && p.asked is .None && p.problem.contains("Check the text")
+            // That was seen. The next letter takes it away, and Enter means it.
+            put_text(mut h, "!")
+            turns(mut h, mut t, 4)
+            assert h.app.ai_edit is .Some(p) && p.problem.is_empty()
+            put_key(mut h, 13)
+            turns(mut h, mut t, 4)
+            std.test.assert_eq(behind, h.app.ai_edit is .Some(p) && p.asked is .Some(_), true)
+            shrike.app.Mac.run_end_all()
+            wait_for_end()
+        }
+    }
+}
 test "a press that began before the prompt came still does what it was for" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for way in ["theme", "row", "tab", "close"] { for wait in [0u64, 6] {
@@ -3079,7 +3168,7 @@ test "a press that began before the prompt came still does what it was for" {
             turns(mut h, mut t, 6)
             put(mut h, ui.engine.EV_UP, x, y)
             turns(mut h, mut t, 8)
-            assert h.app.ai_edit is .None && !h.app.ai_near && !h.app.ai_heeds
+            assert h.app.ai_edit is .None && !h.app.ai_near
             std.test.assert_eq("${way} ${wait}", if way == "theme" { h.app.look().light != was_light } else if way == "close" { h.app.files.len() < n } else { h.app.active == 1 }, true)
         } }
     }
@@ -3104,15 +3193,34 @@ test "a press that Escape comes between still does what it was for" {
             let (h, x, y) = beside_prompt(way, "draft", mut t)
             defer h.r.close()
             let was_light = h.app.look().light
+            h.app.files[1].doc.select(0, h.app.files[1].doc.text.len())
             put(mut h, ui.engine.EV_DOWN, x, y)
             turns(mut h, mut t, wait)
             put_key(mut h, 27)
-            turns(mut h, mut t, wait)
+            turns(mut h, mut t, wait * 2)
             put(mut h, ui.engine.EV_UP, x, y)
-            turns(mut h, mut t, 8)
+            // For the file, all of it.
+            if way != "theme" { put_text(mut h, "abcdefg") }
+            turns(mut h, mut t, 20)
             assert h.app.ai_edit is .None && !h.app.ai_near
+            if way != "theme" { std.test.assert_eq("${way} ${wait}", h.app.file().doc.text, "abcdefg") }
             std.test.assert_eq("${way} ${wait}", if way == "theme" { h.app.look().light != was_light } else { h.app.active == 1 }, true)
         } }
+    }
+}
+test "what still waits with macOS when the prompt closes came right behind it" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let (h, _, _) = beside_prompt("row", "draft", mut t)
+        defer h.r.close()
+        AiTool.escape(true)
+        defer AiTool.escape(false)
+        put_key(mut h, 27)
+        turns(mut h, mut t, 12)
+        assert h.app.ai_edit is .None && h.app.ai_near
+        AiTool.escape(false)
+        turns(mut h, mut t, 2)
+        assert !h.app.ai_near
     }
 }
 /// A prompt with two files in the sidebar or on tabs, as `way` needs, and where that is.
@@ -3183,7 +3291,6 @@ test "without a prompt the bars do not take the keyboard, also after there was o
                 turns(mut h, mut t, 1)
                 let at = focus_of(mut h)
                 assert at != ui.key("root").child(way)
-                assert at != ui.key("root").child("body").child("side")
                 nexts.push(at)
             }
             assert nexts[0] == nexts[1]
@@ -3227,7 +3334,7 @@ test "what is typed behind a press that came with the shortcut still goes into t
             if way == "tabs" { x = 4 }
             put_key(mut h, 106, 1)
             put_text(mut h, "please")
-            for _ in 0..back { put_key(mut h, 63234) }
+            for _ in 0..back { tap_left(mut h) }
             let all = if back == 0 { "please" } else { "plea|se" }
             for _ in 0..2 {
                 put(mut h, ui.engine.EV_DOWN, x, y)
@@ -3538,6 +3645,11 @@ fn held_before(has_tool: bool, path: str = "") -> Held needs { shrike.app.Mac, A
 }
 fn put_text(mut h: Held, text: str) needs { ui.WindowHost } { for c in text.chars() { put(mut h, ui.engine.EV_TEXT, 0, c.to_i32()) } }
 fn put_key(mut h: Held, key: i32, mods: u32 = 0) needs { ui.WindowHost } { put(mut h, ui.engine.EV_KEY, key, 0, mods) }
+/// The arrow to the left, down and up.
+fn tap_left(mut h: Held) needs { ui.WindowHost } {
+    put_key(mut h, 63234)
+    put(mut h, ui.engine.EV_KEY_UP, 63234, 0)
+}
 test "the keys right after Cmd+J go into the prompt, in order" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for apart in [false, true] {

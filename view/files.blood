@@ -20,7 +20,7 @@ priv const LIST_PT: f32 = 12.5
 priv const MARK_W: f32 = 14.0
 priv const CLOSE_W: f32 = 20.0
 
-pub fn sidebar_id() -> ui.Id { ui.key("root").child("body").child("side").child("files") }
+pub fn sidebar_id() -> ui.Id { ui.key("root").child("body").child("files") }
 
 /// The edge between the sidebar and the page.
 pub fn grip_id() -> ui.Id { ui.key("root").child("body").child("grip") }
@@ -38,22 +38,17 @@ priv fn sidebar_width(app: shrike.state.App, window_w: f32) -> f32 {
 priv fn draw_sidebar(app: shrike.state.App, width: f32, mut v: ui.View<Msg>) {
     let look = app.look()
     let list_w = width - GRIP_W
-    // What scrolls does not hear of a press on the empty part of it.
-    v.col("side", ui.Box { w: .Fixed(list_w), h: .Fill }) { mut v =>
-        v.scroll("files", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(4.0, 6.0) }) { mut v =>
-            v.col("list", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
-                for ix in 0..app.files.len() { draw_entry(app, ix, list_w - 8.0, false, mut v) }
-            }
+    v.scroll("files", ui.Box { w: .Fixed(list_w), h: .Fill, pad: ui.Insets.xy(4.0, 6.0) }) { mut v =>
+        v.col("list", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+            for ix in 0..app.files.len() { draw_entry(app, ix, list_w - 8.0, false, mut v) }
         }
     }
-    heed_press(app, mut v)
     v.row("grip", ui.Box { w: .Fixed(GRIP_W), h: .Fill, justify: .Center }) { mut v =>
         // Where the pointer went from where it took hold, however fast it moves.
         v.on_drag(|ev| if ev.kind is .Move { .Some(Msg.ResizeSidebar { width: ev.rect.x + ev.rect.w + ev.x - ev.start_x }) } else { .None })
         let ink = if v.hover_within(grip_id()) { faint(look.light) } else { hairline(look.light) }
         v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ink) }) })
     }
-    heed_press(app, mut v)
 }
 
 /// An open file, `width` wide. In the sidebar its folder is under the name; on a tab it is
@@ -81,9 +76,8 @@ priv fn draw_entry(app: shrike.state.App, ix: u64, width: f32, on_tab: bool, mut
         v.text("name", ui.tokens.fit(app.files[ix].name(), cells, .Middle), ink)
         if !folder.is_empty() { v.text("folder", folder, v.style(ui.Style { color: .Some(faint(light)), font: small, pad: ui.Insets { left: before } })) }
         match move column { .Some(words) => v.end(move words), .None => v.space() }
-        draw_close(app, id, shown, mut v)
+        draw_close(id, shown, look, mut v)
     }
-    heed_press(app, mut v)
 }
 
 /// The tabs that fit, the shown file's among them.
@@ -99,9 +93,7 @@ priv fn draw_tabs(app: shrike.state.App, mut v: ui.View<Msg>) {
         for ix in first..first + count { draw_entry(app, ix, width, true, mut v) }
         if count < n { draw_more("after", n - first - count, std.num.min(first + count, n - 1), app, mut v) }
     }
-    heed_press(app, mut v)
     v.rect("tabs_edge", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(app.look().light)) }) })
-    heed_press(app, mut v)
 }
 
 /// How many tabs are out of sight at one end; a click shows the nearest.
@@ -110,7 +102,6 @@ priv fn draw_more(key: str, hidden: u64, nearest: u64, app: shrike.state.App, mu
     let label = if hidden == 0 { "" } else if key == "before" { "‹ ${hidden}" } else { "${hidden} ›" }
     v.text_box(key, label, .Fixed(TAB_MORE), .Hug, v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, LIST_PT), text_align: .Some(.Center), hover_color: .Some(paper(look.light)) }))
     if hidden > 0 { v.on_click(Msg.SwitchTo { file: app.files[nearest].id }) }
-    heed_press(app, mut v)
 }
 
 /// A dot for unsaved edits, "!" when another program changed the file as well.
@@ -121,8 +112,7 @@ priv fn draw_mark(f: shrike.state.OpenFile, look: shrike.state.Look, mut v: ui.V
 }
 
 /// The cross that closes a file. On the other rows it waits for the pointer.
-priv fn draw_close(app: shrike.state.App, file: u64, shown: bool, mut v: ui.View<Msg>) {
-    let look = app.look()
+priv fn draw_close(file: u64, shown: bool, look: shrike.state.Look, mut v: ui.View<Msg>) {
     v.text_box("close", "×", .Fixed(CLOSE_W), .Hug, v.style(ui.Style {
         color: .Some(muted(look.light))
         hover_color: .Some(paper(look.light))
@@ -133,7 +123,6 @@ priv fn draw_close(app: shrike.state.App, file: u64, shown: bool, mut v: ui.View
         inherit_hover: true
     }))
     v.on_click(Msg.CloseFile { file })
-    heed_press(app, mut v)
 }
 
 /// Text that is not saved holds up a close or quit: what to do with it?
@@ -167,7 +156,5 @@ priv fn draw_problem(app: shrike.state.App, mut v: ui.View<Msg>) {
         v.text("what", ui.tokens.fit(app.config.problems[0], cells, .Middle), v.style(ui.Style { color: .Some(paper(look.light)), font }))
         v.space()
         button("ok", "OK", Msg.DismissProblem, action_style(look, mut v), mut v)
-        heed_press(app, mut v)
     }
-    heed_press(app, mut v)
 }

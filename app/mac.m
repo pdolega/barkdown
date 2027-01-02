@@ -766,14 +766,22 @@ static void note_text(NSEvent *e) {
     if (!e || !(NSEventMaskFromType(e.type) & INPUT)) return;
     queued = MIN(queued + MOST_PUT, ROOM);
     if (!has_field || e.type != NSEventTypeKeyDown || (e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl))) return;
-    // Keys like the arrows have no text, but a number from there on.
-    unichar c = e.characters.length > 0 ? [e.characters characterAtIndex:0] : ' ';
-    if (c >= ' ' && c != NSDeleteCharacter && (c < NSUpArrowFunctionKey || c > 0xF8FF)) texts++;
+    // Keys like the arrows have no text, but a number from there on. The space bar is one of those
+    // that `ui` has a name for, and a key that only begins a letter may end one before.
+    unichar c = e.characters.length > 0 ? [e.characters characterAtIndex:0] : 'x';
+    if (c > ' ' && c != NSDeleteCharacter && (c < NSUpArrowFunctionKey || c > 0xF8FF)) texts++;
 }
 bool shrike_has_lost_text(void) { return texts > MOST_TEXTS; }
 
 typedef NSEvent *(*NextEvent)(id, SEL, NSEventMask, NSDate *, NSRunLoopMode, BOOL);
 static NextEvent next_event;
+// A press takes the keyboard from the prompt, and where the caret was is known only at the end of
+// a turn. So while that is watched, a press behind a key waits for the next fetch.
+static bool has_keys;
+static bool is_press_next(NSRunLoopMode mode) {
+    NSEvent *e = next_event(NSApp, @selector(nextEventMatchingMask:untilDate:inMode:dequeue:), NSEventMaskAny, NSDate.distantPast, mode, NO);
+    return e && (NSEventMaskFromType(e.type) & BUTTONS & ~UPS);
+}
 static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *until, NSRunLoopMode mode, BOOL dequeue) {
     // Menus and dialogs have modes of their own, and dragging asks for some events only.
     if (mask != NSEventMaskAny || !dequeue || ![mode isEqual:NSDefaultRunLoopMode]) {
@@ -791,13 +799,14 @@ static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *unt
     // Of these any number takes one place: each that follows another with the same keys down
     // takes that of the other.
     static const NSEventMask MOVES = NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged | NSEventMaskRightMouseDragged | NSEventMaskOtherMouseDragged;
-    bool is_cut = settling > 0 || (taken >= MOST_TAKEN && waits(INPUT));
+    bool is_cut = settling > 0 || (taken >= MOST_TAKEN && waits(INPUT)) || (has_keys && is_press_next(mode));
     NSEvent *e = is_cut ? nil : next_event(app, name, mask, until, mode, dequeue);
     if (e) {
         note_button(e);
         bool is_move = NSEventMaskFromType(e.type) & MOVES;
         if ((NSEventMaskFromType(e.type) & INPUT) && !(is_move && e.modifierFlags == moved_with)) taken++;
         if (is_move) moved_with = e.modifierFlags;
+        if (e.type == NSEventTypeKeyDown) has_keys = true;
         return without_press(e);
     }
     if (settling > 0 && !has_ended) settling--;
@@ -821,6 +830,7 @@ void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on, bool in_field)
     window_host = host;
     watched_kind = kind;
     taken = 0;
+    has_keys = false;
     last_drained = DRAINED_IDS;
     has_ended = false;
     if (app_window) return listen_for_end();
@@ -883,8 +893,9 @@ void shrike_try_button(bool is_down) {
     buttons_down = is_down;
     down_at = NSProcessInfo.processInfo.systemUptime;
 }
-// For the tests: that many arrow keys and then letters wait with macOS while nothing is watched,
-// and all come in one fetch. For how many fetches from then on some of that may be lost.
+// For the tests: that many arrow keys and then letters, each behind a space, wait with macOS while
+// nothing is watched, and all come in one fetch. For how many fetches from then on some of that
+// may be lost.
 uint32_t shrike_try_text(uint64_t host, uint32_t kind, uint32_t arrows, uint32_t letters, bool in_field) {
     @autoreleasepool {
         try_watch(host, kind);
@@ -892,10 +903,10 @@ uint32_t shrike_try_text(uint64_t host, uint32_t kind, uint32_t arrows, uint32_t
         while (try_next()) {}
         watched = 0;
         queued = texts = 0;
-        for (uint32_t i = 0; i < arrows + letters; i++) {
-            unichar c = i < arrows ? NSRightArrowFunctionKey : 'x';
+        for (uint32_t i = 0; i < arrows + letters * 2; i++) {
+            unichar c = i < arrows ? NSRightArrowFunctionKey : (i - arrows) % 2 ? 'x' : ' ';
             NSString *text = [NSString stringWithCharacters:&c length:1];
-            [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:i < arrows ? 124 : 7] atStart:NO];
+            [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:i < arrows ? 124 : c == ' ' ? 49 : 7] atStart:NO];
         }
         uint32_t fetches = 0;
         for (; fetches < 99; fetches++) {
@@ -904,6 +915,34 @@ uint32_t shrike_try_text(uint64_t host, uint32_t kind, uint32_t arrows, uint32_t
             if (!shrike_has_lost_text()) break;
         }
         return fetches;
+    }
+}
+// For the tests: letters and presses wait with macOS, `x` and `|`, while that is watched. How many
+// of them come in each fetch, one digit for each.
+uint32_t shrike_try_split(uint64_t host, uint32_t kind, const uint8_t *what, size_t len) {
+    @autoreleasepool {
+        try_watch(host, kind);
+        while (try_next()) {}
+        for (size_t i = 0; i < len; i++) {
+            NSEvent *e = what[i] == '|'
+                ? [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1]
+                : [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"x" charactersIgnoringModifiers:@"x" isARepeat:NO keyCode:7];
+            [NSApp postEvent:e atStart:NO];
+        }
+        uint32_t counts = 0;
+        size_t come = 0;
+        for (int i = 0; i < 9 && come < len; i++) {
+            shrike_watch_input(host, kind, true, true);
+            has_ended = false;
+            uint32_t n = 0;
+            while (try_next()) n++;
+            come += n;
+            counts = counts * 10 + n;
+        }
+        watched = 0;
+        buttons_down = 0;
+        shrike_take_lost();
+        return counts;
     }
 }
 // For the tests: some text was lost, or not.

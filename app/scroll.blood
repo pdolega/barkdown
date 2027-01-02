@@ -356,6 +356,7 @@ priv fn hand_focus(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, 
     let settled = w.focused() == id && !(after_open && id.is_none())
     // Where the caret is by now is right.
     if settled && app.back_to_find == .Done { app.back_to_find = .No }
+    if settled && app.ai_edit is .Some(_) { let _ = note_box_caret(w, mut app) }
     if settled || !id.is_none() && w.control(id) is .Some(_) {
         app.files[app.active].scroll.focus_turns = 0
     } else if is_for_box(app) {
@@ -505,8 +506,24 @@ priv fn keep_in_prompt(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.A
 /// The part of that for the field over a list. False when that has not the keyboard.
 fn note_box_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
     if shrike.view.list_field(app) != .Some(w.focused()) { return false }
+    if app.is_caret_due { return true }
     app.box_caret = shrike.state.FieldCaret { of: w.focused(), caret: w.eph.caret, selection: w.eph.selection }
     true
+}
+
+/// The same for the prompt's field, which now gets this `text`: `ui` moves the caret only later.
+/// What is behind the caret is still behind it, unless that was taken away.
+fn note_draft_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, text: str) {
+    if !note_box_caret(w, mut app) { return }
+    let .Some(was) = w.eph.caret else { return }
+    let .Some(p) = app.ai_edit else { return }
+    let end = if w.eph.selection is .Some(s) { std.num.max(s.anchor, s.head) } else { was.at }
+    let now = ui.field_single_line(text)
+    let behind = p.draft.len() - std.num.min(p.draft.len(), end.to_u64())
+    let at = if behind <= now.len() && now.ends_with(p.draft[p.draft.len() - behind..]) { now.len() - behind } else { std.num.min(was.at.to_u64(), now.len()) }
+    app.box_caret.caret = .Some(ui.engine.Caret { field: was.field, at: at.to_u32() })
+    app.box_caret.selection = .None
+    app.is_caret_due = true
 }
 
 /// The part of that for the find box. Also comes before each message: keys that came with

@@ -26,6 +26,8 @@ pub struct AiEdit {
     pub on_arrow: bool = false
     /// Something in the draft may have been lost: the user has to look at it before it is sent.
     pub may_lack: bool = false
+    /// That is what `problem` says, and it stays until they can have seen that.
+    pub is_told: bool = false
     /// When the user asked, by the clock of `child.m`; 0 for just now.
     pub sent: u64 = 0
 }
@@ -135,7 +137,13 @@ pub fn App.caught_up(mut app: App, mark: u32, is_composing: bool) {
         for i in 0..from { app.ai_gone.push(app.ai_shown[i]) }
         app.ai_shown = app.ai_shown[from..].to_vec()
     }
-    if mark >= app.ai_early_mark { app.ai_early = false }
+    if mark >= app.ai_early_mark {
+        app.ai_early = false
+        on_prompt(mut app) { mut p => if p.is_told {
+            p.may_lack = false
+            p.is_told = false
+        } }
+    }
     if app.ai_edit is .None && !app.ai_early { app.ai_shown.clear() }
     if is_composing { app.take_press_back() }
     if !app.ai_press || mark < app.ai_press_mark { return }
@@ -267,7 +275,7 @@ pub fn App.write_ai_draft(mut app: App, text: str) {
     app.take_press_back()
     on_prompt(mut app) { mut p => if p.asked is .None && p.draft != line {
         p.draft = line.clone()
-        p.problem = ""
+        if !p.is_told { p.problem = "" }
         p.on_arrow = false
     } }
 }
@@ -294,7 +302,7 @@ pub fn App.send_ai_edit(mut app: App) {
     if !p.can_send() || app.ai_early { return }
     if app.is_composing { return }
     if p.may_lack {
-        on_prompt(mut app) { mut p => p.may_lack = false }
+        on_prompt(mut app) { mut p => p.is_told = true }
         return app.break_ai_edit("Shrike was busy and may have missed a key. Check the text, then press Enter.")
     }
     if p.draft.len() > shrike.ai.MOST_INSTRUCTION { return app.fail_ai_edit("Shorten the instruction, ${shrike.ai.MOST_INSTRUCTION / 1024} KB at most.") }

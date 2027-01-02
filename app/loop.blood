@@ -87,18 +87,12 @@ fn end_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.
     leave_prompt(mut r, mut app, t)
 }
 
-/// Once the prompt is gone and nothing is under way that began before that, `heed_press` has
-/// nothing more to do. Not sooner: `ui` drops a press when a handler around it comes or goes.
-priv fn leave_prompt(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, t: Turn) {
-    if !app.ai_near || app.ai_edit is .Some(_) || app.awaits_mark() || t.is_held { return }
-    with_scene(mut r) { mut w => app.ai_near = is_pressed(w) }
-    if app.ai_near { return }
-    app.ai_heeds = false
-    redraw(mut r)
+/// Once the prompt is gone and nothing waits or is under way that came right behind it, what is
+/// chosen has nothing to do with it any more.
+priv fn leave_prompt(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, t: Turn) needs { Mac } {
+    if !app.ai_near || app.ai_edit is .Some(_) || app.awaits_mark() || t.is_held || Mac.has_press() { return }
+    with_scene(mut r) { mut w => app.ai_near = w.eph.grip is .Some(_) || w.eph.input_grip is .Some(_) || w.eph.drag is .Some(_) }
 }
-
-/// Whether a press or a drag is under way.
-priv fn is_pressed(w: ui.Scene<shrike.view.Msg>) -> bool { w.eph.grip is .Some(_) || w.eph.input_grip is .Some(_) || w.eph.drag is .Some(_) }
 
 /// Does what was chosen in the menu bar, and opens what others handed over.
 fn take_calls(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) needs { Mac, std.sys.Fs } {
@@ -210,8 +204,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     if app.ai_edit is .Some(_) { let _ = note_box_caret(w, mut app) }
                     if !w.draft.is_probe && app.awaits_mark() { t.shown_mark = app.ai_mark }
                     give_find_back(mut w, mut app)
-                    if app.ai_near && !is_pressed(w) { app.ai_heeds = true }
                     draw_page(mut w, mut app)
+                    if !w.draft.is_probe { app.is_caret_due = false }
                 }
                 t.laid_out = true
                 step = r.after_draw()
@@ -226,6 +220,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     note_find_caret(w, mut app)
                     note_composing(w, mut app, false)
                     if moves { let _ = note_box_caret(w, mut app) }
+                    // A press behind that takes the keyboard before anybody hears of it.
+                    if msg is .Ai(.Write { text }) { note_draft_caret(w, mut app, text) }
                     // The page was laid out anew since the user saw it.
                     if msg is .Ai(.Hold) && w.rect_of(shrike.view.prompt_box()) is .Some(box) { let _ = app.show_prompt(box) }
                     // That one comes back when the dialog is cancelled.
