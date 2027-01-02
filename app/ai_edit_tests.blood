@@ -583,12 +583,6 @@ extern service AiTool {
     fn press(window: u64, x: f32, y: f32, ago: u32) -> bool = "shrike_try_press"
     /// A button goes down or up.
     fn button(is_down: bool) = "shrike_try_button"
-    /// Cmd and `ch` wait with macOS, and so many `keys` behind that, while no prompt is open. How
-    /// many of these come at once, and 256 times how many do once the first was handled, which
-    /// opens the prompt when `is_on`.
-    fn opening(window: u64, kind: u32, ch: u32, keys: u32, is_on: bool) -> u32 = "shrike_try_opening"
-    /// How many numbers came with presses or in their place so far.
-    fn numbers() -> u32 = "shrike_try_numbers"
     /// How much of what the user saw is kept.
     fn seen() -> u32 = "shrike_try_seen"
     /// Whether the window takes only what it has room for now.
@@ -2614,36 +2608,6 @@ test "the sidebar stays while more waits in the window than a turn takes" {
         assert !h.app.has_sidebar()
     }
 }
-test "what comes behind the shortcut for the prompt waits until that was handled" {
-    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let t = shrike.app.Turn {}
-        let h = held_text(THREE, 5, 8)
-        defer h.r.close()
-        shrike.app.show_keys(h.app)
-        turns(mut h, mut t, 3)
-        let window = h.r.window_handle(ui.app.MAIN)
-        // Any other key has all of them come at once, as without the prompt.
-        for (ch, is_on, at_once) in [(106u32, true, 1u32), (106, false, 1), (107, true, 21)] {
-            std.test.assert_eq("${ch} ${is_on}", AiTool.opening(window, ui.engine.EV_HOTKEY, ch, 20, is_on), at_once + (21 - at_once) * 256)
-        }
-    }
-}
-test "a press takes no more room than before unless a prompt is open or may be chosen" {
-    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for (way, numbers) in [("text", 0u32), ("list", 2), ("prompt", 2)] {
-            let t = shrike.app.Turn {}
-            let h = held_text(THREE, 5, 8)
-            defer h.r.close()
-            turns(mut h, mut t, 3)
-            if way == "list" { put_key(mut h, 107, 1) }
-            if way == "prompt" { open_with(mut h, mut t, "slow") }
-            turns(mut h, mut t, 6)
-            let before = AiTool.numbers()
-            assert !press_there(mut h, 400.0, 636.0)
-            std.test.assert_eq(way, AiTool.numbers() - before, numbers)
-        }
-    }
-}
 test "a press right behind Cmd+1 is for the arrow where the user saw that" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         let t = shrike.app.Turn {}
@@ -3049,6 +3013,89 @@ test "what is typed right after a press in the footer still goes into the prompt
         turns(mut h, mut t, 6)
         std.test.assert_eq("draft", if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }, "plea do not se")
         assert h.app.look().light != was_light
+    }
+}
+test "what is typed behind a press that came with the shortcut still goes into the prompt" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // All of that is there before the prompt is, so nothing tells of the press.
+        for way in ["theme", "files", "font", "measure", "zoom_in", "sidebar", "footer", "titlebar", "tabs", "problem", "ok"] { for back in [0u64, 2] {
+            let t = shrike.app.Turn {}
+            let h = held_text(THREE, 5, 8)
+            defer h.r.close()
+            h.app.config.sidebar = .Some(true)
+            h.app.config.sidebar_width = .Some(205)
+            let other = shrike.state.OpenFile { doc: shrike.document.Document.new("alpha"), id: 101 }
+            h.app.files.push(move other)
+            h.app.config.tabs = way == "tabs"
+            if way == "problem" || way == "ok" { h.app.config.problems = ["Unknown setting", "Another", "A third one"] }
+            turns(mut h, mut t, 12)
+            let footer = ui.key("root").child("footer")
+            let (x, y) = middle_of(mut h, if way == "sidebar" { shrike.view.sidebar_id() } else if way == "ok" { ui.key("root").child("problem").child("ok") } else if way == "footer" { footer } else if way == "titlebar" || way == "tabs" || way == "problem" { ui.key("root").child(way) } else { footer.child(way) })
+            if way == "tabs" { x = 4 }
+            put_key(mut h, 106, 1)
+            put_text(mut h, "please")
+            for _ in 0..back { put_key(mut h, 63234) }
+            let all = if back == 0 { "please" } else { "plea|se" }
+            for _ in 0..2 {
+                put(mut h, ui.engine.EV_DOWN, x, y)
+                put(mut h, ui.engine.EV_UP, x, y)
+                put_text(mut h, " do not")
+                all = if back == 0 { "${all} do not" } else { all.replace("|", " do not|") }
+            }
+            turns(mut h, mut t, 20)
+            std.test.assert_eq("${way} ${back}", if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }, all.replace("|", ""))
+        } }
+    }
+}
+test "keys behind a press in the footer are for what had the keyboard in the prompt" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // The button is still down, so nothing but the press tells of it.
+        for way in ["running", "arrow"] {
+            let t = shrike.app.Turn {}
+            let h = held_text(THREE, 5, 8)
+            defer h.r.close()
+            open_with(mut h, mut t, "slow")
+            if way == "running" {
+                put_key(mut h, 13)
+                turns(mut h, mut t, 4)
+                assert h.app.ai_edit is .Some(p) && p.asked is .Some(_)
+            } else {
+                put_key(mut h, 9)
+                turns(mut h, mut t, 4)
+                assert h.app.ai_edit is .Some(p) && p.on_arrow
+            }
+            let was_light = h.app.look().light
+            let (x, y) = middle_of(mut h, ui.key("root").child("footer").child("theme"))
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            put_key(mut h, if way == "running" { 27 } else { 13 })
+            turns(mut h, mut t, 2)
+            std.test.assert_eq(way, if h.app.ai_edit is .Some(p) { if p.asked is .Some(_) { "asked" } else { "open" } } else { "closed" }, if way == "running" { "closed" } else { "asked" })
+            std.test.assert_eq(way, h.app.look().light, was_light)
+            put(mut h, ui.engine.EV_UP, x, y)
+            turns(mut h, mut t, 4)
+            shrike.app.Mac.run_end_all()
+            wait_for_end()
+        }
+    }
+}
+test "what is typed behind a press on a file goes there when the prompt is closed by then" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for closes in [true, false] {
+            let t = shrike.app.Turn {}
+            let h = among_files(mut t, "slow", true)?
+            defer h.r.close()
+            let to = h.app.files[1].id
+            h.app.files[1].doc.select(0, h.app.files[1].doc.text.len())
+            let (x, y) = middle_of(mut h, shrike.view.row_id(to))
+            put_key(mut h, 49, 1)
+            if closes { put_key(mut h, 27) }
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            put(mut h, ui.engine.EV_UP, x, y)
+            put_text(mut h, "abcdefgh")
+            turns(mut h, mut t, 20)
+            std.test.assert_eq("${closes}", h.app.file().doc.text, "abcdefgh")
+            assert h.app.file().id == to && !h.app.has_sidebar()
+        }
     }
 }
 test "a press next to the page is not for the prompt" {
@@ -3641,12 +3688,13 @@ test "a key in the field sends nothing while an input method is at work, whateve
             turns(mut h, mut t)
             assert h.app.ai_edit is .Some(p) && p.asked is .None
         }
-        // Tab to the arrow ends the composition, and that means it.
+        // Once it is done, Tab and then Enter mean it.
         let t = shrike.app.Turn {}
         let h = held_draft("base", mut t)?
         defer h.r.close()
         compose(mut h, "あ")
         turns(mut h, mut t, 2)
+        compose(mut h, "")
         put_key(mut h, 9)
         turns(mut h, mut t)
         put_key(mut h, 13)

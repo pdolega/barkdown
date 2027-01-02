@@ -129,6 +129,8 @@ priv fn draw_instruction(app: shrike.state.App, p: shrike.state.AiEdit, page_w: 
         .Key { key: .Enter, repeat } if ev.mods == (ui.Mods {}) => if repeat { .Take } else { .Send(Msg.Ai(.Send)) }
         // `ui` clears the field. What was there before may not have come here, see `put_mark`.
         .Composing { text, .. } if text.is_empty() => .Send(Msg.Ai(.Composed))
+        // By a press elsewhere. What is typed behind that is still for the field.
+        .Blur => .Send(Msg.Ai(.Left))
         // Only the innermost of the box gets that.
         .Wheel { dy, .. } => .Send(Msg.Ai(.Roll { dy }))
         _ => .Pass
@@ -168,6 +170,7 @@ priv fn draw_arrow(p: shrike.state.AiEdit, light: bool, mut v: ui.View<Msg>) {
             .Up { button: .Left } if ev.x >= 0.0 && ev.y >= 0.0 && ev.x < ev.rect.w && ev.y < ev.rect.h => .Send(Msg.Ai(.Press))
             .Up { .. } => .Take
             .Key { key: .Enter | .Space, repeat: true } => .Take
+            .Blur => .Send(Msg.Ai(.Left))
             .Wheel { dy, .. } => .Send(Msg.Ai(.Roll { dy }))
             _ => .Pass
         })

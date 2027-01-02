@@ -31,6 +31,7 @@ priv fn draw_title(app: shrike.state.App, mut v: ui.View<Msg>) {
             v.text("place", ui.tokens.fit(folder, left, .Middle), v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, TITLE_PT) }))
         }
     }
+    heed_press(mut v)
 }
 
 priv fn draw_footer(app: shrike.state.App, mut v: ui.View<Msg>) {
@@ -93,6 +94,7 @@ priv fn draw_footer(app: shrike.state.App, mut v: ui.View<Msg>) {
             if !shown[j] { continue }
             let (key, label, command, style) = controls[j]
             button(key, label, Msg.Do(command), style, mut v)
+            heed_press(mut v)
             labels.push(label)
         }
         v.space()
@@ -114,6 +116,7 @@ priv fn draw_footer(app: shrike.state.App, mut v: ui.View<Msg>) {
             v.system_symbol_styled("sign", "keyboard", 20.0, 13.0, 0, .StyleInk, v.style(ui.Style { color: .Some(ink), hover_color: .Some(paper(light)), inherit_hover: true }))
         }
     }
+    heed_press(mut v)
 }
 
 /// The file changed elsewhere and this document has edits too.
@@ -126,6 +129,12 @@ priv fn draw_conflict(look: shrike.state.Look, mut v: ui.View<Msg>) {
         button("mine", "Keep mine", Msg.Queue(.KeepMine), action, mut v)
     }
 }
+
+/// With this on what was just declared `ui` draws before it does anything with a press there. So
+/// the loop knows where the caret of the prompt was before a press takes the keyboard from that.
+/// For each thing that may be pressed without closing it, and for the bars these are in. Always
+/// there: `ui` drops a press whose handler is gone by the time that the press is done.
+priv fn heed_press(mut v: ui.View<Msg>) { v.on_input(|move _ev| .Pass) }
 
 /// A word that sends `msg` when clicked.
 priv fn button(key: str, label: str, move msg: Msg, style: ui.StyleId, mut v: ui.View<Msg>) {

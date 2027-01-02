@@ -161,9 +161,6 @@ priv const NEWEST_MARKS: u32 = 16
 
 /// The number of what `mac.m` puts in place of a press on the page beside the prompt.
 pub const PRESSED: u32 = 0x50000000
-/// What it puts before any other press while it watches the input, and behind it.
-pub const PRESSING: u32 = 0x50000001
-pub const PRESS_OVER: u32 = 0x50000002
 
 /// The numbers that `mac.m` gives to what it puts behind all input, in turn.
 priv const DRAINED: u32 = 0x40000000
@@ -181,11 +178,7 @@ priv fn bind_keys(app: shrike.state.App, mut v: ui.View<Msg>) {
         // turn while much input waits.
         for mark in app.ai_caught + 1..app.ai_mark + 1 { if mark <= app.ai_caught + OLDEST_MARKS || mark + NEWEST_MARKS > app.ai_mark { for is_composing in [false, true] { v.key(.Hotkey { id: mark * 2 + if is_composing { 1 } else { 0 } }, ui.Mods {}, Msg.CaughtUp { mark, is_composing }) } } }
     }
-    if app.ai_edit is .Some(_) {
-        v.key(.Hotkey { id: PRESSED }, ui.Mods {}, Msg.Ai(.Away))
-        v.key(.Hotkey { id: PRESSING }, ui.Mods {}, Msg.Ai(.Pressing))
-        v.key(.Hotkey { id: PRESS_OVER }, ui.Mods {}, Msg.Ai(.PressOver))
-    }
+    if app.ai_edit is .Some(_) { v.key(.Hotkey { id: PRESSED }, ui.Mods {}, Msg.Ai(.Away)) }
     if app.ai_wait_mark > 0 || app.sidebar_mark > 0 { for number in 0..DRAINED_IDS { v.key(.Hotkey { id: DRAINED + number }, ui.Mods {}, Msg.Drained { number }) } }
     // Nothing moves behind a list of headings or commands, nor behind the page of shortcuts.
     if list_field(app) is .None && !app.shortcuts && app.ai_edit is .None {

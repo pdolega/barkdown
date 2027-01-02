@@ -183,7 +183,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 with_scene(mut r) { mut w => note_composing(w, mut app, false) }
                 heed_lost(mut r, mut app, mut t)
                 // Also until the mark behind what came before the prompt closed is here.
-                Mac.watch_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, app.ai_edit is .Some(_) || app.awaits_mark(), app.palette is .Some(_))
+                Mac.watch_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, app.ai_edit is .Some(_) || app.awaits_mark())
                 step = r.poll_and_begin_route()
             }
             .Draw { .. } => {
@@ -205,7 +205,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 let cmds = r.begin_on_any(slot)
                 // The next key may be there already.
                 let moves = msg is .Do(.AiEdit) | .Ai(.Arrow { .. } | .Hold | .Beside { .. } | .Away)
-                let is_press_over = msg is .Ai(.PressOver)
+                let is_left = msg is .Ai(.Left)
                 let is_press = msg is .Scrollbar(.Press { .. } | .Other)
                 with_scene(mut r) { mut w =>
                     note_find_caret(w, mut app)
@@ -237,7 +237,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if moves { with_scene(mut r) { mut w => focus_prompt(mut w, mut app) } }
                 if is_press && t.typing is .Some(typing) { with_scene(mut r) { mut w => give_back(mut w, mut app, typing) } }
                 // What is typed next is not for what took the keyboard with that press.
-                if is_press_over { with_scene(mut r) { mut w => keep_in_prompt(mut w, mut app) } }
+                if is_left { with_scene(mut r) { mut w => keep_in_prompt(mut w, mut app) } }
                 t.laid_out = false
                 if is_over { redraw(mut r) }
                 if app.is_going() || app.is_opening() || app.ai_opening > 0 || is_over && !is_running {
@@ -497,11 +497,10 @@ priv fn tell_choice(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, app: shr
 }
 
 /// Has the menu bar show the shortcuts for the headings and for the page of shortcuts,
-/// which the config may change, as it may the one for the prompt, which no menu shows.
+/// which the config may change.
 fn show_keys(app: shrike.state.App) needs { Mac } {
     Mac.set_menu_keys(8, std.bytes.of_str(app.config.keys_text(.JumpToHeading)))
     Mac.set_menu_keys(16, std.bytes.of_str(app.config.keys_text(.KeyboardShortcuts)))
-    Mac.set_menu_keys(64, std.bytes.of_str(app.config.keys_text(.AiEdit)))
 }
 
 /// Reads the picture at `path` and hands it to the window. Without an `id` when it
