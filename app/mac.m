@@ -593,6 +593,7 @@ enum { MOST_TAKEN = 15, SETTLING = 5 };
 enum { DRAINED = 0x40000000, DRAINED_IDS = 16 };
 static uint64_t watched;
 static uint32_t watched_kind, taken, settling, drained, last_drained = DRAINED_IDS;
+static NSEventModifierFlags moved_with;
 static bool lost, has_ended;
 
 // Puts this into the window's queue, which refuses it only when it is full.
@@ -622,12 +623,15 @@ static NextEvent next_event;
 static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *until, NSRunLoopMode mode, BOOL dequeue) {
     // Menus and dialogs have modes of their own, and dragging asks for some events only.
     if (!watched || mask != NSEventMaskAny || !dequeue || ![mode isEqual:NSDefaultRunLoopMode]) return next_event(app, name, mask, until, mode, dequeue);
-    // Of these any number takes one place: each that follows another takes that of the other.
+    // Of these any number takes one place: each that follows another with the same keys down
+    // takes that of the other.
     static const NSEventMask MOVES = NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged | NSEventMaskRightMouseDragged | NSEventMaskOtherMouseDragged;
     bool is_cut = settling > 0 || (taken >= MOST_TAKEN && waits(INPUT));
     NSEvent *e = is_cut ? nil : next_event(app, name, mask, until, mode, dequeue);
     if (e) {
-        if (NSEventMaskFromType(e.type) & INPUT & ~MOVES) taken++;
+        bool is_move = NSEventMaskFromType(e.type) & MOVES;
+        if ((NSEventMaskFromType(e.type) & INPUT) && !(is_move && e.modifierFlags == moved_with)) taken++;
+        if (is_move) moved_with = e.modifierFlags;
         return e;
     }
     if (settling > 0 && !has_ended) settling--;
@@ -692,17 +696,22 @@ uint32_t shrike_try_end(uint64_t host, uint32_t kind, uint32_t keys, bool is_res
     }
 }
 
+// For the tests: whether the window takes only what it has room for now.
+bool shrike_try_watched(void) { return watched != 0; }
+
 // For the tests: that many keys wait with macOS, with `moves` of the pointer behind each, when
-// that begins to be watched. Answers in how many fetches `ui` got all of them, 256 times the
+// that begins to be watched. Each has other keys down than the one before when they are `mixed`.
+// Answers in how many fetches `ui` got all of them, 256 times the
 // most keys in one of these, and 65536 when one before the last said that it was all, or the
 // last one did not, or something was lost.
-uint32_t shrike_try_fetch(uint64_t host, uint32_t kind, uint32_t keys, uint32_t moves) {
+uint32_t shrike_try_fetch(uint64_t host, uint32_t kind, uint32_t keys, uint32_t moves, bool mixed) {
     @autoreleasepool {
         try_watch(host, kind);
         settling = SETTLING;
-        for (uint32_t i = 0; i < keys; i++) {
+        moved_with = 0;
+        for (uint32_t i = 0, n = 0; i < keys; i++) {
             [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"x" charactersIgnoringModifiers:@"x" isARepeat:YES keyCode:7] atStart:NO];
-            for (uint32_t k = 0; k < moves; k++) [NSApp postEvent:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:NSMakePoint(i, k) modifierFlags:0 timestamp:0 windowNumber:0 context:nil eventNumber:0 clickCount:0 pressure:0] atStart:NO];
+            for (uint32_t k = 0; k < moves; k++) [NSApp postEvent:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:NSMakePoint(i, k) modifierFlags:mixed && n++ % 2 == 0 ? NSEventModifierFlagShift : 0 timestamp:0 windowNumber:0 context:nil eventNumber:0 clickCount:0 pressure:0] atStart:NO];
         }
         uint32_t fetches = 0, most = 0, seen = 0;
         bool is_wrong = false, is_all = false;

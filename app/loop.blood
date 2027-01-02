@@ -181,7 +181,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 // A press may take the keyboard from the field before anybody hears of that.
                 with_scene(mut r) { mut w => note_composing(w, mut app, false) }
                 heed_lost(mut r, mut app, mut t)
-                Mac.watch_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, app.ai_edit is .Some(_))
+                // Also until the mark behind what came before the prompt closed is here.
+                Mac.watch_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, app.ai_edit is .Some(_) || app.awaits_mark())
                 step = r.poll_and_begin_route()
             }
             .Draw { .. } => {

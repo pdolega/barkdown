@@ -579,10 +579,12 @@ extern service AiTool {
     /// room for two more. How many numbers the markers behind all that used up, 256 more when
     /// something may be lost, and 512 when the last one does not count.
     fn end(window: u64, kind: u32, keys: u32, is_resized: bool, times: u32) -> u32 = "shrike_try_end"
-    /// That many keys wait with macOS, with `moves` of the pointer behind each. In how many
-    /// fetches all of them come, 256 times the most in one of these, and 65536 when something was
+    /// Whether the window takes only what it has room for now.
+    fn watched() -> bool = "shrike_try_watched"
+    /// That many keys wait with macOS, with `moves` of the pointer behind each, all with the same
+    /// keys down or `mixed`. In how many fetches all of them come, 256 times the most in one of these, and 65536 when something was
     /// lost or the markers did not tell which fetch was the last.
-    fn fetch(window: u64, kind: u32, keys: u32, moves: u32) -> u32 = "shrike_try_fetch"
+    fn fetch(window: u64, kind: u32, keys: u32, moves: u32, mixed: bool) -> u32 = "shrike_try_fetch"
     /// Has Escape wait in the queue of macOS, or takes it from there.
     fn escape(waits: bool) = "shrike_try_escape"
     /// The program that ran when input was let through the last time.
@@ -2221,12 +2223,35 @@ test "one marker goes behind what macOS has, and tells when there was no room fo
 test "the window takes only as much as it has room for, and the rest stays with macOS" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         // None in the first five, and then 15 at most.
-        for (keys, moves, fetches, most) in [(0u32, 0u32, 6u32, 0u32), (1, 0, 6, 1), (15, 0, 6, 15), (16, 0, 7, 15), (100, 0, 12, 15), (600, 0, 45, 15), (40, 3, 8, 15)] {
+        for (keys, moves, mixed, fetches, most) in [(0u32, 0u32, false, 6u32, 0u32), (1, 0, false, 6, 1), (15, 0, false, 6, 15), (16, 0, false, 7, 15), (100, 0, false, 12, 15), (600, 0, false, 45, 15), (40, 3, false, 8, 15), (40, 3, true, 16, 4)] {
             let t = shrike.app.Turn {}
             let h = running(showing(THREE))
             defer h.r.close()
             turns(mut h, mut t)
-            std.test.assert_eq("${keys} ${moves}", AiTool.fetch(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, keys, moves), fetches + 256 * most)
+            std.test.assert_eq("${keys} ${moves} ${mixed}", AiTool.fetch(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, keys, moves, mixed), fetches + 256 * most)
+        }
+    }
+}
+test "the window takes only what it has room for until all that came before the prompt closed is here" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["changed", "escape"] {
+            let t = shrike.app.Turn {}
+            let h = held_draft("whole", mut t)?
+            defer h.r.close()
+            std.test.assert_eq("${way} open", AiTool.watched(), true)
+            flood(mut h, "keys", 100)
+            // By the user, or by the app before they know.
+            if way == "escape" { put_key(mut h, 27) } else { h.app.close_ai_edit(shrike.state.TEXT_CHANGED) }
+            let waited: u64 = 0
+            for _ in 0..30 {
+                turns(mut h, mut t, 1)
+                if h.app.ai_early && h.app.ai_edit is .None {
+                    waited += 1
+                    std.test.assert_eq("${way} closing", AiTool.watched(), true)
+                }
+            }
+            std.test.assert_eq("${way} waited", waited > 0, way == "changed")
+            std.test.assert_eq("${way} over", h.app.ai_edit is .None && !h.app.ai_early && !AiTool.watched(), true)
         }
     }
 }
