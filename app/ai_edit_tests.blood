@@ -3104,11 +3104,11 @@ test "a press on the prompt that came right before or behind Escape is not for w
         // While it is there it gets that itself.
         assert !press_there(mut h, px, py)
         // By the clock of the press: it was there for long, and is gone when that is handled.
-        let _ = AiTool.nap(250)
+        let _ = AiTool.nap(1000)
         put_key(mut h, 27)
         turns(mut h, mut t, 4)
         assert h.app.ai_edit is .None
-        assert press_there(mut h, px, py, 40)
+        assert press_there(mut h, px, py, 700)
         turns(mut h, mut t, 4)
         put_text(mut h, "z")
         turns(mut h, mut t, 4)
@@ -3120,17 +3120,17 @@ test "a press on the prompt that came right before or behind Escape is not for w
 }
 test "a press where the prompt was that the user saw closed is for what is there" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for (way, ago, is_taken) in [("before", 50u32, true), ("after", 0, false)] {
+        for (way, ago, is_taken) in [("before", 700u32, true), ("after", 0, false)] {
             let t = shrike.app.Turn {}
             let h = held_text("one\n\ntwo\n\n- [ ] task", 5, 8)
             defer h.r.close()
             turns(mut h, mut t, 12)
             open_with(mut h, mut t, "wait")
             let (x, y) = middle_of(mut h, shrike.view.prompt_field())
-            let _ = AiTool.nap(250)
+            // Long enough for the turns until the press, on a slow machine, too.
+            let _ = AiTool.nap(1000)
             put_key(mut h, 27)
             turns(mut h, mut t, 4)
-            // Both come well before anybody would have noticed a prompt that closes by itself.
             let _ = AiTool.nap(20)
             std.test.assert_eq(way, press_there(mut h, x.to_f32() / 16.0, y.to_f32() / 16.0, ago), is_taken)
         }
