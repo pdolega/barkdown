@@ -506,24 +506,25 @@ priv fn keep_in_prompt(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.A
 /// The part of that for the field over a list. False when that has not the keyboard.
 fn note_box_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bool {
     if shrike.view.list_field(app) != .Some(w.focused()) { return false }
-    if app.is_caret_due { return true }
     app.box_caret = shrike.state.FieldCaret { of: w.focused(), caret: w.eph.caret, selection: w.eph.selection }
     true
 }
 
-/// The same for the prompt's field, which now gets this `text`: `ui` moves the caret only later.
-/// What is behind the caret is still behind it, unless that was taken away.
-fn note_draft_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, text: str) {
-    if !note_box_caret(w, mut app) { return }
-    let .Some(was) = w.eph.caret else { return }
-    let .Some(p) = app.ai_edit else { return }
-    let end = if w.eph.selection is .Some(s) { std.num.max(s.anchor, s.head) } else { was.at }
-    let now = ui.field_single_line(text)
-    let behind = p.draft.len() - std.num.min(p.draft.len(), end.to_u64())
-    let at = if behind <= now.len() && now.ends_with(p.draft[p.draft.len() - behind..]) { now.len() - behind } else { std.num.min(was.at.to_u64(), now.len()) }
-    app.box_caret.caret = .Some(ui.engine.Caret { field: was.field, at: at.to_u32() })
-    app.box_caret.selection = .None
-    app.is_caret_due = true
+/// The same right behind the draw with what was typed into the prompt's field: that has the new
+/// one, and a press behind it takes the keyboard before anybody hears of that.
+fn note_new_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+    app.is_caret_due = false
+    let id = shrike.view.prompt_field()
+    if app.ai_edit is .None || w.focused() != id { return }
+    for f in w.draft.fields {
+        if f.id != id { continue }
+        let (from, to) = (f.selection.anchor.to_u32(), f.selection.caret.to_u32())
+        app.box_caret = shrike.state.FieldCaret {
+            of: id
+            caret: .Some(ui.engine.Caret { field: id, at: to })
+            selection: if from == to { .None } else { .Some(ui.engine.Selection { field: id, anchor: from, head: to }) }
+        }
+    }
 }
 
 /// The part of that for the find box. Also comes before each message: keys that came with

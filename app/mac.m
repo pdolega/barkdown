@@ -666,7 +666,9 @@ static bool is_beside(NSTimeInterval at, CGPoint p) {
     bool is_it = false;
     for (size_t i = 0; i < seen_len && seen[i].from <= at; i++) {
         const CGRect *was = seen[i].at;
-        if (CGRectContainsPoint(was[PROMPT], p) || CGRectContainsPoint(was[SCROLLBAR], p)) return false;
+        if (CGRectContainsPoint(was[SCROLLBAR], p)) return false;
+        // That gets it itself, unless it is gone by now. What lay below it never does.
+        if (CGRectContainsPoint(was[PROMPT], p)) return CGRectIsEmpty(seen[seen_len - 1].at[PROMPT]);
         is_it = !CGRectIsEmpty(was[PROMPT]) && CGRectContainsPoint(was[PAGE], p);
     }
     return is_it;
@@ -679,11 +681,14 @@ static bool is_beside(NSTimeInterval at, CGPoint p) {
 enum { PRESSED = 0x50000000 };
 static uint64_t window_host;
 static uint32_t presses_taken;
+// What was fetched closes the prompt.
+static bool is_closing;
 static bool take_press(NSEvent *e, CGPoint p) {
     // `ui` knows three buttons, and nobody else gets the others either.
     if (!window_host || e.buttonNumber > 2) return false;
     if (!is_beside(e.timestamp, p)) return false;
     presses_taken++;
+    is_closing = true;
     if (!blood_ui_post_event(window_host, watched_kind, 0, PRESSED, 0) && watched) lost = true;
     return true;
 }
@@ -776,7 +781,9 @@ bool shrike_has_lost_text(void) { return texts > MOST_TEXTS; }
 typedef NSEvent *(*NextEvent)(id, SEL, NSEventMask, NSDate *, NSRunLoopMode, BOOL);
 static NextEvent next_event;
 // A press takes the keyboard from the prompt, and where the caret was is known only at the end of
-// a turn. So while that is watched, a press behind a key waits for the next fetch.
+// a turn. So while that is watched, a press behind a key waits for the next fetch. Not behind what
+// closes the prompt, like Escape: that press is for what was there together with it.
+enum { ESCAPE = 53 };
 static bool has_keys;
 static bool is_press_next(NSRunLoopMode mode) {
     NSEvent *e = next_event(NSApp, @selector(nextEventMatchingMask:untilDate:inMode:dequeue:), NSEventMaskAny, NSDate.distantPast, mode, NO);
@@ -799,14 +806,17 @@ static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *unt
     // Of these any number takes one place: each that follows another with the same keys down
     // takes that of the other.
     static const NSEventMask MOVES = NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged | NSEventMaskRightMouseDragged | NSEventMaskOtherMouseDragged;
-    bool is_cut = settling > 0 || (taken >= MOST_TAKEN && waits(INPUT)) || (has_keys && is_press_next(mode));
+    bool is_cut = settling > 0 || (taken >= MOST_TAKEN && waits(INPUT)) || (has_keys && !is_closing && is_press_next(mode));
     NSEvent *e = is_cut ? nil : next_event(app, name, mask, until, mode, dequeue);
     if (e) {
         note_button(e);
         bool is_move = NSEventMaskFromType(e.type) & MOVES;
         if ((NSEventMaskFromType(e.type) & INPUT) && !(is_move && e.modifierFlags == moved_with)) taken++;
         if (is_move) moved_with = e.modifierFlags;
-        if (e.type == NSEventTypeKeyDown) has_keys = true;
+        if (e.type == NSEventTypeKeyDown) {
+            has_keys = true;
+            if (e.keyCode == ESCAPE) is_closing = true;
+        }
         return without_press(e);
     }
     if (settling > 0 && !has_ended) settling--;
@@ -830,7 +840,7 @@ void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on, bool in_field)
     window_host = host;
     watched_kind = kind;
     taken = 0;
-    has_keys = false;
+    has_keys = is_closing = false;
     last_drained = DRAINED_IDS;
     has_ended = false;
     if (app_window) return listen_for_end();
@@ -917,16 +927,20 @@ uint32_t shrike_try_text(uint64_t host, uint32_t kind, uint32_t arrows, uint32_t
         return fetches;
     }
 }
-// For the tests: letters and presses wait with macOS, `x` and `|`, while that is watched. How many
-// of them come in each fetch, one digit for each.
+// For the tests: letters, Escape and presses wait with macOS, `x`, `e` and `|`, while that is
+// watched, and `p` for a press beside the prompt. How many of them come in each fetch, one digit
+// for each.
 uint32_t shrike_try_split(uint64_t host, uint32_t kind, const uint8_t *what, size_t len) {
     @autoreleasepool {
         try_watch(host, kind);
         while (try_next()) {}
+        const float places[PLACES * 4] = { 0, 0, 1, 1, 0, 0, 99, 99 };
+        seen_len = 0;
+        shrike_see_prompt(places, PLACES * 4);
         for (size_t i = 0; i < len; i++) {
-            NSEvent *e = what[i] == '|'
-                ? [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1]
-                : [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"x" charactersIgnoringModifiers:@"x" isARepeat:NO keyCode:7];
+            NSEvent *e = what[i] == '|' || what[i] == 'p'
+                ? [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSZeroPoint modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:0 context:nil eventNumber:0 clickCount:what[i] == 'p' ? 2 : 1 pressure:1]
+                : [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"x" charactersIgnoringModifiers:@"x" isARepeat:NO keyCode:what[i] == 'e' ? ESCAPE : 7];
             [NSApp postEvent:e atStart:NO];
         }
         uint32_t counts = 0;
@@ -935,11 +949,15 @@ uint32_t shrike_try_split(uint64_t host, uint32_t kind, const uint8_t *what, siz
             shrike_watch_input(host, kind, true, true);
             has_ended = false;
             uint32_t n = 0;
-            while (try_next()) n++;
+            for (NSEvent *e; (e = try_next()); n++) {
+                // As the view does that gets it.
+                if (e.type == NSEventTypeLeftMouseDown && e.clickCount == 2) take_press(e, CGPointMake(50, 50));
+            }
             come += n;
             counts = counts * 10 + n;
         }
         watched = 0;
+        seen_len = 0;
         buttons_down = 0;
         shrike_take_lost();
         return counts;

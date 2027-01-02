@@ -49,7 +49,7 @@ pub struct App {
     /// Where the caret was in the field over the headings or the commands, and in that
     /// of the find box, which gets it back when those are closed.
     pub box_caret: FieldCaret = FieldCaret {}
-    /// The prompt's field just got a letter: `ui` moves the caret only after the next draw.
+    /// The prompt's field was just changed: until after the next draw `ui` has the old caret.
     pub is_caret_due: bool = false
     pub find_caret: FieldCaret = FieldCaret {}
     pub back_to_find: Return = .No

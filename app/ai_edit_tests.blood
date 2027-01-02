@@ -583,7 +583,7 @@ extern service AiTool {
     fn press(window: u64, x: f32, y: f32, ago: u32) -> bool = "shrike_try_press"
     fn in_field() -> bool = "shrike_try_in_field"
     fn lose_text(is_lost: bool) = "shrike_try_lose_text"
-    /// So many of these letters and presses come in each fetch, one digit for each.
+    /// So many of these letters, Escapes and presses come in each fetch, one digit for each.
     fn split(host: u64, kind: u32, what: [u8]) -> u32 = "shrike_try_split"
     /// So many arrow keys and then letters, each behind a space, come in one fetch. For how many from then on some of
     /// that may be lost.
@@ -3064,8 +3064,9 @@ test "an instruction that may lack something is sent only once the user was told
 }
 test "while a prompt is open a press behind a key comes in a fetch of its own" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        // Where the caret was is known once the keys before that are handled.
-        for (what, counts) in [("xxx", 3u32), ("|xx", 3), ("xx|x", 22), ("x|x|x", 122), ("||x", 3)] {
+        // Where the caret was is known once the keys before that are handled. Behind Escape or a press that
+        // closes the prompt nobody needs it.
+        for (what, counts) in [("xxx", 3u32), ("|xx", 3), ("xx|x", 22), ("x|x|x", 122), ("||x", 3), ("xe|x", 4), ("e|x|x", 5), ("pxx|", 4), ("xpx|", 13)] {
             let t = shrike.app.Turn {}
             let h = running(showing(THREE))
             defer h.r.close()
@@ -3088,6 +3089,149 @@ test "a press that comes with an edit anywhere in the draft leaves the caret beh
             put_text(mut h, "!")
             turns(mut h, mut t, 4)
             std.test.assert_eq("${back} ${key}", if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }, draft)
+        }
+    }
+}
+test "a press on the prompt that came right before or behind Escape is not for what lay below it" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let h = held_text("one\n\ntwo\n\n- [ ] task", 5, 8)
+        defer h.r.close()
+        turns(mut h, mut t, 12)
+        open_with(mut h, mut t, "wait")
+        let (x, y) = middle_of(mut h, shrike.view.prompt_field())
+        let (px, py) = (x.to_f32() / 16.0, y.to_f32() / 16.0)
+        // While it is there it gets that itself.
+        assert !press_there(mut h, px, py)
+        // By the clock of the press: it was there for long, and is gone when that is handled.
+        let _ = AiTool.nap(250)
+        put_key(mut h, 27)
+        turns(mut h, mut t, 4)
+        assert h.app.ai_edit is .None
+        assert press_there(mut h, px, py, 40)
+        turns(mut h, mut t, 4)
+        put_text(mut h, "z")
+        turns(mut h, mut t, 4)
+        std.test.assert_eq("text", h.app.file().doc.text, "one\n\nz\n\n- [ ] task")
+        // Much later that is for the text.
+        let _ = AiTool.nap(250)
+        assert !press_there(mut h, px, py)
+    }
+}
+test "the sidebar waits for a press behind Escape, too" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for wait in [0u64, 1] {
+            let t = shrike.app.Turn {}
+            let (h, x, y) = beside_prompt("row", "draft", mut t)
+            defer h.r.close()
+            // The press is still with macOS when these are handled.
+            AiTool.escape(true)
+            put_key(mut h, 27)
+            turns(mut h, mut t, wait)
+            put_key(mut h, 49, 1)
+            turns(mut h, mut t, 3)
+            std.test.assert_eq("${wait}", h.app.has_sidebar(), true)
+            AiTool.escape(false)
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            put(mut h, ui.engine.EV_UP, x, y)
+            turns(mut h, mut t, 20)
+            std.test.assert_eq("${wait}", h.app.active, 1)
+            assert !h.app.has_sidebar() && !h.app.ai_near && h.app.sidebar_mark == 0
+        }
+    }
+}
+test "keys behind an Enter on the arrow that sends nothing go into the field, each of them" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for wait in [0u64, 1] {
+            let t = shrike.app.Turn {}
+            let h = held_text(THREE, 5, 8)
+            defer h.r.close()
+            put_key(mut h, 106, 1)
+            put_text(mut h, "slow")
+            AiTool.lose_text(true)
+            turns(mut h, mut t, 2)
+            AiTool.lose_text(false)
+            turns(mut h, mut t, 12)
+            put_key(mut h, 9)
+            turns(mut h, mut t, 12)
+            assert focused_in(mut h) == shrike.view.prompt_arrow()
+            put_key(mut h, 13)
+            turns(mut h, mut t, wait)
+            put_text(mut h, "12")
+            turns(mut h, mut t, 1)
+            put_text(mut h, "3")
+            turns(mut h, mut t, 12)
+            std.test.assert_eq("${wait}", if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }, "slow123")
+            assert h.app.ai_edit is .Some(p) && p.asked is .None && p.problem.contains("Check the text")
+        }
+    }
+}
+test "a press on the arrow that sends nothing leaves the caret where the keys behind it put it" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_lost in [false, true] { for wait in 0..if is_lost { 2u64 } else { 8 } {
+            let t = shrike.app.Turn {}
+            let h = held_text(THREE, 5, 8)
+            defer h.r.close()
+            put_key(mut h, 106, 1)
+            put_text(mut h, "slow")
+            AiTool.lose_text(!is_lost)
+            turns(mut h, mut t, 2)
+            AiTool.lose_text(false)
+            turns(mut h, mut t, 12)
+            let (x, y) = middle_of(mut h, shrike.view.prompt_arrow())
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            put(mut h, ui.engine.EV_UP, x, y)
+            turns(mut h, mut t, wait)
+            // That ends it, too.
+            if is_lost { t.lost_for = 6 }
+            put_key(mut h, 63234)
+            turns(mut h, mut t, 1)
+            put_text(mut h, "x")
+            turns(mut h, mut t, 12)
+            std.test.assert_eq("${is_lost} ${wait}", if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }, "sloxw")
+            shrike.app.Mac.run_end_all()
+            wait_for_end()
+        } }
+    }
+}
+test "an Enter in the field that sends nothing leaves the caret where the keys around it put it" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_before in [false, true] { for wait in 0..8u64 {
+            let t = shrike.app.Turn {}
+            let h = held_text(THREE, 5, 8)
+            defer h.r.close()
+            put_key(mut h, 106, 1)
+            put_text(mut h, "slow")
+            AiTool.lose_text(true)
+            turns(mut h, mut t, 2)
+            AiTool.lose_text(false)
+            turns(mut h, mut t, 12)
+            if is_before { put_key(mut h, 63234) }
+            put_key(mut h, 13)
+            turns(mut h, mut t, wait)
+            if !is_before { put_key(mut h, 63234) }
+            turns(mut h, mut t, 1)
+            put_text(mut h, "x")
+            turns(mut h, mut t, 12)
+            std.test.assert_eq("${is_before} ${wait}", if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }, "sloxw")
+        } }
+    }
+}
+test "what Undo selects again in the draft stays selected behind a press that comes with it" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["grip", "theme"] {
+            let t = shrike.app.Turn {}
+            let (h, x, y) = beside_prompt(way, "with 1", mut t)
+            defer h.r.close()
+            put_key(mut h, 63234, 2)
+            turns(mut h, mut t, 2)
+            put_text(mut h, "5")
+            turns(mut h, mut t, 2)
+            put_key(mut h, 122, 1)
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            put_text(mut h, "9")
+            turns(mut h, mut t, 6)
+            std.test.assert_eq(way, if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }, "with 9")
         }
     }
 }

@@ -205,7 +205,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     if !w.draft.is_probe && app.awaits_mark() { t.shown_mark = app.ai_mark }
                     give_find_back(mut w, mut app)
                     draw_page(mut w, mut app)
-                    if !w.draft.is_probe { app.is_caret_due = false }
+                    if app.is_caret_due && !w.draft.is_probe { note_new_caret(w, mut app) }
                 }
                 t.laid_out = true
                 step = r.after_draw()
@@ -214,14 +214,14 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 let cmds = r.begin_on_any(slot)
                 // The next key may be there already.
                 let moves = msg is .Do(.AiEdit) | .Ai(.Arrow { .. } | .Hold | .Beside { .. } | .Away)
+                let is_sent = msg is .Ai(.Send)
                 let is_left = msg is .Ai(.Left)
                 let is_press = msg is .Scrollbar(.Press { .. } | .Other)
                 with_scene(mut r) { mut w =>
                     note_find_caret(w, mut app)
                     note_composing(w, mut app, false)
                     if moves { let _ = note_box_caret(w, mut app) }
-                    // A press behind that takes the keyboard before anybody hears of it.
-                    if msg is .Ai(.Write { text }) { note_draft_caret(w, mut app, text) }
+                    if msg is .Ai(.Write { .. }) { app.is_caret_due = true }
                     // The page was laid out anew since the user saw it.
                     if msg is .Ai(.Hold) && w.rect_of(shrike.view.prompt_box()) is .Some(box) { let _ = app.show_prompt(box) }
                     // That one comes back when the dialog is cancelled.
@@ -245,7 +245,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if is_sheet { with_scene(mut r) { mut w => go_on_typing(mut w, mut app) } }
                 // A press where the prompt was took the keyboard from the text.
                 if is_over && app.ai_edit is .None && app.file().scroll.focus_turns > 0 { with_scene(mut r) { mut w => focus_box(mut w, mut app) } }
-                if moves { with_scene(mut r) { mut w => focus_prompt(mut w, mut app) } }
+                // So is the field when the arrow had it, and what it is for has to wait.
+                if moves || is_sent && app.ai_edit is .Some(p) && p.asked is .None { with_scene(mut r) { mut w => focus_prompt(mut w, mut app) } }
                 if is_press && t.typing is .Some(typing) { with_scene(mut r) { mut w => give_back(mut w, mut app, typing) } }
                 // What is typed next is not for what took the keyboard with that press.
                 if is_left { with_scene(mut r) { mut w => keep_in_prompt(mut w, mut app) } }
