@@ -601,6 +601,41 @@ static void put_number(uint32_t number) {
     if (!blood_ui_post_event(watched, watched_kind, 0, (int32_t)(DRAINED + number), 0)) lost = true;
 }
 
+// What the user saw from when on, by the clock of what macOS has: the prompt, the page that it
+// lies on, and the scrollbar of that. Each is empty when it was not there.
+enum { PROMPT, PAGE, SCROLLBAR, PLACES };
+typedef struct { NSTimeInterval from; CGRect at[PLACES]; } Seen;
+static Seen *seen;
+static size_t seen_len, seen_cap;
+
+// `places` has four numbers for each of them.
+void shrike_see_prompt(const float *places, size_t len) {
+    if (len != PLACES * 4) return;
+    Seen now = { .from = NSProcessInfo.processInfo.systemUptime };
+    bool is_new = seen_len == 0;
+    for (int i = 0; i < PLACES; i++) {
+        const float *p = places + i * 4;
+        now.at[i] = CGRectMake(p[0], p[1], p[2], p[3]);
+        if (!is_new && !CGRectEqualToRect(now.at[i], seen[seen_len - 1].at[i])) is_new = true;
+    }
+    if (!is_new) return;
+    if (seen_len == seen_cap) {
+        size_t cap = seen_cap > 0 ? seen_cap * 2 : 16;
+        Seen *more = realloc(seen, cap * sizeof *more);
+        if (!more) return;
+        seen = more;
+        seen_cap = cap;
+    }
+    seen[seen_len++] = now;
+}
+
+// Forgets what was gone by then.
+static void forget_seen(NSTimeInterval by) {
+    size_t gone = 0;
+    while (gone + 1 < seen_len && seen[gone + 1].from <= by) gone++;
+    if (gone > 0) memmove(seen, seen + gone, (seen_len -= gone) * sizeof *seen);
+}
+
 // More may wait with macOS when that was not `all`.
 static void put_drained(bool all) {
     // When that queue is full, `ui` drops a press, or an older one for a release. Later it may
@@ -616,54 +651,71 @@ static void put_drained(bool all) {
     // Who else fetches in between may be the one that was told.
     last_drained = !all || lost || has_ended ? DRAINED_IDS : drained;
     has_ended = true;
-}
-
-// Where the user saw the prompt, from when on, and where not. By the clock of what macOS has.
-typedef struct { NSTimeInterval from; CGRect box; } Seen;
-static Seen *seen;
-static size_t seen_len, seen_cap;
-
-static void note_seen(NSTimeInterval from, CGRect box) {
-    if (CGRectEqualToRect(seen_len > 0 ? seen[seen_len - 1].box : CGRectZero, box)) return;
-    if (seen_len == seen_cap) {
-        size_t cap = seen_cap > 0 ? seen_cap * 2 : 16;
-        Seen *more = realloc(seen, cap * sizeof *more);
-        if (!more) return;
-        seen = more;
-        seen_cap = cap;
-    }
-    seen[seen_len++] = (Seen){ from, box };
-}
-void shrike_see_prompt(float x, float y, float w, float h) {
-    note_seen(NSProcessInfo.processInfo.systemUptime, w > 0 && h > 0 ? CGRectMake(x, y, w, h) : CGRectZero);
+    // Whatever was pressed before has come then, give or take what is on its way.
+    if (all) forget_seen(NSProcessInfo.processInfo.systemUptime - 1);
 }
 
 // Nobody sees at once that the prompt is somewhere else: for that long a press may still be for
 // where it was.
 static const NSTimeInterval TO_NOTICE = 0.15;
 
-// Whether the user saw the prompt when they pressed there, and it was somewhere else. Forgets
-// what was before that: what comes later was pressed later.
+// Whether the user saw the prompt when they pressed there, and that was on the page beside it.
 static bool is_beside(NSTimeInterval at, CGPoint p) {
-    size_t gone = 0;
-    while (gone + 1 < seen_len && seen[gone + 1].from <= at - TO_NOTICE) gone++;
-    if (gone > 0) memmove(seen, seen + gone, (seen_len -= gone) * sizeof *seen);
-    bool was_there = false;
+    // What comes later was pressed later.
+    forget_seen(at - TO_NOTICE);
+    bool is_it = false;
     for (size_t i = 0; i < seen_len && seen[i].from <= at; i++) {
-        if (CGRectContainsPoint(seen[i].box, p)) return false;
-        was_there = !CGRectIsEmpty(seen[i].box);
+        const CGRect *was = seen[i].at;
+        if (CGRectContainsPoint(was[PROMPT], p) || CGRectContainsPoint(was[SCROLLBAR], p)) return false;
+        is_it = !CGRectIsEmpty(was[PROMPT]) && CGRectContainsPoint(was[PAGE], p);
     }
-    return was_there;
+    return is_it;
 }
 
-// A press is handled only later, and by then the prompt may have come to where it was. So this
-// goes before each, and tells whether it was beside the prompt.
+// A press beside the prompt closes that and does nothing else. `ui` handles it only later, and by
+// then there may be something else in that place, like the prompt, the sidebar or a task. So it
+// never gets that press, only this in its place. True when it was one.
 enum { PRESSED = 0x50000000 };
-static void put_pressed(NSEvent *e) {
-    if (e.window != app_window) return;
-    CGPoint p = e.locationInWindow;
-    p.y = app_window.contentView.bounds.size.height - p.y;
-    if (!blood_ui_post_event(watched, watched_kind, 0, PRESSED + (is_beside(e.timestamp, p) ? 1 : 0), 0)) lost = true;
+static uint32_t presses_taken;
+static bool take_press(NSEvent *e, CGPoint p) {
+    if (!watched || !is_beside(e.timestamp, p)) return false;
+    presses_taken++;
+    if (!blood_ui_post_event(watched, watched_kind, 0, PRESSED, 0)) lost = true;
+    return true;
+}
+
+// `ui` draws the prompt in a view of its own over the page. A press there it takes for itself as
+// soon as it has fetched that, so this is for before. Answers what it gets, which may be nothing.
+static NSEvent *without_press(NSEvent *e) {
+    static const NSEventMask DOWNS = NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
+    if (!(NSEventMaskFromType(e.type) & DOWNS) || !app_window || e.window != app_window) return e;
+    NSView *frame = app_window.contentView.superview;
+    NSView *over = [frame hitTest:e.locationInWindow];
+    if (![over isKindOfClass:NSClassFromString(@"UiOverlayMetalView")] || !take_press(e, [over convertPoint:e.locationInWindow fromView:nil])) return e;
+    // As `ui` does with such a press.
+    if (e.type == NSEventTypeLeftMouseDown && !app_window.isKeyWindow) [app_window makeKeyAndOrderFront:nil];
+    return [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];
+}
+
+// macOS keeps for itself what is for the title bar or an edge of the window. The rest comes here.
+typedef void (*MouseDown)(NSView *, SEL, NSEvent *);
+static void listen_for_presses(void) {
+    static bool is_done;
+    // That is the view that `ui` draws in, which also gets the mouse.
+    Class view = NSClassFromString(@"UiMetalView");
+    if (is_done || !view) return;
+    is_done = true;
+    SEL names[] = { @selector(mouseDown:), @selector(rightMouseDown:), @selector(otherMouseDown:) };
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        SEL name = names[i];
+        Method m = class_getInstanceMethod(view, name);
+        MouseDown was = (MouseDown)method_getImplementation(m);
+        IMP now = imp_implementationWithBlock(^(NSView *self, NSEvent *e) {
+            if (e.window != app_window || !take_press(e, [self convertPoint:e.locationInWindow fromView:nil])) was(self, name, e);
+        });
+        // Not for every view there is, in case that this is not its own.
+        if (!class_addMethod(view, name, now, method_getTypeEncoding(m))) method_setImplementation(m, now);
+    }
 }
 
 typedef NSEvent *(*NextEvent)(id, SEL, NSEventMask, NSDate *, NSRunLoopMode, BOOL);
@@ -680,8 +732,7 @@ static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *unt
         bool is_move = NSEventMaskFromType(e.type) & MOVES;
         if ((NSEventMaskFromType(e.type) & INPUT) && !(is_move && e.modifierFlags == moved_with)) taken++;
         if (is_move) moved_with = e.modifierFlags;
-        if (NSEventMaskFromType(e.type) & (NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown)) put_pressed(e);
-        return e;
+        return without_press(e);
     }
     if (settling > 0 && !has_ended) settling--;
     put_drained(!is_cut);
@@ -745,20 +796,23 @@ uint32_t shrike_try_end(uint64_t host, uint32_t kind, uint32_t keys, bool is_res
     }
 }
 
-// For the tests: fetches a press there that was so many ms `ago`, all but the press itself.
+// For the tests: a press there that was made so many ms `ago`. Whether the window does not get it.
 bool shrike_try_press(uint64_t host, uint32_t kind, float x, float y, uint32_t ago) {
     @autoreleasepool {
         try_watch(host, kind);
-        // The queue is there only after somebody asked for it.
-        (void)waits(NSEventMaskAny);
+        listen_for_presses();
+        NSView *view = [[NSClassFromString(@"UiMetalView") alloc] initWithFrame:NSZeroRect];
+        [view setValue:@(host) forKey:@"shellHandle"];
         // There is no window, which counts from below.
-        [NSApp postEvent:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSMakePoint(x, -y) modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime - ago / 1000.0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1] atStart:NO];
-        NSEvent *e;
-        while ((e = try_next()) && e.type != NSEventTypeLeftMouseDown) {}
+        NSEvent *e = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSMakePoint(x, view.isFlipped ? -y : y) modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime - ago / 1000.0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1];
+        uint32_t before = presses_taken;
+        [view mouseDown:e];
         watched = 0;
-        return e != nil && !shrike_take_lost();
+        return presses_taken != before && !shrike_take_lost();
     }
 }
+// For the tests: how much of what the user saw is kept.
+uint32_t shrike_try_seen(void) { return (uint32_t)seen_len; }
 
 // For the tests: whether the window takes only what it has room for now.
 bool shrike_try_watched(void) { return watched != 0; }
@@ -878,6 +932,7 @@ void shrike_setup_window(uint64_t window, const uint8_t *name, size_t len) {
         drop.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         [drop registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
         [win.contentView addSubview:drop];
+        listen_for_presses();
     }
 }
 

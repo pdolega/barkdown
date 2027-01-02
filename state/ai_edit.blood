@@ -203,7 +203,6 @@ pub fn App.open_ai_edit(mut app: App) {
     app.ai_area = .None
     app.ai_tall = 0.0
     app.is_composing = false
-    app.ai_beside = false
     // `ai_early` stays until the field is there, and with it where the last prompt was: this
     // may come to nothing, too.
     if !app.ai_early { app.ai_shown.clear() }
@@ -323,10 +322,10 @@ pub fn App.break_ai_edit(mut app: App, why: str) {
 
 /// A press on the page closes it, unless that is where the prompt was when it came.
 pub fn App.press_beside_prompt(mut app: App, x: f32, y: f32) {
-    if !app.ai_beside { for shown in app.ai_shown {
+    for shown in app.ai_shown {
         let b = shown.box
         if x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h { return app.set_ai_arrow(false) }
-    } }
+    }
     app.cancel_ai_edit()
 }
 

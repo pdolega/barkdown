@@ -204,7 +204,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
             .On { slot, msg } => {
                 let cmds = r.begin_on_any(slot)
                 // The next key may be there already.
-                let moves = msg is .Do(.AiEdit) | .Ai(.Arrow { .. } | .Hold | .Beside { .. })
+                let moves = msg is .Do(.AiEdit) | .Ai(.Arrow { .. } | .Hold | .Beside { .. } | .Away)
                 let is_press = msg is .Scrollbar(.Press { .. } | .Other)
                 with_scene(mut r) { mut w =>
                     note_find_caret(w, mut app)
@@ -221,8 +221,6 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if msg is .Ai(.Send | .Press) { app.ai_clock = Mac.run_now() }
                 settle_page(mut app)
                 let was_moved = app.has_moved()
-                let was_beside = app.ai_beside
-                let is_notice = msg is .Pressed { .. }
                 let is_mark = msg is .CaughtUp { .. }
                 let is_sheet = msg is .Do(.KeyboardShortcuts)
                 on(mut app, move msg, mut cmds)
@@ -237,10 +235,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if moves { with_scene(mut r) { mut w => focus_prompt(mut w, mut app) } }
                 if is_press && t.typing is .Some(typing) { with_scene(mut r) { mut w => give_back(mut w, mut app, typing) } }
                 t.laid_out = false
-                // The press that comes next meets another page then.
-                let is_other_press = is_notice && app.ai_beside != was_beside
-                if is_over || is_other_press { redraw(mut r) }
-                if is_other_press || app.is_going() || app.is_opening() || app.ai_opening > 0 || is_over && !is_running {
+                if is_over { redraw(mut r) }
+                if app.is_going() || app.is_opening() || app.ai_opening > 0 || is_over && !is_running {
                     // What comes after it is for the place it leads to, for after the dialog
                     // or for the prompt or the text behind that, and stays in line until that
                     // has settled.
@@ -261,9 +257,16 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
 priv fn has_moved_prompt(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) -> bool needs { Mac } {
     let moves = std.mem.replace(mut t.moves, 0)
     let place: Option<ui.Rect> = .None
-    if app.ai_edit is .Some(_) { with_scene(mut r) { mut w => place = w.rect_of(shrike.view.prompt_box()) } }
-    let seen = place ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    Mac.see_prompt(seen.x, seen.y, seen.w, seen.h)
+    let seen: Vec<f32> = []
+    if app.ai_edit is .Some(_) { with_scene(mut r) { mut w =>
+        place = w.rect_of(shrike.view.prompt_box())
+        if place is .Some(_) { for id in [shrike.view.prompt_box(), shrike.view.scroll_id(), shrike.view.scrollbar_id()] {
+            let at = w.rect_of(id) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+            for n in [at.x, at.y, at.w, at.h] { seen.push(n) }
+        } }
+    } }
+    if seen.is_empty() { for _ in 0..12 { seen.push(0.0) } }
+    Mac.see_prompt(seen)
     let .Some(box) = place else { return false }
     let n = app.ai_shown.len()
     let is_rolled = n > 0 && app.ai_shown[n - 1].box.x == box.x && app.ai_shown[n - 1].box.w == box.w && app.file().scroll.to_prompt is .None

@@ -579,8 +579,10 @@ extern service AiTool {
     /// room for two more. How many numbers the markers behind all that used up, 256 more when
     /// something may be lost, and 512 when the last one does not count.
     fn end(window: u64, kind: u32, keys: u32, is_resized: bool, times: u32) -> u32 = "shrike_try_end"
-    /// Fetches a press there that was made so many ms `ago`, all but the press itself.
+    /// A press there that was made so many ms `ago`. Whether the window does not get it.
     fn press(window: u64, kind: u32, x: f32, y: f32, ago: u32) -> bool = "shrike_try_press"
+    /// How much of what the user saw is kept.
+    fn seen() -> u32 = "shrike_try_seen"
     /// Whether the window takes only what it has room for now.
     fn watched() -> bool = "shrike_try_watched"
     /// That many keys wait with macOS, with `moves` of the pointer behind each, all with the same
@@ -2811,6 +2813,67 @@ test "where the last prompt was is the page's again however often the next one m
         }
     }
 }
+/// As macOS does that. True when it was for the prompt to close.
+fn press_there(mut h: Held, x: f32, y: f32, ago: u32 = 0) -> bool needs { AiTool, ui.WindowHost } { AiTool.press(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, x, y, ago) }
+test "a press beside the prompt only closes that, whatever comes to its place" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["sidebar", "task", "typed"] {
+            let t = shrike.app.Turn {}
+            let h = held_text("one\n\ntwo\n\n- [ ] task", 0, 3)
+            defer h.r.close()
+            h.app.config.sidebar = .Some(false)
+            h.app.config.sidebar_width = .Some(205)
+            turns(mut h, mut t, 12)
+            open_with(mut h, mut t, "slow")
+            put_key(mut h, 13)
+            wait_for_sending(mut h, mut t)
+            let next = t.ai.next
+            let _ = AiTool.nap(200)
+            if way == "sidebar" { put_key(mut h, 49, 1) }
+            // The box of the task, and where the sidebar comes.
+            assert press_there(mut h, 98.0, if way == "sidebar" { 300.0 } else { 210.0 })
+            // That another program changed the file is seen first.
+            if way == "task" { h.app.close_ai_edit(shrike.state.TEXT_CHANGED) }
+            put(mut h, ui.engine.EV_UP, 98 * 16, 210 * 16)
+            if way == "typed" { put_text(mut h, "z") }
+            turns(mut h, mut t, 12)
+            assert h.app.ai_edit is .None && !h.app.awaits_mark()
+            std.test.assert_eq(way, h.app.has_sidebar(), way == "sidebar")
+            std.test.assert_eq(way, h.app.file().doc.text, if way == "typed" { "z\n\ntwo\n\n- [ ] task" } else { "one\n\ntwo\n\n- [ ] task" })
+            std.test.assert_eq(way, t.ai.next, next)
+            shrike.app.Mac.run_end_all()
+            wait_for_end()
+        }
+    }
+}
+test "a press next to the page is not for the prompt" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let t = shrike.app.Turn {}
+        let long = THREE.clone()
+        for i in 0..80 { long.push("\n\nline ${i}") }
+        let h = held_text(long, 5, 8)
+        defer h.r.close()
+        h.app.config.sidebar = .Some(true)
+        h.app.config.sidebar_width = .Some(205)
+        turns(mut h, mut t, 12)
+        open_with(mut h, mut t, "slow")
+        let _ = AiTool.nap(200)
+        let window = h.r.window_handle(ui.app.MAIN)
+        for id in [shrike.view.sidebar_id(), shrike.view.scrollbar_id(), shrike.view.prompt_box()] {
+            let at = seen_at(mut h, id).0
+            assert at.w > 0.0 && at.h > 0.0
+            assert !AiTool.press(window, ui.engine.EV_HOTKEY, at.x + at.w / 2.0, at.y + at.h / 2.0, 0)
+        }
+        let page = seen_at(mut h, shrike.view.scroll_id()).0
+        assert !AiTool.press(window, ui.engine.EV_HOTKEY, page.x + 20.0, page.y - 4.0, 0)
+        assert AiTool.press(window, ui.engine.EV_HOTKEY, page.x + 20.0, page.y + page.h - 10.0, 0)
+        turns(mut h, mut t, 12)
+        assert h.app.ai_edit is .None
+        // There is none to close now.
+        let _ = AiTool.nap(200)
+        assert !AiTool.press(window, ui.engine.EV_HOTKEY, page.x + 20.0, page.y + page.h - 10.0, 0)
+    }
+}
 test "a press is for what the user saw when they made it, wherever the prompt has come since" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for part in ["field", "arrow", "ring"] { for (way, ago, is_kept) in [("before", 300u32, false), ("after", 0, true), ("just moved", 0, true)] {
@@ -2833,7 +2896,7 @@ test "a press is for what the user saw when they made it, wherever the prompt ha
             if way == "after" { let _ = AiTool.nap(200) }
             let now = seen_at(mut h, shrike.view.prompt_box()).0
             // Only there is the prompt now, or only there was it until just now.
-            let (x, y) = if way == "just moved" { (100.0f32, 195.0f32) } else if part == "field" { (640.0f32, 195.0f32) } else {
+            let (x, y) = if way == "just moved" { (215.0f32, 195.0f32) } else if part == "field" { (640.0f32, 195.0f32) } else {
                 let at = seen_at(mut h, if part == "ring" { shrike.view.prompt_box().child("line").child("ring") } else { shrike.view.prompt_arrow() }).0
                 (at.x + 4.0, at.y + at.h / 2.0)
             }
@@ -2841,8 +2904,7 @@ test "a press is for what the user saw when they made it, wherever the prompt ha
             std.test.assert_eq(name, old.contains(x, y), way == "just moved")
             std.test.assert_eq(name, now.contains(x, y), way != "just moved")
             let next = t.ai.next
-            assert AiTool.press(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, x, y, ago)
-            put(mut h, ui.engine.EV_DOWN, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+            std.test.assert_eq(name, press_there(mut h, x, y, ago), !is_kept)
             // So that nothing is sent for the arrow.
             put(mut h, ui.engine.EV_UP, 0, 0)
             turns(mut h, mut t, 12)
@@ -2871,6 +2933,13 @@ test "marks that nobody waits for any more do not pile up" {
             turns(mut h, mut t, 7)
         }
         assert h.app.ai_edit is .None && h.app.ai_mark > 200
+        // Nor does what the user saw.
+        let _ = AiTool.nap(1100)
+        put_key(mut h, 106, 1)
+        turns(mut h, mut t, 7)
+        put_key(mut h, 27)
+        turns(mut h, mut t, 7)
+        assert AiTool.seen() <= 4
         std.test.assert_eq("under way", h.app.ai_mark - h.app.ai_caught, 0)
         // What is typed after the next refusal is kept.
         h.app.files[0].doc.select(8, 8)
