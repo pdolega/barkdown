@@ -9,7 +9,6 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
     }
     let had_box = app.has_box()
     let was_at = app.active
-    let awaits = app.awaits_mark()
     app.follow_edits()
     let is_query = msg is .Find(.Query { .. })
     let goes_on = is_query && app.trail.searching
@@ -24,8 +23,8 @@ pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmd
     app.check_ai_edit()
     // Keys that wait behind the one that closed a box are for what is there now. The find
     // box gets the keyboard from `give_find_back`: asking for it would lose the caret.
-    // So are they after a press that the sidebar waited for.
-    if (had_box || awaits && app.active != was_at) && !app.has_box() && app.file().scroll.focus_turns > 0 && !is_find_next(app) { cmds.focus(shrike.view.focus_in_sight(app)) }
+    // So are they after a press on a file that came with what closed the prompt.
+    if (had_box || app.ai_near && app.active != was_at) && !app.has_box() && app.file().scroll.focus_turns > 0 && !is_find_next(app) { cmds.focus(shrike.view.focus_in_sight(app)) }
 }
 
 /// Whether `msg` may take the user to another place, which Back takes back. Opening

@@ -750,6 +750,28 @@ bool shrike_is_held(void) {
     }
 }
 
+// What is typed into a field is lost beyond the 16 pieces of text that `ui` keeps until they are
+// handed on. So behind `MOST_TAKEN` the rest waits with macOS until all that was fetched is out of
+// the window's queue: each time `HANDED_ON` of it at most, and each puts in `MOST_PUT` at most.
+enum { HANDED_ON = 64, MOST_PUT = 3, ROOM = 255 };
+static bool has_field, is_first;
+static uint32_t queued, texts;
+static void note_fetch(void) {
+    if (!is_first) return;
+    is_first = false;
+    queued -= MIN(queued, HANDED_ON);
+    if (queued == 0) texts = 0;
+}
+static bool is_text_full(void) { return has_field && texts >= MOST_TAKEN && waits(INPUT); }
+static void note_text(NSEvent *e) {
+    if (!e || !(NSEventMaskFromType(e.type) & INPUT)) return;
+    queued = MIN(queued + MOST_PUT, ROOM);
+    if (e.type != NSEventTypeKeyDown || (e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl))) return;
+    // Keys like the arrows have no text, but a number from there on.
+    unichar c = e.characters.length > 0 ? [e.characters characterAtIndex:0] : ' ';
+    if (c >= ' ' && c != NSDeleteCharacter && (c < NSUpArrowFunctionKey || c > 0xF8FF)) texts++;
+}
+
 typedef NSEvent *(*NextEvent)(id, SEL, NSEventMask, NSDate *, NSRunLoopMode, BOOL);
 static NextEvent next_event;
 static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *until, NSRunLoopMode mode, BOOL dequeue) {
@@ -759,8 +781,11 @@ static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *unt
         if (dequeue) note_button(e);
         return e;
     }
+    note_fetch();
     if (!watched) {
+        if (is_text_full()) return nil;
         NSEvent *e = next_event(app, name, mask, until, mode, dequeue);
+        note_text(e);
         note_button(e);
         return without_press(e);
     }
@@ -789,7 +814,9 @@ static void listen_for_end(void) {
     method_setImplementation(m, (IMP)watch_next_event);
 }
 
-void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on) {
+void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on, bool in_field) {
+    has_field = in_field;
+    is_first = true;
     if (is_on && !watched) settling = SETTLING;
     watched = is_on ? host : 0;
     window_host = host;
@@ -817,7 +844,7 @@ static NSEvent *try_next(void) { return [NSApp nextEventMatchingMask:NSEventMask
 static void try_watch(uint64_t host, uint32_t kind) {
     [NSApplication sharedApplication];
     listen_for_end();
-    shrike_watch_input(0, kind, false);
+    shrike_watch_input(0, kind, false, false);
     watched = host;
     settling = 0;
     lost = false;
@@ -857,6 +884,35 @@ void shrike_try_button(bool is_down) {
     buttons_down = is_down;
     down_at = NSProcessInfo.processInfo.systemUptime;
 }
+// For the tests: that many arrow keys and then letters wait with macOS while nothing is watched.
+// How many letters come in one fetch at most, and 256 times how many fetches it takes.
+uint32_t shrike_try_text(uint64_t host, uint32_t kind, uint32_t arrows, uint32_t letters, bool in_field) {
+    @autoreleasepool {
+        try_watch(host, kind);
+        // The first time there is nothing, whatever waits.
+        while (try_next()) {}
+        watched = 0;
+        queued = texts = 0;
+        for (uint32_t i = 0; i < arrows + letters; i++) {
+            unichar c = i < arrows ? NSRightArrowFunctionKey : 'x';
+            NSString *text = [NSString stringWithCharacters:&c length:1];
+            [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:i < arrows ? 124 : 7] atStart:NO];
+        }
+        uint32_t most = 0, come = 0, fetches = 0;
+        while (come < letters && fetches < 99) {
+            shrike_watch_input(host, kind, false, in_field);
+            uint32_t n = 0;
+            NSEvent *e;
+            while ((e = try_next())) n += e.type == NSEventTypeKeyDown && e.keyCode == 7;
+            most = MAX(most, n);
+            come += n;
+            fetches++;
+        }
+        return most + fetches * 256;
+    }
+}
+// For the tests: whether it was told that a field has the keyboard.
+bool shrike_try_in_field(void) { return has_field; }
 // For the tests: how much of what the user saw is kept.
 uint32_t shrike_try_seen(void) { return (uint32_t)seen_len; }
 

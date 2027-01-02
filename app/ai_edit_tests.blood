@@ -581,6 +581,10 @@ extern service AiTool {
     fn end(window: u64, kind: u32, keys: u32, is_resized: bool, times: u32) -> u32 = "shrike_try_end"
     /// A press there that was made so many ms `ago`. Whether the window does not get it.
     fn press(window: u64, x: f32, y: f32, ago: u32) -> bool = "shrike_try_press"
+    fn in_field() -> bool = "shrike_try_in_field"
+    /// So many arrow keys and then letters wait with macOS. How many letters come in one fetch at
+    /// most, and 256 times how many fetches it takes.
+    fn text(window: u64, kind: u32, arrows: u32, letters: u32, in_field: bool) -> u32 = "shrike_try_text"
     /// A button goes down or up.
     fn button(is_down: bool) = "shrike_try_button"
     /// How much of what the user saw is kept.
@@ -3013,6 +3017,140 @@ test "what is typed right after a press in the footer still goes into the prompt
         turns(mut h, mut t, 6)
         std.test.assert_eq("draft", if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }, "plea do not se")
         assert h.app.look().light != was_light
+    }
+}
+test "the window takes no more text for a field than it can keep, and the rest stays with macOS" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // The next ones come once those before are out of its queue, with whatever was ahead.
+        for (arrows, letters, in_field, fetches, most) in [(0u32, 15u32, true, 1u32, 15u32), (0, 16, true, 2, 15), (0, 40, true, 3, 15), (60, 30, true, 5, 15), (60, 15, true, 1, 15), (0, 40, false, 1, 40)] {
+            let t = shrike.app.Turn {}
+            let h = running(showing(THREE))
+            defer h.r.close()
+            turns(mut h, mut t)
+            std.test.assert_eq("${arrows} ${letters} ${in_field}", AiTool.text(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, arrows, letters, in_field), fetches * 256 + most)
+        }
+    }
+}
+test "the fetch is told whether a field has the keyboard" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (what, ch) in [("page", 0i32), ("find", 102), ("palette", 107), ("files", 112)] {
+            let t = shrike.app.Turn {}
+            let h = held_text(THREE, 5, 8)
+            defer h.r.close()
+            turns(mut h, mut t, 4)
+            if ch > 0 { put_key(mut h, ch, 1) }
+            turns(mut h, mut t, 4)
+            std.test.assert_eq(what, AiTool.in_field(), ch > 0)
+        }
+    }
+}
+test "a press that Escape comes between still does what it was for" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["theme", "row", "tab"] { for wait in [0u64, 6] {
+            let t = shrike.app.Turn {}
+            let (h, x, y) = beside_prompt(way, "draft", mut t)
+            defer h.r.close()
+            let was_light = h.app.look().light
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            turns(mut h, mut t, wait)
+            put_key(mut h, 27)
+            turns(mut h, mut t, wait)
+            put(mut h, ui.engine.EV_UP, x, y)
+            turns(mut h, mut t, 8)
+            assert h.app.ai_edit is .None && !h.app.ai_near
+            std.test.assert_eq("${way} ${wait}", if way == "theme" { h.app.look().light != was_light } else { h.app.active == 1 }, true)
+        } }
+    }
+}
+/// A prompt with two files in the sidebar or on tabs, as `way` needs, and where that is.
+fn beside_prompt(way: str, draft: str, mut t: shrike.app.Turn) -> (Held, i32, i32) needs { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let h = held_text(THREE, 5, 8)
+    h.app.config.sidebar = .Some(true)
+    h.app.config.sidebar_width = .Some(205)
+    let on_tabs = way == "tab" || way == "more" || way == "tabs_edge" || way == "tabs"
+    h.app.config.tabs = on_tabs
+    for k in 0..if on_tabs { 20u64 } else { 1 } { h.app.files.push(shrike.state.OpenFile { doc: shrike.document.Document.new("alpha"), id: 101 + k }) }
+    if way == "problem" || way == "ok" { h.app.config.problems = ["Unknown setting", "Another", "A third one"] }
+    turns(mut h, mut t, 12)
+    if !draft.is_empty() { open_with(mut h, mut t, draft) }
+    let root = ui.key("root")
+    let at = match way {
+        "grip" => shrike.view.grip_id()
+        "sidebar" => shrike.view.sidebar_id()
+        "row" => shrike.view.row_id(101)
+        "close" => shrike.view.row_id(101).child("close")
+        "tab" => root.child("tabs").index(101)
+        "more" => root.child("tabs").child("after")
+        "ok" => root.child("problem").child("ok")
+        "footer" | "titlebar" | "tabs" | "tabs_edge" | "problem" => root.child(way)
+        _ => root.child("footer").child(way)
+    }
+    let (x, y) = middle_of(mut h, at)
+    // Beside what is in there.
+    (move h, if way == "tabs" { 4 } else { x }, y)
+}
+test "what is typed right before and after a press stays in that order" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["grip", "sidebar", "row", "close", "tab", "more", "tabs", "tabs_edge", "titlebar", "problem", "ok", "footer", "theme", "files", "zoom", "shortcuts"] {
+            let t = shrike.app.Turn {}
+            let (h, x, y) = beside_prompt(way, "with ", mut t)
+            defer h.r.close()
+            put(mut h, ui.engine.EV_MOVE, x, y)
+            turns(mut h, mut t, 2)
+            // All in one turn, and the button stays down.
+            put_text(mut h, "1")
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            put_text(mut h, "2")
+            turns(mut h, mut t, 4)
+            std.test.assert_eq(way, if h.app.ai_edit is .Some(p) { p.draft.clone() } else { "closed" }, "with 12")
+        }
+    }
+}
+/// What has the keyboard.
+fn focus_of(mut h: Held) -> ui.Id {
+    let slot = h.r.find_slot(ui.app.MAIN) ?? 0
+    let Option.Some(lease) = h.r.take_slot(slot) else { return ui.Id.none() }
+    defer h.r.restore_slot(slot, move lease)
+    lease.session.scene.focused()
+}
+test "without a prompt the bars do not take the keyboard, also after there was one" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["sidebar", "tabs", "tabs_edge", "titlebar", "problem", "footer"] {
+            let nexts: Vec<ui.Id> = []
+            for was_open in [false, true] {
+                let t = shrike.app.Turn {}
+                let (h, x, y) = beside_prompt(way, if was_open { "draft" } else { "" }, mut t)
+                defer h.r.close()
+                if was_open { put_key(mut h, 27) }
+                turns(mut h, mut t, 12)
+                assert h.app.ai_edit is .None && !h.app.ai_near
+                put(mut h, ui.engine.EV_DOWN, x, y)
+                put(mut h, ui.engine.EV_UP, x, y)
+                turns(mut h, mut t, 1)
+                let at = focus_of(mut h)
+                assert at != ui.key("root").child(way)
+                assert at != ui.key("root").child("body").child("side")
+                nexts.push(at)
+            }
+            assert nexts[0] == nexts[1]
+        }
+    }
+}
+test "one press on a file right behind Escape has all that is typed then go there" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for way in ["row", "tab"] {
+            let t = shrike.app.Turn {}
+            let (h, x, y) = beside_prompt(way, "draft", mut t)
+            defer h.r.close()
+            h.app.files[1].doc.select(0, h.app.files[1].doc.text.len())
+            put_key(mut h, 27)
+            put(mut h, ui.engine.EV_DOWN, x, y)
+            put(mut h, ui.engine.EV_UP, x, y)
+            put_text(mut h, "abcdefg")
+            turns(mut h, mut t, 20)
+            std.test.assert_eq(way, h.app.file().doc.text, "abcdefg")
+            assert h.app.active == 1 && h.app.files[0].doc.text == THREE
+        }
     }
 }
 test "what is typed behind a press that came with the shortcut still goes into the prompt" {

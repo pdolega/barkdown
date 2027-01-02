@@ -93,6 +93,9 @@ pub struct App {
     /// `toggle_sidebar_later`.
     pub is_sidebar_due: bool = false
     pub sidebar_mark: u32 = 0
+    /// A prompt is open, or was when something began that is still under way, like a press. See
+    /// `leave_prompt` in the loop.
+    pub ai_near: bool = false
     /// How tall the prompt was when it was last drawn.
     pub ai_tall: f32 = 0.0
     /// Where in the window the prompt was shown, the last one now or when it closed. Those

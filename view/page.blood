@@ -43,6 +43,9 @@ pub fn list_field(app: shrike.state.App) -> Option<ui.Id> {
     if app.ai_edit is .Some(p) && p.asked is .None && !p.on_arrow { .Some(prompt_field()) } else { .None }
 }
 
+/// Whether a field of `ui` has the keyboard, not the page.
+pub fn in_field(app: shrike.state.App) -> bool { app.switcher is .Some(_) || list_field(app) is .Some(_) || app.file().in_find && app.file().find is .Some(_) }
+
 /// What should have the keyboard; none without a caret.
 pub fn focus_target(app: shrike.state.App) -> ui.Id {
     let f = app.file()
@@ -189,8 +192,7 @@ priv fn bind_keys(app: shrike.state.App, mut v: ui.View<Msg>) {
         v.key(.PageUp, ui.Mods {}, Msg.Travel(shrike.state.Travel { by: .Page, down: false }))
         v.key(.PageDown, ui.Mods {}, Msg.Travel(shrike.state.Travel { by: .Page, down: true }))
     }
-    let in_field = app.switcher is .Some(_) || list_field(app) is .Some(_) || app.about || app.file().in_find && app.file().find is .Some(_)
-    if app.shortcuts || app.is_reading() && !in_field {
+    if app.shortcuts || app.is_reading() && !in_field(app) && !app.about {
         // Without a caret these are free, as in a browser. Here they would win
         // over a field with the keyboard. The page of shortcuts scrolls instead of
         // the text behind it.

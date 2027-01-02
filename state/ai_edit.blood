@@ -207,6 +207,7 @@ pub fn App.open_ai_edit(mut app: App) {
     // may come to nothing, too.
     if !app.ai_early { app.ai_shown.clear() }
     app.ai_opening = MOST_OPENING
+    app.ai_near = true
     app.ai_edit = .Some(move prompt)
     app.say_ai("")
     app.queue(.FindAi)
