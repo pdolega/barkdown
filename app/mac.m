@@ -589,14 +589,37 @@ void shrike_mark_input(uint64_t host, uint32_t kind, uint32_t mark, bool at_once
 enum { DRAINED = 0x40000000, DRAINED_IDS = 16 };
 static uint64_t watched;
 static uint32_t watched_kind, drained, last_drained = DRAINED_IDS;
-static bool lost;
+static bool lost, has_ended, was_pressed;
+
+// Puts this into the window's queue, which refuses it only when it is full.
+static void put_number(uint32_t number) {
+    if (!blood_ui_post_event(watched, watched_kind, 0, (int32_t)(DRAINED + number), 0)) lost = true;
+}
 
 static void put_drained(void) {
     drained = (drained + 1) % DRAINED_IDS;
-    // The window's queue refuses it only when it is full.
-    bool has_room = blood_ui_post_event(watched, watched_kind, 0, (int32_t)(DRAINED + drained), 0);
-    last_drained = has_room ? drained : DRAINED_IDS;
-    if (!has_room) lost = true;
+    put_number(drained);
+    // Who else fetches in between may be the one that was told.
+    last_drained = lost || has_ended ? DRAINED_IDS : drained;
+    has_ended = true;
+}
+
+// Whether `ui` only puts `e` into the window's queue. What it hands on to AppKit instead may
+// resize the window, which takes an older size out of that queue: then there is room again,
+// though there was none for what came before.
+static bool is_plain(NSEvent *e) {
+    static const NSEventMask PLAIN = NSEventMaskKeyDown | NSEventMaskKeyUp | NSEventMaskFlagsChanged | NSEventMaskScrollWheel | NSEventMaskMouseMoved | NSEventMaskApplicationDefined;
+    return (NSEventMaskFromType(e.type) & PLAIN) && !(e.type == NSEventTypeKeyDown && (e.modifierFlags & NSEventModifierFlagCommand));
+}
+
+// Before that gets `e`: looks whether there was room for the keys and buttons since the last look.
+static void look_for_room(NSEvent *e) {
+    if (was_pressed && !is_plain(e)) {
+        // This number is for nobody.
+        put_number(DRAINED_IDS);
+        was_pressed = false;
+    }
+    if (NSEventMaskFromType(e.type) & PRESSES) was_pressed = true;
 }
 
 typedef NSEvent *(*NextEvent)(id, SEL, NSEventMask, NSDate *, NSRunLoopMode, BOOL);
@@ -604,7 +627,11 @@ static NextEvent next_event;
 static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *until, NSRunLoopMode mode, BOOL dequeue) {
     NSEvent *e = next_event(app, name, mask, until, mode, dequeue);
     // Menus and dialogs have modes of their own, and dragging asks for some events only.
-    if (e || !watched || mask != NSEventMaskAny || !dequeue || ![mode isEqual:NSDefaultRunLoopMode]) return e;
+    if (!watched || mask != NSEventMaskAny || !dequeue || ![mode isEqual:NSDefaultRunLoopMode]) return e;
+    if (e) {
+        look_for_room(e);
+        return e;
+    }
     put_drained();
     // That also wakes the app, which is awake: without this it would never rest.
     while (next_event(app, name, NSEventMaskApplicationDefined, NSDate.distantPast, mode, YES)) {}
@@ -621,6 +648,7 @@ void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on) {
     watched = is_on ? host : 0;
     watched_kind = kind;
     last_drained = DRAINED_IDS;
+    has_ended = was_pressed = false;
     if (!is_on) return;
     if (app_window) return listen_for_end();
     // There is no window that macOS has input for in the tests.
@@ -629,9 +657,13 @@ void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on) {
 }
 
 // For the tests: fetches so many keys as `ui` does, while AppKit updates the windows after each.
-// Answers how many markers that put, and 256 more when the window had no room for the last one.
+// The window is resized, which makes room for one more, by a press behind them, 1, or by
+// dragging what was pressed before them, 2. That `times` in a row.
+// Answers how many markers that put, 256 more when something was lost, and 512 when the last
+// marker does not count.
 bool shrike_take_lost(void);
-uint32_t shrike_try_fetch(uint64_t host, uint32_t kind, uint32_t keys) {
+extern uint64_t blood_ui_poll(uint64_t host, uint64_t wait_ms, void *events, uint64_t most);
+uint32_t shrike_try_fetch(uint64_t host, uint32_t kind, uint32_t keys, uint32_t resize, uint32_t times) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         listen_for_end();
@@ -639,15 +671,24 @@ uint32_t shrike_try_fetch(uint64_t host, uint32_t kind, uint32_t keys) {
         watched = host;
         lost = false;
         uint32_t before = drained;
+        void (^mouse)(NSEventType) = ^(NSEventType type) { [NSApp postEvent:[NSEvent mouseEventWithType:type location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1] atStart:NO]; };
+        if (resize == 2) mouse(NSEventTypeLeftMouseDown);
         for (uint32_t i = 0; i < keys; i++) [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"x" charactersIgnoringModifiers:@"x" isARepeat:YES keyCode:7] atStart:NO];
-        NSEvent *e;
-        while ((e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES])) {
-            if (e.type == NSEventTypeKeyDown) blood_ui_post_event(host, 7, 16, NSRightArrowFunctionKey, 0);
-            [NSApp updateWindows];
-            waits(NSEventMaskAny);
+        if (resize) mouse(resize == 1 ? NSEventTypeLeftMouseDown : NSEventTypeLeftMouseDragged);
+        for (uint32_t i = 0; i < times; i++) {
+            NSEvent *e;
+            while ((e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES])) {
+                // Room for two of its events.
+                uint64_t out[8];
+                if (e.type == NSEventTypeKeyDown) blood_ui_post_event(host, 7, 16, NSRightArrowFunctionKey, 0);
+                if (e.type == (resize == 1 ? NSEventTypeLeftMouseDown : NSEventTypeLeftMouseDragged)) blood_ui_poll(host, 0, out, 2);
+                [NSApp updateWindows];
+                waits(NSEventMaskAny);
+            }
         }
         watched = 0;
-        return (drained + DRAINED_IDS - before) % DRAINED_IDS + (shrike_take_lost() ? 256 : 0);
+        uint32_t markers = (drained + DRAINED_IDS - before) % DRAINED_IDS;
+        return markers + (shrike_take_lost() ? 256 : 0) + (last_drained == DRAINED_IDS ? 512 : 0);
     }
 }
 // None when that is past `DRAINED_IDS`: then something may still wait.
