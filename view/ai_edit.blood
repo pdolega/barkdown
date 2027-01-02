@@ -120,6 +120,8 @@ priv fn draw_instruction(app: shrike.state.App, p: shrike.state.AiEdit, page_w: 
     }
     let style = v.style(ui.Style { bg: .Some(bg(look.light)), color: .Some(if p.draft.is_empty() { hint(look.light) } else { paper(look.light) }), font })
     v.field("q", "Describe how to edit the text", p.draft, ui.FieldSpec { h: .Fixed(BOX_LINE), style }, |move text| Msg.Ai(.Write { text }))
+    // `ui` says nothing of that.
+    if v.request_consumed && v.reply is .None { v.reply = .Some(Msg.Ai(.Same)) }
     if p.found is .Some(found) { name_field("Describe how to edit the text. ${found.provider.name()} gets the selection and the document", mut v) }
     for s in app.config.shortcuts { if s.keys is .Some(keys) && !(ui.edit_key(keys.key, keys.mods) is .Pass) { v.on_key(keys.key, keys.mods, Msg.Do(s.command)) } }
     v.on_key(.Escape, ui.Mods {}, Msg.Ai(.Cancel))

@@ -161,6 +161,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
     // What was pressed there has come.
     if app.forget_places() { redraw(mut r) }
     let step = r.begin_pre_shell()
+    let is_same = false
     loop {
         match move step {
             .Done => {
@@ -190,8 +191,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 // A press may take the keyboard from the field before anybody hears of that.
                 with_scene(mut r) { mut w => note_composing(w, mut app, false) }
                 heed_lost(mut r, mut app, mut t)
-                // Also until the mark behind what came before the prompt closed is here.
-                Mac.watch_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, app.ai_edit is .Some(_) || app.awaits_mark(), shrike.view.in_field(app))
+                // Also until nothing waits any more that came right behind it, see `leave_prompt`.
+                Mac.watch_input(r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, app.ai_near || app.awaits_mark(), shrike.view.in_field(app))
                 step = r.poll_and_begin_route()
             }
             .Draw { .. } => {
@@ -205,7 +206,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     if !w.draft.is_probe && app.awaits_mark() { t.shown_mark = app.ai_mark }
                     give_find_back(mut w, mut app)
                     draw_page(mut w, mut app)
-                    if app.is_caret_due && !w.draft.is_probe { note_new_caret(w, mut app) }
+                    if app.is_caret_due && !w.draft.is_probe { note_new_caret(mut w, mut app, is_same) }
                 }
                 t.laid_out = true
                 step = r.after_draw()
@@ -221,7 +222,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                     note_find_caret(w, mut app)
                     note_composing(w, mut app, false)
                     if moves { let _ = note_box_caret(w, mut app) }
-                    if msg is .Ai(.Write { .. }) { app.is_caret_due = true }
+                    is_same = msg is .Ai(.Same)
+                    if is_same || msg is .Ai(.Write { .. }) { app.is_caret_due = true }
                     // The page was laid out anew since the user saw it.
                     if msg is .Ai(.Hold) && w.rect_of(shrike.view.prompt_box()) is .Some(box) { let _ = app.show_prompt(box) }
                     // That one comes back when the dialog is cancelled.

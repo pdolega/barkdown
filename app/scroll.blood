@@ -511,8 +511,9 @@ fn note_box_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) -> bo
 }
 
 /// The same right behind the draw with what was typed into the prompt's field: that has the new
-/// one, and a press behind it takes the keyboard before anybody hears of that.
-fn note_new_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
+/// one, and a press behind it takes the keyboard before anybody hears of that. When the text `is_same`
+/// as before, `ui` does not look at that, and would go on with what was selected.
+fn note_new_caret(mut w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App, is_same: bool) {
     app.is_caret_due = false
     let id = shrike.view.prompt_field()
     if app.ai_edit is .None || w.focused() != id { return }
@@ -524,6 +525,10 @@ fn note_new_caret(w: ui.Scene<shrike.view.Msg>, mut app: shrike.state.App) {
             caret: .Some(ui.engine.Caret { field: id, at: to })
             selection: if from == to { .None } else { .Some(ui.engine.Selection { field: id, anchor: from, head: to }) }
         }
+    }
+    if is_same && app.box_caret.of == id {
+        w.eph.caret = app.box_caret.caret
+        w.eph.selection = app.box_caret.selection
     }
 }
 

@@ -125,6 +125,8 @@ pub enum LanguageMsg {
 pub enum AiMsg {
     /// What is in its field now.
     Write { text: str }
+    /// It was edited and has the same text as before, like with a letter over itself.
+    Same
     Send
     /// The pointer on the arrow goes down, and up again.
     Hold
