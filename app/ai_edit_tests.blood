@@ -574,11 +574,11 @@ extern service AiTool {
     fn compose(window: u64, text: [u8], is_last: bool) -> bool = "shrike_try_compose"
     /// Has the app stand still behind the next mark, and this many keys and then Escape come.
     fn hand_over(keys: u32, ms: u32) = "shrike_try_hand_over"
-    /// Fetches so many keys from macOS as `ui` does, so many `times`. The window is resized,
-    /// which makes room for more, by a press behind them, 1, or by dragging what was pressed
-    /// before them, 2. How many markers went behind all that, 256 more when something was lost,
-    /// and 512 when the last one does not count.
-    fn fetch(window: u64, kind: u32, keys: u32, resize: u32, times: u32) -> u32 = "shrike_try_fetch"
+    /// Fetches so many keys from macOS as `ui` does, so many `times`. When it `is_resized`, a
+    /// release comes behind them, and then a press that makes room for two more. How many
+    /// markers went behind all that, 256 more when something may be lost, and 512 when the last
+    /// one does not count.
+    fn fetch(window: u64, kind: u32, keys: u32, is_resized: bool, times: u32) -> u32 = "shrike_try_fetch"
     /// Has Escape wait in the queue of macOS, or takes it from there.
     fn escape(waits: bool) = "shrike_try_escape"
     /// The program that ran when input was let through the last time.
@@ -2161,12 +2161,12 @@ test "a request ends when the window has no room for what may be to end it" {
 }
 test "one marker goes behind what macOS has, and tells when there was no room for all of that" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        for (keys, resize, times, answer) in [(0u32, 0u32, 1u32, 1u32), (1, 0, 1, 1), (100, 0, 1, 1), (254, 0, 1, 1), (255, 0, 1, 769), (256, 0, 1, 769), (400, 0, 1, 769), (100, 1, 1, 1), (254, 1, 1, 1), (256, 1, 1, 769), (400, 1, 1, 769), (100, 2, 1, 1), (256, 2, 1, 769), (400, 2, 1, 769), (100, 0, 2, 514), (100, 0, 15, 527)] {
+        for (keys, is_resized, times, answer) in [(0u32, false, 1u32, 1u32), (1, false, 1, 1), (100, false, 1, 1), (252, false, 1, 1), (253, false, 1, 769), (254, false, 1, 769), (255, false, 1, 769), (256, false, 1, 769), (400, false, 1, 769), (100, true, 1, 1), (253, true, 1, 1), (255, true, 1, 769), (256, true, 1, 769), (400, true, 1, 769), (100, false, 2, 514), (50, false, 5, 517)] {
             let t = shrike.app.Turn {}
             let h = running(showing(THREE))
             defer h.r.close()
             turns(mut h, mut t)
-            std.test.assert_eq("${keys} ${resize} ${times}", AiTool.fetch(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, keys, resize, times), answer)
+            std.test.assert_eq("${keys} ${is_resized} ${times}", AiTool.fetch(h.r.window_handle(ui.app.MAIN), ui.engine.EV_HOTKEY, keys, is_resized, times), answer)
         }
     }
 }
