@@ -1,3 +1,4 @@
+#import <objc/runtime.h>
 #import <AppKit/AppKit.h>
 #import <CoreServices/CoreServices.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -558,10 +559,8 @@ static bool waits(NSEventMask mask) {
 }
 
 // For the tests: the next time that input is fetched the app stands still, and so many keys and
-// Escape come. And how often AppKit updates the windows before that, each time.
+// Escape come.
 static int32_t try_keys = -1;
-static uint32_t try_updates;
-void shrike_try_updates(uint32_t n) { try_updates = n; }
 static uint32_t try_ms;
 void shrike_try_hand_over(uint32_t keys, uint32_t ms) {
     try_keys = (int32_t)keys;
@@ -584,50 +583,72 @@ void shrike_mark_input(uint64_t host, uint32_t kind, uint32_t mark, bool at_once
     }
 }
 
-// What goes behind all input each time the window fetches that. `ui` empties the queue of macOS,
-// has AppKit update its windows, which tells us, and only then hands on a part of what it has.
-// While the edge of the window is dragged, or a menu is open, there are many such updates in
-// one go. Only the last one counts, and nobody tells which that is.
-enum { DRAINED = 0x40000000, DRAINED_IDS = 16, MOST_IDS = 3, MOST_TICKS = 40, TICK = 1 };
+// What goes behind all input each time the window fetches that. `ui` asks for one event after
+// the other, puts them into the window's queue, and once there is none hands on a part of that.
+// So this goes in when it is told that there is none.
+enum { DRAINED = 0x40000000, DRAINED_IDS = 16 };
 static uint64_t watched;
 static uint32_t watched_kind, drained, last_drained = DRAINED_IDS;
-static int update_count;
 static bool lost;
 
 static void put_drained(void) {
-    bool has_room;
-    last_drained = DRAINED_IDS;
-    if (++update_count <= MOST_IDS) {
-        drained = (drained + 1) % DRAINED_IDS;
-        has_room = blood_ui_post_event(watched, watched_kind, 0, (int32_t)(DRAINED + drained), 0);
-        if (has_room) last_drained = drained;
-    } else {
-        // Only to see whether there is room: a tick does nothing, and one that is like the last
-        // event takes none. So they never fill the queue themselves.
-        has_room = blood_ui_post_event(watched, TICK, 0, MIN(update_count, MOST_TICKS), 0);
-    }
+    drained = (drained + 1) % DRAINED_IDS;
     // The window's queue refuses it only when it is full.
+    bool has_room = blood_ui_post_event(watched, watched_kind, 0, (int32_t)(DRAINED + drained), 0);
+    last_drained = has_room ? drained : DRAINED_IDS;
     if (!has_room) lost = true;
+}
+
+typedef NSEvent *(*NextEvent)(id, SEL, NSEventMask, NSDate *, NSRunLoopMode, BOOL);
+static NextEvent next_event;
+static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *until, NSRunLoopMode mode, BOOL dequeue) {
+    NSEvent *e = next_event(app, name, mask, until, mode, dequeue);
+    // Menus and dialogs have modes of their own, and dragging asks for some events only.
+    if (e || !watched || mask != NSEventMaskAny || !dequeue || ![mode isEqual:NSDefaultRunLoopMode]) return e;
+    put_drained();
     // That also wakes the app, which is awake: without this it would never rest.
-    if (app_window) while ([NSApp nextEventMatchingMask:NSEventMaskApplicationDefined untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES]) {}
+    while (next_event(app, name, NSEventMaskApplicationDefined, NSDate.distantPast, mode, YES)) {}
+    return nil;
+}
+static void listen_for_end(void) {
+    if (next_event) return;
+    Method m = class_getInstanceMethod(NSApplication.class, @selector(nextEventMatchingMask:untilDate:inMode:dequeue:));
+    next_event = (NextEvent)method_getImplementation(m);
+    method_setImplementation(m, (IMP)watch_next_event);
 }
 
 void shrike_watch_input(uint64_t host, uint32_t kind, bool is_on) {
-    static id listener = nil;
     watched = is_on ? host : 0;
     watched_kind = kind;
-    update_count = 0;
     last_drained = DRAINED_IDS;
     if (!is_on) return;
+    if (app_window) return listen_for_end();
     // There is no window that macOS has input for in the tests.
-    if (!app_window) {
-        for (uint32_t i = 0; i < try_updates; i++) put_drained();
-        if (try_keys >= 0) hand_over(host);
-        put_drained();
-    } else if (!listener) listener = [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidUpdateNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
-        (void)n;
-        if (watched) put_drained();
-    }];
+    if (try_keys >= 0) hand_over(host);
+    put_drained();
+}
+
+// For the tests: fetches so many keys as `ui` does, while AppKit updates the windows after each.
+// Answers how many markers that put, and 256 more when the window had no room for the last one.
+bool shrike_take_lost(void);
+uint32_t shrike_try_fetch(uint64_t host, uint32_t kind, uint32_t keys) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        listen_for_end();
+        shrike_watch_input(0, kind, false);
+        watched = host;
+        lost = false;
+        uint32_t before = drained;
+        for (uint32_t i = 0; i < keys; i++) [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"x" charactersIgnoringModifiers:@"x" isARepeat:YES keyCode:7] atStart:NO];
+        NSEvent *e;
+        while ((e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES])) {
+            if (e.type == NSEventTypeKeyDown) blood_ui_post_event(host, 7, 16, NSRightArrowFunctionKey, 0);
+            [NSApp updateWindows];
+            waits(NSEventMaskAny);
+        }
+        watched = 0;
+        return (drained + DRAINED_IDS - before) % DRAINED_IDS + (shrike_take_lost() ? 256 : 0);
+    }
 }
 // None when that is past `DRAINED_IDS`: then something may still wait.
 uint32_t shrike_last_drained(void) { return last_drained; }
