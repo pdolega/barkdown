@@ -154,9 +154,6 @@ pub fn draw_noting_with(app: shrike.state.App, mut diagrams: Vec<shrike.state.Ca
     drawn
 }
 
-/// How many marks may be under way.
-priv const MOST_MARKS: u32 = 15
-
 /// The numbers that `mac.m` gives to what it puts behind all input, in turn.
 priv const DRAINED: u32 = 0x40000000
 priv const DRAINED_IDS: u32 = 16
@@ -169,9 +166,9 @@ priv fn bind_keys(app: shrike.state.App, mut v: ui.View<Msg>) {
     let cmd_shift = ui.Mods { cmd: true, shift: true }
     // No key has that: the loop puts it behind the input that waits, see `put_mark`.
     if app.awaits_mark() {
-        // One that came before others were needed may still be under way.
-        let from = std.num.max(app.ai_caught + 1, if app.ai_mark > MOST_MARKS { app.ai_mark - MOST_MARKS } else { 0 })
-        for mark in from..app.ai_mark + 1 { for is_composing in [false, true] { v.key(.Hotkey { id: mark * 2 + if is_composing { 1 } else { 0 } }, ui.Mods {}, Msg.CaughtUp { mark, is_composing }) } }
+        // Each since the last one that came may still be under way, however many that are: the
+        // prompt may move in every turn while much input waits.
+        for mark in app.ai_caught + 1..app.ai_mark + 1 { for is_composing in [false, true] { v.key(.Hotkey { id: mark * 2 + if is_composing { 1 } else { 0 } }, ui.Mods {}, Msg.CaughtUp { mark, is_composing }) } }
     }
     if app.ai_wait_mark > 0 { for number in 0..DRAINED_IDS { v.key(.Hotkey { id: DRAINED + number }, ui.Mods {}, Msg.Drained { number }) } }
     // Nothing moves behind a list of headings or commands, nor behind the page of shortcuts.
