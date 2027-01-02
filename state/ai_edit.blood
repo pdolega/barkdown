@@ -13,6 +13,8 @@ pub struct AiEdit {
     pub found: Option<AiProgram> = .None
     /// The settings were read again since: it is looked up anew, and may become another one.
     pub is_stale: bool = false
+    /// It was on screen. Before that, the last one may still be what a press is for.
+    pub is_shown: bool = false
     /// What the user wrote so far.
     pub draft: str = ""
     /// The number of the request that is under way. The loop starts it, and ends it as soon
@@ -103,6 +105,7 @@ pub fn App.has_moved(app: App) -> bool { app.ai_shown.len() > 1 }
 
 /// The user sees the prompt in `box` now. True when that is another place than before.
 pub fn App.show_prompt(mut app: App, box: ui.Rect) -> bool {
+    if app.ai_edit is .Some(p) && !p.is_shown { on_prompt(mut app) { mut p => p.is_shown = true } }
     let n = app.ai_shown.len()
     if n > 0 && app.ai_shown[n - 1].box == box { return false }
     if n > 0 { app.ai_mark += 1 }
@@ -192,9 +195,9 @@ pub fn App.open_ai_edit(mut app: App) {
     app.box_caret = FieldCaret {}
     app.ai_area = .None
     app.ai_tall = 0.0
-    app.ai_shown.clear()
     app.is_composing = false
-    // `ai_early` stays until the field is there: this may come to nothing, too.
+    // `ai_early` stays until the field is there, and so does where the last prompt was: this
+    // may come to nothing, too.
     app.ai_opening = MOST_OPENING
     app.ai_edit = .Some(move prompt)
     app.say_ai("")
@@ -228,7 +231,7 @@ pub fn App.close_ai_edit(mut app: App, why: str = "") {
     app.say_ai(why)
     app.take_press_back()
     // The user does not know yet, unless they did it: then `ai_early` is taken back.
-    if app.ai_shown.is_empty() { app.expect_no_prompt() } else { app.expect_early() }
+    if p.is_shown { app.expect_early() } else { app.expect_no_prompt() }
     if app.find_file(p.file) is .Some(ix) { app.files[ix].scroll.wait_for_focus() }
 }
 

@@ -1568,7 +1568,7 @@ test "what is typed for a prompt that closes before its own mark comes goes nowh
         turns(mut h, mut t)
         put_key(mut h, 106, 1)
         for _ in 0..30 { if h.app.ai_edit is .None || h.app.ai_opening > 0 { turns(mut h, mut t, 1) } }
-        assert h.app.ai_edit is .Some(_) && h.app.ai_early && !h.app.ai_shown.is_empty()
+        assert h.app.ai_edit is .Some(p) && p.is_shown && h.app.ai_early
         // Its mark is under way, and this comes behind that.
         let mark = h.app.ai_mark
         shrike.app.show_window(mut h.r, h.app)
@@ -2690,6 +2690,52 @@ test "a click where the prompt was until just now does nothing to the text below
                 }
             }
         }
+    }
+}
+test "a click where the prompt was does nothing to the text when Cmd+J came before it" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let doc = "one\n\ntwo\n\n- [ ] task"
+        for next in ["off", "not found", "opens"] { for (x, beside) in [(98.25f32, 0.0f32), (243.25, 205.0), (148.25, 100.0)] { for again in [1u64, 2] { for wait in [0u64, 8] {
+            let t = shrike.app.Turn {}
+            let h = held_text(doc, 5, 8)
+            defer h.r.close()
+            turns(mut h, mut t, 12)
+            let was = h.app.config.ai.clone()
+            open_with(mut h, mut t, "ac")
+            if beside > 0.0 {
+                h.app.config.sidebar = .Some(true)
+                h.app.config.sidebar_width = .Some(beside.to_u64())
+            }
+            close_by_settings(mut h)
+            if next == "not found" { h.app.config.ai = shrike.config.AiSettings {} }
+            if next == "opens" { h.app.config.ai = move was }
+            for _ in 0..again { put_key(mut h, 106, 1) }
+            let (px, py) = ((x * 16.0).to_i32(), 3360i32)
+            put(mut h, ui.engine.EV_DOWN, px, py)
+            turns(mut h, mut t, wait)
+            put(mut h, ui.engine.EV_UP, px, py)
+            turns(mut h, mut t, 12)
+            let name = "${next} ${beside} ${again} ${wait}"
+            std.test.assert_eq(name, h.app.file().doc.text, doc)
+            std.test.assert_eq(name, h.app.ai_edit is .Some(_), next == "opens")
+            assert !h.app.awaits_mark() && !h.app.has_moved()
+            // The keyboard is where it was, too.
+            put_text(mut h, "z")
+            turns(mut h, mut t)
+            if next == "opens" {
+                assert h.app.ai_edit is .Some(p) && p.draft == "z"
+                std.test.assert_eq(name, h.app.file().doc.text, doc)
+            } else {
+                std.test.assert_eq(name, h.app.file().doc.text, "one\n\nz\n\n- [ ] task")
+                // By now a click there is for the text.
+                if beside == 0.0 {
+                    put(mut h, ui.engine.EV_DOWN, px, py)
+                    put(mut h, ui.engine.EV_UP, px, py)
+                    turns(mut h, mut t)
+                    std.test.assert_eq(name, h.app.file().doc.text, "one\n\nz\n\n- [x] task")
+                }
+            }
+        } } } }
     }
 }
 test "once the footer says why there is no prompt every key is for the text again" {
