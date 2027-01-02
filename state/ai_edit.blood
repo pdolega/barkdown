@@ -89,6 +89,9 @@ pub fn App.take_press_back(mut app: App) {
 /// Whether the loop has to put the mark behind the input that waits.
 pub fn App.awaits_mark(app: App) -> bool { app.ai_early || app.ai_press || app.ai_wait_mark > app.ai_caught || app.has_moved() }
 
+/// Nobody waits for the marks that were asked for so far, so they need not come.
+pub fn App.drop_marks(mut app: App) { if !app.awaits_mark() && !app.is_asking() { app.ai_caught = app.ai_mark } }
+
 /// The mark to come before the request goes on: what the user did until now may end it.
 pub fn App.wait_for_input(mut app: App) -> u32 {
     app.ai_mark += 1
@@ -200,6 +203,7 @@ pub fn App.open_ai_edit(mut app: App) {
     app.ai_area = .None
     app.ai_tall = 0.0
     app.is_composing = false
+    app.ai_beside = false
     // `ai_early` stays until the field is there, and with it where the last prompt was: this
     // may come to nothing, too.
     if !app.ai_early { app.ai_shown.clear() }
@@ -319,10 +323,10 @@ pub fn App.break_ai_edit(mut app: App, why: str) {
 
 /// A press on the page closes it, unless that is where the prompt was when it came.
 pub fn App.press_beside_prompt(mut app: App, x: f32, y: f32) {
-    for shown in app.ai_shown {
+    if !app.ai_beside { for shown in app.ai_shown {
         let b = shown.box
         if x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h { return app.set_ai_arrow(false) }
-    }
+    } }
     app.cancel_ai_edit()
 }
 

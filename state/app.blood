@@ -75,7 +75,7 @@ pub struct App {
     /// mark with this number comes, which the loop puts behind all of that.
     pub ai_early: bool = false
     pub ai_mark: u32 = 0
-    /// The last one that came, and the ones that `ai_early`, `ai_press` and the request under
+    /// The last one that came or that nobody waits for any more, and the ones that `ai_early`, `ai_press` and the request under
     /// way wait for, which is 0 when that does not. A later one does as well.
     pub ai_caught: u32 = 0
     pub ai_early_mark: u32 = 0
@@ -88,6 +88,8 @@ pub struct App {
     /// It was let go there: that sends once the mark comes. What was typed or composed with it
     /// comes before, and takes it back.
     pub ai_press: bool = false
+    /// The press that comes next was beside the prompt when it was made, wherever that is now.
+    pub ai_beside: bool = false
     /// How tall the prompt was when it was last drawn.
     pub ai_tall: f32 = 0.0
     /// Where in the window the prompt was shown, the last one now or when it closed. Those

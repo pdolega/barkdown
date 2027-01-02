@@ -618,6 +618,54 @@ static void put_drained(bool all) {
     has_ended = true;
 }
 
+// Where the user saw the prompt, from when on, and where not. By the clock of what macOS has.
+typedef struct { NSTimeInterval from; CGRect box; } Seen;
+static Seen *seen;
+static size_t seen_len, seen_cap;
+
+static void note_seen(NSTimeInterval from, CGRect box) {
+    if (CGRectEqualToRect(seen_len > 0 ? seen[seen_len - 1].box : CGRectZero, box)) return;
+    if (seen_len == seen_cap) {
+        size_t cap = seen_cap > 0 ? seen_cap * 2 : 16;
+        Seen *more = realloc(seen, cap * sizeof *more);
+        if (!more) return;
+        seen = more;
+        seen_cap = cap;
+    }
+    seen[seen_len++] = (Seen){ from, box };
+}
+void shrike_see_prompt(float x, float y, float w, float h) {
+    note_seen(NSProcessInfo.processInfo.systemUptime, w > 0 && h > 0 ? CGRectMake(x, y, w, h) : CGRectZero);
+}
+
+// Nobody sees at once that the prompt is somewhere else: for that long a press may still be for
+// where it was.
+static const NSTimeInterval TO_NOTICE = 0.15;
+
+// Whether the user saw the prompt when they pressed there, and it was somewhere else. Forgets
+// what was before that: what comes later was pressed later.
+static bool is_beside(NSTimeInterval at, CGPoint p) {
+    size_t gone = 0;
+    while (gone + 1 < seen_len && seen[gone + 1].from <= at - TO_NOTICE) gone++;
+    if (gone > 0) memmove(seen, seen + gone, (seen_len -= gone) * sizeof *seen);
+    bool was_there = false;
+    for (size_t i = 0; i < seen_len && seen[i].from <= at; i++) {
+        if (CGRectContainsPoint(seen[i].box, p)) return false;
+        was_there = !CGRectIsEmpty(seen[i].box);
+    }
+    return was_there;
+}
+
+// A press is handled only later, and by then the prompt may have come to where it was. So this
+// goes before each, and tells whether it was beside the prompt.
+enum { PRESSED = 0x50000000 };
+static void put_pressed(NSEvent *e) {
+    if (e.window != app_window) return;
+    CGPoint p = e.locationInWindow;
+    p.y = app_window.contentView.bounds.size.height - p.y;
+    if (!blood_ui_post_event(watched, watched_kind, 0, PRESSED + (is_beside(e.timestamp, p) ? 1 : 0), 0)) lost = true;
+}
+
 typedef NSEvent *(*NextEvent)(id, SEL, NSEventMask, NSDate *, NSRunLoopMode, BOOL);
 static NextEvent next_event;
 static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *until, NSRunLoopMode mode, BOOL dequeue) {
@@ -632,6 +680,7 @@ static NSEvent *watch_next_event(id app, SEL name, NSEventMask mask, NSDate *unt
         bool is_move = NSEventMaskFromType(e.type) & MOVES;
         if ((NSEventMaskFromType(e.type) & INPUT) && !(is_move && e.modifierFlags == moved_with)) taken++;
         if (is_move) moved_with = e.modifierFlags;
+        if (NSEventMaskFromType(e.type) & (NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown)) put_pressed(e);
         return e;
     }
     if (settling > 0 && !has_ended) settling--;
@@ -693,6 +742,21 @@ uint32_t shrike_try_end(uint64_t host, uint32_t kind, uint32_t keys, bool is_res
         watched = 0;
         uint32_t numbers = (drained + DRAINED_IDS - before) % DRAINED_IDS;
         return numbers + (shrike_take_lost() ? 256 : 0) + (last_drained == DRAINED_IDS ? 512 : 0);
+    }
+}
+
+// For the tests: fetches a press there that was so many ms `ago`, all but the press itself.
+bool shrike_try_press(uint64_t host, uint32_t kind, float x, float y, uint32_t ago) {
+    @autoreleasepool {
+        try_watch(host, kind);
+        // The queue is there only after somebody asked for it.
+        (void)waits(NSEventMaskAny);
+        // There is no window, which counts from below.
+        [NSApp postEvent:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSMakePoint(x, -y) modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime - ago / 1000.0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1] atStart:NO];
+        NSEvent *e;
+        while ((e = try_next()) && e.type != NSEventTypeLeftMouseDown) {}
+        watched = 0;
+        return e != nil && !shrike_take_lost();
     }
 }
 

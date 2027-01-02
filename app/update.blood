@@ -3,6 +3,10 @@ namespace shrike.app
 
 pub fn on(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: ui.Cmds<shrike.view.Msg>) {
     if msg is .CaughtUp { mark, is_composing } { return app.caught_up(mark, is_composing) }
+    if msg is .Pressed { is_beside } {
+        app.ai_beside = is_beside
+        return
+    }
     if msg is .Drained { number } {
         app.ai_drained = .Some(number)
         return
@@ -136,7 +140,7 @@ priv fn handle(mut app: shrike.state.App, move msg: shrike.view.Msg, mut cmds: u
         .StayInField => app.files[app.active].scroll.wait_for_focus()
         .StayOpen => app.leaving = .None
         // See `on`.
-        .CaughtUp { .. } | .Drained { .. } => {}
+        .CaughtUp { .. } | .Pressed { .. } | .Drained { .. } => {}
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
     }
 }

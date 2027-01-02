@@ -40,6 +40,8 @@ pub enum Msg {
     /// The mark behind the input that waited has come, see `put_mark`. Whether an input
     /// method was at work when that was put.
     CaughtUp { mark: u32, is_composing: bool }
+    /// The next press comes now. Whether it was beside the prompt as the user saw that.
+    Pressed { is_beside: bool }
     /// So has what was put behind everything that macOS had, see `Mac.watch_input`.
     Drained { number: u32 }
     /// Not closing after all.

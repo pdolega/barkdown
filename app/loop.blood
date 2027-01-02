@@ -83,6 +83,7 @@ fn end_turn(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.
         t.asked_mark = app.ai_mark
         redraw(mut r)
     }
+    app.drop_marks()
 }
 
 /// Does what was chosen in the menu bar, and opens what others handed over.
@@ -220,6 +221,8 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if msg is .Ai(.Send | .Press) { app.ai_clock = Mac.run_now() }
                 settle_page(mut app)
                 let was_moved = app.has_moved()
+                let was_beside = app.ai_beside
+                let is_notice = msg is .Pressed { .. }
                 let is_mark = msg is .CaughtUp { .. }
                 let is_sheet = msg is .Do(.KeyboardShortcuts)
                 on(mut app, move msg, mut cmds)
@@ -234,8 +237,10 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
                 if moves { with_scene(mut r) { mut w => focus_prompt(mut w, mut app) } }
                 if is_press && t.typing is .Some(typing) { with_scene(mut r) { mut w => give_back(mut w, mut app, typing) } }
                 t.laid_out = false
-                if is_over { redraw(mut r) }
-                if app.is_going() || app.is_opening() || app.ai_opening > 0 || is_over && !is_running {
+                // The press that comes next meets another page then.
+                let is_other_press = is_notice && app.ai_beside != was_beside
+                if is_over || is_other_press { redraw(mut r) }
+                if is_other_press || app.is_going() || app.is_opening() || app.ai_opening > 0 || is_over && !is_running {
                     // What comes after it is for the place it leads to, for after the dialog
                     // or for the prompt or the text behind that, and stays in line until that
                     // has settled.
@@ -253,11 +258,12 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.stat
 /// Notes where the user sees the prompt now: this comes right after the page was shown. True
 /// when input has to wait until the page is drawn with something over the place before, which
 /// it may be for. Not forever, and not for the wheel: that only has the page go along.
-priv fn has_moved_prompt(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) -> bool {
+priv fn has_moved_prompt(mut r: ui.app.Runner<ui.app.Main, shrike.view.Msg>, mut app: shrike.state.App, mut t: Turn) -> bool needs { Mac } {
     let moves = std.mem.replace(mut t.moves, 0)
-    if app.ai_edit is .None { return false }
     let place: Option<ui.Rect> = .None
-    with_scene(mut r) { mut w => place = w.rect_of(shrike.view.prompt_box()) }
+    if app.ai_edit is .Some(_) { with_scene(mut r) { mut w => place = w.rect_of(shrike.view.prompt_box()) } }
+    let seen = place ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    Mac.see_prompt(seen.x, seen.y, seen.w, seen.h)
     let .Some(box) = place else { return false }
     let n = app.ai_shown.len()
     let is_rolled = n > 0 && app.ai_shown[n - 1].box.x == box.x && app.ai_shown[n - 1].box.w == box.w && app.file().scroll.to_prompt is .None

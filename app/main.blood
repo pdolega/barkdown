@@ -55,6 +55,10 @@ extern service Mac {
     /// one has come, so has everything. 16 when more is to come.
     fn watch_input(window: u64, kind: u32, is_on: bool) = "shrike_watch_input"
     fn last_drained() -> u32 = "shrike_last_drained"
+    /// The user sees the prompt there from now on, or none when it has no size. While input is
+    /// watched an event goes before each press that tells whether that was beside the prompt by
+    /// the time it was made, see `shrike.view.PRESSED`.
+    fn see_prompt(x: f32, y: f32, w: f32, h: f32) = "shrike_see_prompt"
     /// Whether the window had no room for it since the last time, and may have dropped input.
     fn take_lost() -> bool = "shrike_take_lost"
     /// Whether macOS has a key or a button that went down and no window got yet.

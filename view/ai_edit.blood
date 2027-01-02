@@ -70,6 +70,20 @@ priv fn draw_prompt(app: shrike.state.App, p: shrike.state.AiEdit, page_w: f32, 
             })
         }
     }
+    // It has come to where the next press was: that is not for what is in it.
+    if app.ai_beside {
+        v.stack("beside", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+            v.col("place", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: place.x, top: place.y } }) { mut v =>
+                v.spacer("panel", .Fixed(width), .Fixed(height))
+                v.on_input(|move ev| match ev.kind {
+                    .Down { .. } => .Send(Msg.Ai(.Beside { x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }))
+                    .Wheel { dy, .. } => .Send(Msg.Ai(.Roll { dy }))
+                    .Key { .. } => .Pass
+                    _ => .Take
+                })
+            }
+        }
+    }
     // The page behind only scrolls.
     v.on_input(|move ev| match ev.kind {
         .Down { .. } => .Send(Msg.Ai(.Beside { x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }))
