@@ -105,11 +105,15 @@ pub fn App.has_moved(app: App) -> bool { app.ai_shown.len() > 1 }
 
 /// The user sees the prompt in `box` now. True when that is another place than before.
 pub fn App.show_prompt(mut app: App, box: ui.Rect) -> bool {
-    if app.ai_edit is .Some(p) && !p.is_shown { on_prompt(mut app) { mut p => p.is_shown = true } }
+    let is_first = app.ai_edit is .Some(p) && !p.is_shown
+    if is_first { on_prompt(mut app) { mut p => p.is_shown = true } }
     let n = app.ai_shown.len()
     if n > 0 && app.ai_shown[n - 1].box == box { return false }
-    if n > 0 { app.ai_mark += 1 }
-    app.ai_shown.push(ShownPrompt { mark: app.ai_mark, box })
+    // The last prompt was gone before this one came, and its own mark tells when nobody can
+    // still mean that.
+    let is_other = is_first && app.ai_early
+    if n > 0 && !is_other { app.ai_mark += 1 }
+    app.ai_shown.push(ShownPrompt { mark: if is_other { app.ai_early_mark } else { app.ai_mark }, box })
     n > 0
 }
 
@@ -196,8 +200,9 @@ pub fn App.open_ai_edit(mut app: App) {
     app.ai_area = .None
     app.ai_tall = 0.0
     app.is_composing = false
-    // `ai_early` stays until the field is there, and so does where the last prompt was: this
+    // `ai_early` stays until the field is there, and with it where the last prompt was: this
     // may come to nothing, too.
+    if !app.ai_early { app.ai_shown.clear() }
     app.ai_opening = MOST_OPENING
     app.ai_edit = .Some(move prompt)
     app.say_ai("")

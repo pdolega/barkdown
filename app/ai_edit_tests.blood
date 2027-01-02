@@ -2738,6 +2738,84 @@ test "a click where the prompt was does nothing to the text when Cmd+J came befo
         } } } }
     }
 }
+test "where the last prompt was is the page's again as soon as the user saw it go, also beside the next one" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (y, is_page) in [(195u32, false), (195, true), (95, true)] {
+            let t = shrike.app.Turn {}
+            let h = held_text(THREE, 5, 8)
+            defer h.r.close()
+            h.app.config.sidebar = .Some(true)
+            h.app.config.sidebar_width = .Some(205)
+            turns(mut h, mut t, 12)
+            let was = h.app.config.ai.clone()
+            open_with(mut h, mut t, "ac")
+            let (px, py) = (700 * 16i32, y.to_i32() * 16)
+            let old = seen_at(mut h, shrike.view.prompt_box()).0
+            assert old.contains(700.0, 195.0) && !old.contains(700.0, 95.0)
+            h.app.config.sidebar = .Some(false)
+            close_by_settings(mut h)
+            h.app.config.ai = move was
+            put_key(mut h, 106, 1)
+            // The mark is put once the page is shown without it, and a click then comes behind.
+            if is_page { turns(mut h, mut t, 1) }
+            put(mut h, ui.engine.EV_DOWN, px, py)
+            put(mut h, ui.engine.EV_UP, px, py)
+            turns(mut h, mut t, 12)
+            let name = "${y} ${is_page}"
+            std.test.assert_eq(name, h.app.ai_edit is .Some(_), !is_page)
+            if !is_page {
+                let box = seen_at(mut h, shrike.view.prompt_box()).0
+                assert box.h > 0.0 && !box.contains(700.0, 195.0)
+            }
+            assert !h.app.awaits_mark() && h.app.ai_shown.len() == if is_page { 0 } else { 1 }
+            put_text(mut h, "z")
+            turns(mut h, mut t)
+            std.test.assert_eq(name, h.app.file().doc.text == THREE, !is_page)
+            assert t.ai.next == 1
+        }
+    }
+}
+test "a file from another program closes the prompt, and leaves nothing of it behind" {
+    provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let doc = "- [ ] alpha\n\nbeta\n\n- [ ] gamma\n\ndelta\n\necho"
+        for way in ["typed before", "clicked before", "later"] {
+            let t = shrike.app.Turn {}
+            let h = held_text("one\n\ntwo\n\n- [ ] task", 5, 8)
+            defer h.r.close()
+            h.app.config.reading = false
+            turns(mut h, mut t, 12)
+            open_with(mut h, mut t, "ac")
+            let old = seen_at(mut h, shrike.view.prompt_box()).0
+            std.sys.write_text("/next.md", doc)?
+            shrike.app.open_all(mut h.app, ["/next.md"].to_vec())
+            shrike.app.redraw(mut h.r)
+            std.test.assert_eq(way, h.app.status, "Opened")
+            assert h.app.ai_edit is .None && h.app.file().doc.text == doc
+            // That was for the prompt.
+            if way == "typed before" { put_text(mut h, "b") }
+            if way == "clicked before" {
+                put(mut h, ui.engine.EV_DOWN, (98.25f32 * 16.0).to_i32(), 3360)
+                put(mut h, ui.engine.EV_UP, (98.25f32 * 16.0).to_i32(), 3360)
+            }
+            turns(mut h, mut t, 12)
+            std.test.assert_eq(way, h.app.file().doc.text, doc)
+            assert !h.app.awaits_mark() && h.app.ai_shown.is_empty() && !AiTool.watched()
+            // Another one there does not know of the last one.
+            h.app.files[h.app.active].doc.select(0, doc.len())
+            turns(mut h, mut t)
+            put_key(mut h, 106, 1)
+            for _ in 0..30 { if h.app.ai_shown.is_empty() { turns(mut h, mut t, 1) } }
+            let box = seen_at(mut h, shrike.view.prompt_box()).0
+            assert h.app.ai_edit is .Some(_) && box.h > 0.0 && !box.contains(300.0, 195.0) && old.contains(300.0, 195.0)
+            assert h.app.ai_shown.len() == 1
+            put(mut h, ui.engine.EV_DOWN, 300 * 16, 195 * 16)
+            put(mut h, ui.engine.EV_UP, 300 * 16, 195 * 16)
+            turns(mut h, mut t, 12)
+            std.test.assert_eq("${way} open", h.app.ai_edit is .Some(_), false)
+            assert t.ai.next == 1
+        }
+    }
+}
 test "once the footer says why there is no prompt every key is for the text again" {
     provide { shrike.app.Mac, AiTool, ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
         for way in ["typed", "clicked", "early click", "not found"] {

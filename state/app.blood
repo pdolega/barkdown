@@ -162,7 +162,9 @@ pub fn App.close_boxes(mut app: App) {
     app.palettes_behind.clear()
     app.about = false
     app.shortcuts = false
-    app.ai_edit = .None
+    // The user closes it before they do anything else. So this is something that came up by
+    // itself, like a file from another program.
+    app.close_ai_edit()
 }
 
 pub fn App.has_box(app: App) -> bool { app.switcher is .Some(_) || app.headings is .Some(_) || app.palette is .Some(_) || app.about || app.shortcuts || app.ai_edit is .Some(_) }
